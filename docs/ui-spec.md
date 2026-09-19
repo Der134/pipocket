@@ -1,8 +1,7 @@
-# A2 — PiPocket 设计规范（草案）
+# A2 — PiPocket 设计规范（v1.0 已锁定）
 
-> 状态：**草案（风格未锁定）** —— 3 套 mockup 已出，用户选定 A/B/C 后本规范去掉另外两套配色并标记 v1.0 锁定。
-> 结构、栅格、组件、交互三套共用（mockup 刻意保持布局一致）；差异只在配色/字体/圆角/密度 token。
-> mockup：`design/mockups/style-a-paper.html` / `style-b-terminal.html` / `style-c-material.html`
+> 状态：**v1.0 锁定（2026-09-20）** —— 用户选定 **C 风格 Material You**，A/B 两套淘汰；
+> 新增「主题颜色」选择器（6 项）。mockup：`design/mockups/style-c-material.html`（已同步引擎页）。
 
 ## 1. 布局结构（平板优先）
 
@@ -21,20 +20,26 @@
 | 字号 | 标题 18–21 / 正文 15 / 辅助 12–12.5 / 代码 12 | |
 | 触控目标 | ≥44dp 高 | 输入框、按钮、rail 目标 |
 
-## 3. 三套风格 token（对应 lib/theme.dart）
+## 3. 颜色系统（已锁定：Material You 动态种子色）
 
-| Token | A 暖纸 Paper | B 终端 Terminal（临时默认） | C Material You |
-|-------|-------------|--------------------------|----------------|
-| scaffold | `#FAF7F2` | `#0D1117` | `#FEF7FF` |
-| surface（卡） | `#FFFDF9` | `#161B22` | `#F3EDF7` |
-| surfaceAlt | `#F1ECE3` | `#1C2330` | `#E8DEF8` |
-| onSurface | `#2C2A26` | `#D7DDE6` | `#1D1B20` |
-| onSurfaceDim | `#6F6A60` | `#8B949E` | `#49454F` |
-| accent | `#C2571B` 赭石 | `#3FB950` 终端绿 | `#6750A4` 紫 |
-| accentSoft（用户气泡） | `#F4E3D5` | `#1F3A28` | `#EADDFF` |
-| ok / warn / danger | 绿`#3D7A4E` / 琥珀`#B08A2E` / 红`#B3402E` | 绿`#3FB950` / 琥珀`#E3B341` / 红`#F85149` | 绿`#386A20` / 玫红`#7D5260` / 红`#B3261E` |
-| 字体 | 衬线感（Segoe UI/MiSans，标题可 Georgia） | 全局等宽（Consolas/Cascadia Mono 回退） | 系统无衬线（MiSans/Segoe UI） |
-| 亮暗 | 亮 | 暗 | 亮（暗色变体批次3补） |
+生成方式统一为 `ColorScheme.fromSeed(seedColor: 种子, brightness: 亮/暗)`，实现于 `app/lib/theme.dart`。
+
+| 亮度模式（3 选 1） | 行为 |
+|---|---|
+| 浅色 / 深色 / 跟随系统 | `跟随系统` 时响应系统深色模式实时切换 |
+
+| 种子色（4 选 1） | 值 | 说明 |
+|---|---|---|
+| 默认紫（默认） | `#6750A4` | 即 A2 批准的 C 原始观感；light surface=`#FEF7FF`、primaryContainer=`#EADDFF` |
+| 森林绿 | `#228B22` | |
+| 青色 | `#00FFFF` | |
+| 深天蓝 | `#00BFFF` | |
+
+语义色映射：scaffold=`surface`；卡=`surfaceContainerLow`；chips/输入底=`surfaceContainerHighest`；
+accent=`primary`；用户气泡=`primaryContainer`；ok/warn/danger 固定——
+light `#386A20/#7D5260/#B3261E`，dark `#A5D6A7/#EFB8C8/#F2B8B5`。
+选择入口：设置页 → 外观 → 「选取颜色」底部弹层，6 项（亮度 3 + 颜色 3+默认）同列展示；
+选择即生效并经 SharedPreferences 持久化（key：`theme.mode` / `theme.seed`）。
 
 ## 4. 组件规范
 
@@ -61,7 +66,8 @@
 - 界面中文；技术名词保留英文原文（steer/followUp/compaction、defaultTools 等）与 pi 文档一致。
 - 关于页固定文案："基于 MIT 开源项目 pi 构建，非官方客户端"；不使用 pi 官方 logo；App 图标 = π 字母标（mockup 同款）。
 
-## 7. 待定项（锁定时确认）
+## 7. 已决事项（原待定项）
 
-1. **风格选定**：A / B / C → 未选前 Flutter 以 B 临时渲染，`lib/theme.dart` 三套并存、AppBar 内置切换器便于你在真机上对比。
-2. C 风格暗色变体、A 风格衬线标题字体在安卓上的替代（Noto Serif SC）——选定后批次3首日落实。
+1. ~~风格选定~~ → **C Material You 已锁定**（2026-09-20），A/B mockup 保留于 git 历史不再使用。
+2. 暗色变体：经 `ColorScheme.fromSeed` 自动生成（跟随系统/深色模式），无需单独维护 token。
+3. P1 页面已按 PRD §9 改为引擎页（无二维码/配对元素）。

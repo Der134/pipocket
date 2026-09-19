@@ -3,6 +3,7 @@ library;
 import 'package:flutter/material.dart';
 import 'data.dart';
 import 'engine_test.dart';
+import 'theme.dart';
 import 'widgets.dart';
 
 /// P1 引擎页（v2）：本机内嵌引擎状态 + key 录入 + 工作目录。远程配对已随架构变更移除。
@@ -275,6 +276,17 @@ class _SettingsPageState extends State<SettingsPage> {
             Text('已装 2 · 管理 ›', style: TextStyle(fontSize: 12.5, color: p.accent)),
           ]),
         ]),
+        _group(context, '外观（A2 已锁定 C 风格 Material You）', [
+          Row(children: [
+            Text('主题颜色', style: TextStyle(color: p.onSurface, fontSize: 14)),
+            const Spacer(),
+            TextButton.icon(
+              icon: Icon(Icons.palette_outlined, size: 18, color: p.accent),
+              label: Text('选取颜色', style: TextStyle(color: p.accent)),
+              onPressed: () => _pickTheme(context),
+            ),
+          ]),
+        ]),
         Card(
           color: p.surfaceAlt,
           child: Padding(
@@ -298,6 +310,45 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: children))),
       ]),
+    );
+  }
+
+  /// 主题颜色选择（用户拍板的 6 项）：前 3 项调亮度，后 3 项调种子色。
+  void _pickTheme(BuildContext context) {
+    final cfg = themeNotifier.value;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(padding: EdgeInsets.all(12), child: Text('选取颜色')),
+          for (final mode in BrightnessMode.values)
+            ListTile(
+              leading: const Icon(Icons.brightness_6_outlined),
+              title: Text(switch (mode) {
+                BrightnessMode.light => '浅色',
+                BrightnessMode.dark => '深色',
+                BrightnessMode.system => '跟随系统',
+              }),
+              trailing: cfg.mode == mode ? const Icon(Icons.check) : null,
+              onTap: () {
+                themeNotifier.value = ThemeConfig(mode, cfg.seed);
+                themeNotifier.value.save();
+                Navigator.pop(ctx);
+              },
+            ),
+          for (final entry in ThemeSeed.named.entries)
+            ListTile(
+              leading: Container(width: 22, height: 22, decoration: BoxDecoration(color: entry.value, shape: BoxShape.circle)),
+              title: Text(entry.key),
+              trailing: cfg.seed == entry.value ? const Icon(Icons.check) : null,
+              onTap: () {
+                themeNotifier.value = ThemeConfig(cfg.mode, entry.value);
+                themeNotifier.value.save();
+                Navigator.pop(ctx);
+              },
+            ),
+        ]),
+      ),
     );
   }
 }

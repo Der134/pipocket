@@ -1,11 +1,28 @@
-/// PiPocket 主题层（A2 未锁定前的三套风格 token）。
+/// 主题层 v2（A2 已锁定 C 风格 Material You，A/B 两套已移除）。
+/// 亮度三档（浅色/深色/跟随系统）× 种子色（默认紫/森林绿/青/深天蓝），
+/// 全部经 ColorScheme.fromSeed 生成——种子=默认紫时即 A2 批准的原始观感。
 library;
-/// 结构层（页面/组件）与配色解耦：换风格只改 [AppStyle]，
-/// 三套 token 一一对应 design/mockups 下的三套 HTML demo。
-import 'package:flutter/material.dart';
 
-/// 可选风格；批次2 用户选定后其余两套移除，当前临时默认 B 终端风。
-enum AppStyle { terminal, paper, materialYou }
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// 亮度模式：浅色/深色/跟随系统
+enum BrightnessMode { light, dark, system }
+
+/// 可选种子色（用户拍板的 6 选 1 中的 3 个颜色项）
+class ThemeSeed {
+  static const purple = Color(0xFF6750A4); // C 风格默认
+  static const forestGreen = Color(0xFF228B22);
+  static const cyan = Color(0xFF00FFFF);
+  static const deepSkyBlue = Color(0xFF00BFFF);
+
+  static const named = <String, Color>{
+    '默认紫': purple,
+    '森林绿 #228B22': forestGreen,
+    '青色 #00FFFF': cyan,
+    '深天蓝 #00BFFF': deepSkyBlue,
+  };
+}
 
 class Palette {
   const Palette({
@@ -19,25 +36,22 @@ class Palette {
     required this.ok,
     required this.warn,
     required this.danger,
-    required this.radius,
-    required this.mono,
     required this.dark,
   });
 
   final Color scaffold, surface, surfaceAlt, onSurface, onSurfaceDim;
   final Color accent, accentSoft, ok, warn, danger;
-  final double radius;
-  final bool mono; // B 风格全局等宽，A/C 仅代码块等宽
   final bool dark;
 
+  /// C 风格固定大圆角（A2 §2）
+  double get radius => 22;
+
   ThemeData theme() {
-    final base = dark ? ThemeData.dark(useMaterial3: true) : ThemeData.light(useMaterial3: true);
     final scheme = ColorScheme.fromSeed(
       seedColor: accent,
       brightness: dark ? Brightness.dark : Brightness.light,
-      primary: accent,
-      surface: surface,
     );
+    final base = dark ? ThemeData.dark(useMaterial3: true) : ThemeData.light(useMaterial3: true);
     return base.copyWith(
       colorScheme: scheme,
       scaffoldBackgroundColor: scaffold,
@@ -45,66 +59,55 @@ class Palette {
         color: surface,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radius),
+          borderRadius: BorderRadius.circular(22),
           side: BorderSide(color: onSurfaceDim.withValues(alpha: 0.25)),
         ),
       ),
-      // 等宽风格时全局字体走 monospace 回退，模拟终端观感
-      textTheme: base.textTheme.apply(
-        fontFamilyFallback: mono ? ['Consolas', 'Cascadia Mono', 'monospace'] : ['Segoe UI', 'MiSans'],
-      ),
-      dividerColor: onSurfaceDim.withValues(alpha: 0.3),
     );
   }
 }
 
-const terminal = Palette(
-  scaffold: Color(0xFF0D1117),
-  surface: Color(0xFF161B22),
-  surfaceAlt: Color(0xFF1C2330),
-  onSurface: Color(0xFFD7DDE6),
-  onSurfaceDim: Color(0xFF8B949E),
-  accent: Color(0xFF3FB950),
-  accentSoft: Color(0xFF1F3A28),
-  ok: Color(0xFF3FB950),
-  warn: Color(0xFFE3B341),
-  danger: Color(0xFFF85149),
-  radius: 6,
-  mono: true,
-  dark: true,
-);
+Palette buildPalette(BrightnessMode mode, Color seed, Brightness systemBrightness) {
+  final dark = mode == BrightnessMode.dark ||
+      (mode == BrightnessMode.system && systemBrightness == Brightness.dark);
+  final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: dark ? Brightness.dark : Brightness.light);
+  return Palette(
+    scaffold: scheme.surface,
+    surface: scheme.surfaceContainerLow,
+    surfaceAlt: scheme.surfaceContainerHighest,
+    onSurface: scheme.onSurface,
+    onSurfaceDim: scheme.onSurfaceVariant,
+    accent: scheme.primary,
+    accentSoft: scheme.primaryContainer,
+    ok: dark ? const Color(0xFFA5D6A7) : const Color(0xFF386A20),
+    warn: dark ? const Color(0xFFEFB8C8) : const Color(0xFF7D5260),
+    danger: dark ? const Color(0xFFF2B8B5) : const Color(0xFFB3261E),
+    dark: dark,
+  );
+}
 
-const paper = Palette(
-  scaffold: Color(0xFFFAF7F2),
-  surface: Color(0xFFFFFDF9),
-  surfaceAlt: Color(0xFFF1ECE3),
-  onSurface: Color(0xFF2C2A26),
-  onSurfaceDim: Color(0xFF6F6A60),
-  accent: Color(0xFFC2571B),
-  accentSoft: Color(0xFFF4E3D5),
-  ok: Color(0xFF3D7A4E),
-  warn: Color(0xFFB08A2E),
-  danger: Color(0xFFB3402E),
-  radius: 14,
-  mono: false,
-  dark: false,
-);
+/// 全局主题状态：亮度模式 + 种子色，SharedPreferences 持久化。
+class ThemeConfig {
+  const ThemeConfig(this.mode, this.seed);
+  final BrightnessMode mode;
+  final Color seed;
 
-const materialYou = Palette(
-  scaffold: Color(0xFFFEF7FF),
-  surface: Color(0xFFF3EDF7),
-  surfaceAlt: Color(0xFFE8DEF8),
-  onSurface: Color(0xFF1D1B20),
-  onSurfaceDim: Color(0xFF49454F),
-  accent: Color(0xFF6750A4),
-  accentSoft: Color(0xFFEADDFF),
-  ok: Color(0xFF386A20),
-  warn: Color(0xFF7D5260),
-  danger: Color(0xFFB3261E),
-  radius: 22,
-  mono: false,
-  dark: false,
-);
+  static const def = ThemeConfig(BrightnessMode.system, ThemeSeed.purple);
 
-Palette paletteOf(AppStyle s) =>
-    switch (s) { AppStyle.terminal => terminal, AppStyle.paper => paper, AppStyle.materialYou => materialYou };
+  static Future<ThemeConfig> load() async {
+    final sp = await SharedPreferences.getInstance();
+    final mode = BrightnessMode.values[sp.getInt('theme.mode') ?? 2];
+    final seedKey = sp.getString('theme.seed') ?? '默认紫';
+    return ThemeConfig(mode, ThemeSeed.named[seedKey] ?? ThemeSeed.purple);
+  }
+
+  Future<void> save() async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setInt('theme.mode', mode.index);
+    final keys = ThemeSeed.named.entries.where((e) => e.value == seed).map((e) => e.key).toList();
+    await sp.setString('theme.seed', keys.isEmpty ? '默认紫' : keys.first);
+  }
+}
+
+/// 唯一主题状态源（main/pages 共用，避免循环 import）
+final themeNotifier = ValueNotifier<ThemeConfig>(ThemeConfig.def);

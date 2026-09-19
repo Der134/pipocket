@@ -1,29 +1,43 @@
-/// PiPocket 静态壳：NavigationRail 平板布局 + 四页切换。
-/// 全部为假数据静态页（批次2），批次3 按依赖逐页接入桥接。
+/// PiPocket 壳：NavigationRail 平板布局 + 四页切换 + 主题状态（亮度×种子色）。
+/// 静态页 + 引擎自检（批次2/2.5），批次3 按依赖逐页接入引擎。
 library;
 
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
+
 import 'data.dart';
 import 'pages.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-void main() => runApp(const PiPocketApp());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  themeNotifier.value = await ThemeConfig.load();
+  runApp(const PiPocketApp());
+}
 
 class PiPocketApp extends StatefulWidget {
   const PiPocketApp({super.key});
-  static final ValueNotifier<AppStyle> style = ValueNotifier(AppStyle.terminal); // 临时默认 B，待用户选定
+
   @override
   State<PiPocketApp> createState() => _PiPocketAppState();
 }
 
 class _PiPocketAppState extends State<PiPocketApp> {
   @override
+  void initState() {
+    super.initState();
+    // 跟随系统模式需要响应系统亮度切换
+    PlatformDispatcher.instance.onPlatformBrightnessChanged = () => setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder(
-      valueListenable: PiPocketApp.style,
-      builder: (context, style, _) {
-        final palette = paletteOf(style);
+      valueListenable: themeNotifier,
+      builder: (context, cfg, _) {
+        final palette = buildPalette(cfg.mode, cfg.seed, PlatformDispatcher.instance.platformBrightness);
         return PaletteScope(
           palette: palette,
           child: MaterialApp(
@@ -58,11 +72,7 @@ class _ShellState extends State<Shell> {
         title: Text(_titles[_index], style: TextStyle(color: p.onSurface, fontSize: 18)),
         actions: [
           const Padding(padding: EdgeInsets.only(right: 10), child: Center(child: StatusDot(color: Color(0xFF3FB950)))),
-          IconButton(
-            tooltip: '切换预览风格（批次2 选定后移除）',
-            icon: Icon(Icons.style_outlined, color: p.onSurfaceDim),
-            onPressed: () => _pickStyle(context),
-          ),
+          const SizedBox(width: 10),
         ],
       ),
       body: Row(children: [
@@ -80,31 +90,6 @@ class _ShellState extends State<Shell> {
         ),
         Expanded(child: pages[_index]),
       ]),
-    );
-  }
-
-  void _pickStyle(BuildContext context) {
-    final current = PiPocketApp.style.value;
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(padding: EdgeInsets.all(12), child: Text('预览风格（A2 未锁定，选定后生效）')),
-          for (final s in AppStyle.values)
-            ListTile(
-              title: Text(switch (s) {
-                AppStyle.terminal => 'B 终端 Terminal（当前默认）',
-                AppStyle.paper => 'A 暖纸 Paper',
-                AppStyle.materialYou => 'C Material You',
-              }),
-              trailing: s == current ? const Icon(Icons.check) : null,
-              onTap: () {
-                PiPocketApp.style.value = s;
-                Navigator.pop(ctx);
-              },
-            ),
-        ]),
-      ),
     );
   }
 }
@@ -140,11 +125,11 @@ class ChatPage extends StatelessWidget {
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                         color: p.accentSoft,
-                        borderRadius: BorderRadius.only(
-                            topLeft: Radius.circular(p.radius),
-                            topRight: Radius.circular(p.radius),
-                            bottomLeft: Radius.circular(p.radius),
-                            bottomRight: const Radius.circular(4))),
+                        borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(22),
+                            topRight: Radius.circular(22),
+                            bottomLeft: Radius.circular(22),
+                            bottomRight: Radius.circular(4))),
                     child: Text(m.blocks.first.text!, style: TextStyle(fontSize: 14.5, color: p.onSurface, height: 1.6)),
                   ),
                 )
@@ -177,7 +162,7 @@ class ChatPage extends StatelessWidget {
                   filled: true,
                   fillColor: p.surfaceAlt,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(p.radius + 4), borderSide: BorderSide.none),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
                 ),
               ),
             ),
