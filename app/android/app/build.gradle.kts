@@ -36,6 +36,14 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    packaging {
+        // 内嵌引擎（ISSUE-017）：libnode.so 必须解压到 nativeLibraryDir 才能被 exec。
+        // 新 AGP 默认 useLegacyPackaging=false（不落盘），这里强制传统解压模式。
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 kotlin {

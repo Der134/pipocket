@@ -1,6 +1,6 @@
 # ISSUE-017 — 架构变更闸门：单 APK 内嵌 Node 引擎跑 pi（B1 纯本机）
 
-> 状态：**进行中（A/B 已 PASS，C 待测）** ｜ 2026-09-20
+> 状态：**A/B/C 全部 PASS（D 留待批次3）** ｜ 2026-09-20 ｜ commit 见 progress.md
 > 背景：用户拍板变更——放弃"遥控电脑"为唯一形态，改为 **B1 纯本机 + 一切整合进单个 APK + 不依赖 Termux**。
 > 已接受代价：API key 落在平板本地 App 私有目录。
 
@@ -46,15 +46,27 @@
   RPC 冒烟 `{"id":"g1","type":"get_state"}` → `{"success":true,...}`（model=unknown，
   因设备上无 auth.json/模型缓存，属预期；App 内置 key 录入页写入后即正常）。
 
-### 闸门 C —— 待测（测试 APK 准备中）
+### 闸门 C —— PASS ✅
 
-方案：node 改名 `libnode.so` 放 jniLibs（安装后位于 nativeLibraryDir，可 exec）；
-14 个依赖 so 打进 assets，首启解压到 `dataDir/node_libs`，
-`Process.run(nativeLibraryDir + "/libnode.so", ..., environment: {"LD_LIBRARY_PATH": dataDir/node_libs})`。
-依据：Android 10+ 只禁 `execve()` 数据目录文件，**dlopen/mmap PROT_EXEC 自有数据文件仍允许**。
-若个别 ROM 拦截 → 备选方案：把依赖 so 也按 `lib*.so` 命名进 jniLibs，并通过
-`LD_LIBRARY_PATH=nativeLibraryDir` + 兼容名软链缺失问题（需把 node 的 DT_NEEDED 名对齐，工程量大），
-或改用 proot。以实测为准。
+- APK 内布署：node 二进制改名 `libnode.so` 放 `jniLibs/arm64-v8a/`（50MB）；14 个依赖 so 放 `assets/engine/`。
+- **坑3**：新 AGP 默认 `useLegacyPackaging=false`（native libs 不解压落盘，nativeLibraryDir 为空，
+  exec 不可达）→ 在 `android/app/build.gradle.kts` 强制 `packaging.jniLibs.useLegacyPackaging = true`。
+- 运行链路（App 内 Dart 实现，见 `app/lib/engine_test.dart` + `MainActivity.kt` MethodChannel）：
+  1. MethodChannel 取 `ApplicationInfo.nativeLibraryDir`；
+  2. assets 里 14 个 so 解压到 App 私有目录 `node_libs/`（dlopen 自有数据文件在 Android 10+ 仍允许）；
+  3. `Process.run(nativeLibraryDir/libnode.so, ['-e', …], LD_LIBRARY_PATH=<node_libs>, OPENSSL_CONF=/dev/null)`。
+- 真机结果（通过 App 内"内嵌引擎自检"按钮触发，adb uiautomator 自动化点击）：
+
+```text
+nativeLibraryDir = /data/app/~~…/com.pipocket.pipocket-…/lib/arm64
+libnode.so 49MB
+解压 14 个 so（合计 ~48MB）
+exit=0
+stdout: node-in-sandbox OK v26.4.0 arm64
+```
+
+- 结论：**Android 10+ 的 W^X 限制只拦数据目录 execve；jniLibs 方案 exec node + LD_LIBRARY_PATH
+  指向私有目录加载依赖，完整可行**。
 
 ### 体积预算（APK 打包预估）
 

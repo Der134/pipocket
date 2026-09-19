@@ -12,7 +12,10 @@
 ## commit 记录
 
 - （批次1）phase-01: A1 PRD + A3 issue 列表 + RPC 实测记录
-- （批次2）phase-02: ISSUE-006 RPC 补测（12 项 PASS）+ 3 套风格 mockup + Flutter 3.47.5 就绪
+- （批次2）phase-02: ISSUE-006 RPC 补测（12 项 PASS）+ 3 套风格 mockup + Flutter 3.47.5 就
+- （批次2）phase-03: A2 草案 + Flutter 静态页
+- （批次2.5）phase-04: B1 拍板变更 + 闸门A/B PASS
+- （批次2.5）phase-05: 闸门C PASS（App 沙盒 exec node 成功）
 
 ## 环境基线（批次1实测）
 
