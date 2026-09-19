@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import 'engine_service.dart';
@@ -44,7 +45,9 @@ class _ChatPageState extends State<ChatPage> {
 
   final List<_Msg> _msgs = [];
   bool _streaming = false;
-  String _modelLabel = '…';
+  String _modelId = '…';
+  String _thinking = '…';
+  List<Map<String, dynamic>> _models = const [];
   String _stats = '';
   _Msg? _curAssistant;
 
@@ -52,11 +55,17 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     _sub = _svc.events.listen(_onEvent);
+    _svc.sessionChanged.addListener(_onSessionChanged);
+    if (_svc.isRunning) _refreshState();
+  }
+
+  void _onSessionChanged() {
     if (_svc.isRunning) _refreshState();
   }
 
   @override
   void dispose() {
+    _svc.sessionChanged.removeListener(_onSessionChanged);
     _sub?.cancel();
     _input.dispose();
     _listCtrl.dispose();
@@ -67,8 +76,10 @@ class _ChatPageState extends State<ChatPage> {
     try {
       final st = await _svc.rpc({'type': 'get_state'}, timeout: const Duration(seconds: 8));
       final data = st['data'] as Map<String, dynamic>? ?? {};
-      setState(() => _modelLabel =
-          '${data['model']?['id'] ?? '—'} · ${data['thinkingLevel'] ?? '—'}');
+      setState(() {
+        _modelId = (data['model']?['id'] ?? '—') as String;
+        _thinking = (data['thinkingLevel'] ?? '—') as String;
+      });
       final hist = await _svc.rpc({'type': 'get_entries'}, timeout: const Duration(seconds: 15));
       final entries = (hist['data']?['entries'] as List?) ?? const [];
       _msgs.clear();
@@ -210,6 +221,109 @@ class _ChatPageState extends State<ChatPage> {
     return a.blocks[index];
   }
 
+
+  /// 模型选择：数据源 get_available_models，选择后 set_model 即时生效
+  Future<void> _pickModel() async {
+    if (!_svc.isRunning) return;
+    List<Map<String, dynamic>> models = _models;
+    if (models.isEmpty) {
+      try {
+        final r = await _svc.rpc({'type': 'get_available_models'});
+        models = ((r['data']?['models'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) => m.cast<String, dynamic>())
+            .toList();
+        _models = models;
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          const Padding(padding: EdgeInsets.all(12), child: Text('选择模型')),
+          for (final m in models)
+            ListTile(
+              dense: true,
+              title: Text('${m['provider']}/${m['id']}', style: const TextStyle(fontSize: 13.5)),
+              subtitle: m['name'] == null ? null : Text('${m['name']}', style: const TextStyle(fontSize: 11.5)),
+              trailing: m['id'] == _modelId ? const Icon(Icons.check, size: 18) : null,
+              onTap: () async {
+                Navigator.pop(ctx);
+                try {
+                  await _svc.rpc({'type': 'set_model', 'provider': m['provider'], 'modelId': m['id']});
+                  final st = await _svc.rpc({'type': 'get_state'}, timeout: const Duration(seconds: 8));
+                  final data = st['data'] as Map<String, dynamic>? ?? {};
+                  if (mounted) {
+                    setState(() {
+                      _modelId = (data['model']?['id'] ?? _modelId) as String;
+                      _thinking = (data['thinkingLevel'] ?? _thinking) as String;
+                    });
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('切换失败: $e')));
+                  }
+                }
+              },
+            ),
+        ]),
+      ),
+    );
+  }
+
+  /// 思考档位选择：数据源 get_available_thinking_levels（受模型 thinkingLevelMap 限制）
+  Future<void> _pickThinking() async {
+    if (!_svc.isRunning) return;
+    List<String> levels = const ['off'];
+    try {
+      final r = await _svc.rpc({'type': 'get_available_thinking_levels'});
+      levels = ((r['data']?['levels'] as List?) ?? const ['off']).map((e) => e.toString()).toList();
+    } catch (_) {}
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(padding: EdgeInsets.all(12), child: Text('思考档位（仅当前模型支持的档位）')),
+          for (final lv in levels)
+            ListTile(
+              dense: true,
+              title: Text(lv),
+              trailing: lv == _thinking ? const Icon(Icons.check, size: 18) : null,
+              onTap: () async {
+                Navigator.pop(ctx);
+                try {
+                  await _svc.rpc({'type': 'set_thinking_level', 'level': lv});
+                  if (mounted) setState(() => _thinking = lv);
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('设置失败: $e')));
+                  }
+                }
+              },
+            ),
+        ]),
+      ),
+    );
+  }
+
+  /// debug 自检：程序化发送英文提示，验证 bash 工具链（绕过 adb 输入法乱码问题）
+  Future<void> _selfTest() async {
+    const text = 'Use your bash tool to run: echo hello-pocket-99 then report its output.';
+    setState(() {
+      final m = _Msg('user')..blocks.add(_Blk('text')..text = text);
+      _msgs.add(m);
+      _streaming = true;
+    });
+    _scrollDown();
+    try {
+      await _svc.rpc({'type': 'prompt', 'message': text});
+    } catch (e) {
+      if (mounted) setState(() => _streaming = false);
+    }
+  }
+
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty || !_svc.isRunning || _streaming) return;
@@ -249,10 +363,19 @@ class _ChatPageState extends State<ChatPage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
         child: Row(children: [
-          ModelChip(label: '$_modelLabel ▾', selected: true),
+          ModelChip(label: '$_modelId ▾', selected: true, onTap: _pickModel),
+          const SizedBox(width: 8),
+          ModelChip(label: '思考:$_thinking ▾', onTap: _pickThinking),
           const SizedBox(width: 8),
           Text(_stats, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
           const Spacer(),
+          // 仅 debug 构建提供自动化测试入口（release 不渲染）
+          if (kDebugMode)
+            IconButton(
+              tooltip: '工具链自检（debug）',
+              icon: Icon(Icons.science_outlined, size: 20, color: p.onSurfaceDim),
+              onPressed: _streaming || !_svc.isRunning ? null : _selfTest,
+            ),
           if (!_svc.isRunning) GestureDetector(onTap: _refreshState, child: Text('启动引擎后可用', style: TextStyle(fontSize: 12, color: p.danger))),
         ]),
       ),

@@ -270,41 +270,107 @@ class __TrustRowState extends State<_TrustRow> {
   }
 }
 
-/// P2 会话列表：卡片网格 + 长按操作提示。
-class SessionsPage extends StatelessWidget {
+/// P2 会话列表（ISSUE-012 接线）：真数据（扫 pihome/sessions）＋ 点击切换/新建。
+class SessionsPage extends StatefulWidget {
   const SessionsPage({super.key});
+  @override
+  State<SessionsPage> createState() => _SessionsPageState();
+}
+
+class _SessionsPageState extends State<SessionsPage> {
+  final _svc = EngineService.instance;
+  List<Map<String, dynamic>>? _sessions;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _svc.sessionChanged.addListener(_load);
+  }
+
+  @override
+  void dispose() {
+    _svc.sessionChanged.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final s = await _svc.listSessions();
+    if (mounted) setState(() => _sessions = s);
+  }
+
+  Future<void> _switch(String path) async {
+    if (!_svc.isRunning) {
+      _toast('请先在引擎页启动引擎');
+      return;
+    }
+    try {
+      await _svc.switchSession(path);
+      _toast('已切换会话，去聊天页继续对话');
+    } catch (e) {
+      _toast('切换失败: $e');
+    }
+  }
+
+  void _toast(String msg) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = PaletteScope.of(context);
-    return GridView.count(
-      padding: const EdgeInsets.all(22),
-      crossAxisCount: 2,
-      mainAxisSpacing: 14,
-      crossAxisSpacing: 14,
-      childAspectRatio: 2.6,
-      children: [
-        for (final s in fakeSessions)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.name, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: p.onSurface)),
-                const Spacer(),
-                Text('${s.when} · ${s.count} 条 · ${s.cost} · ${s.model}',
-                    style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
-              ]),
-            ),
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(22, 14, 22, 8),
+        child: Row(children: [
+          Text('会话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.onSurface)),
+          const Spacer(),
+          TextButton.icon(
+            icon: Icon(Icons.add, size: 18, color: p.accent),
+            label: Text('新会话', style: TextStyle(color: p.accent)),
+            onPressed: () async {
+              if (!_svc.isRunning) { _toast('请先在引擎页启动引擎'); return; }
+              try {
+                await _svc.newSession();
+                _toast('已新建会话');
+              } catch (e) { _toast('失败: $e'); }
+            },
           ),
-        Card(
-          color: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(p.radius),
-            side: BorderSide(color: p.onSurfaceDim.withValues(alpha: .4)),
-          ),
-          child: Center(child: Text('长按：重命名 / 分叉 / 导出 HTML / 删除', style: TextStyle(fontSize: 12, color: p.onSurfaceDim))),
-        ),
-      ],
-    );
+        ]),
+      ),
+      Expanded(
+        child: _sessions == null
+            ? const Center(child: CircularProgressIndicator())
+            : _sessions!.isEmpty
+                ? Center(child: Text('还没有会话——去聊天页开始第一段对话吧。', style: TextStyle(color: p.onSurfaceDim, fontSize: 13)))
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 22),
+                    itemCount: _sessions!.length,
+                    itemBuilder: (context, i) {
+                      final s = _sessions![i];
+                      final mt = (s['mtime'] as DateTime).toLocal();
+                      final when = '${mt.month}-${mt.day.toString().padLeft(2, '0')} ${mt.hour.toString().padLeft(2, '0')}:${mt.minute.toString().padLeft(2, '0')}';
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(22),
+                          onTap: () => _switch(s['file'] as String),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(s['title'] as String, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.onSurface)),
+                              const SizedBox(height: 5),
+                                  Text(when,
+                                  style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+                            ]),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+      ),
+    ]);
   }
 }
 

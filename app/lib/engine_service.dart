@@ -34,6 +34,8 @@ class EngineService {
 
   final ValueNotifier<EngineStatus> status = ValueNotifier(EngineStatus.stopped);
   final ValueNotifier<String?> lastError = ValueNotifier(null);
+  /// 会话切换/新建信号（会话列表 → 聊天页刷新历史）
+  final ValueNotifier<int> sessionChanged = ValueNotifier(0);
 
   bool get isRunning => status.value == EngineStatus.running;
   Stream<Map<String, dynamic>> get events => _events.stream;
@@ -48,13 +50,16 @@ class EngineService {
       _home = '${support.path}/pihome';
       _libs = '${support.path}/node_libs';
       _cwd = support.path;
-      final nodeBin = File('${await _nativeLibDir()}/libnode.so');
+      final nativeDir = await _nativeLibDir();
+      final nodeBin = File('$nativeDir/libnode.so');
       _cliPath = (await EngineSetup.piCli()).path;
       if (!nodeBin.existsSync() || !File(_cliPath!).existsSync()) {
         throw const RpcException('引擎未安装：请先在引擎页完成资产安装');
       }
       _nodeBin = nodeBin.path;
       Directory(_home!).createSync(recursive: true);
+      await EngineSetup.ensureLibs(); // bash 链新增库也在此补齐（幂等）
+      await _ensureShellPath(nativeDir);
       _proc = await Process.start(
         _nodeBin!,
         [_cliPath!, '--mode', 'rpc'],
@@ -96,6 +101,23 @@ class EngineService {
   Future<String> _nativeLibDir() async {
     const channel = MethodChannel('pipocket/native');
     return await channel.invokeMethod<String>('nativeLibraryDir') ?? '';
+  }
+
+  /// ISSUE-021：把内置 bash（jniLibs 的 libbash.so）写进 settings.json 的 shellPath。
+  /// 安装路径含随构建变化的哈希段（~~hash==），因此**每次启动都刷新**为当前路径；
+  /// 若用户显式配置了非 libbash 的自定义 shell 则尊重之。
+  Future<void> _ensureShellPath(String nativeDir) async {
+    final f = File('$_home/settings.json');
+    Map<String, dynamic> conf = {};
+    if (f.existsSync()) {
+      try {
+        conf = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      } catch (_) {}
+    }
+    final cur = conf['shellPath'] as String?;
+    if (cur != null && cur.isNotEmpty && !cur.endsWith('libbash.so')) return;
+    conf['shellPath'] = '$nativeDir/libbash.so';
+    await f.writeAsString(jsonEncode(conf), flush: true);
   }
 
   /// 严格按 \n 切帧、剥行尾 \r（rpc.md framing 要求）
@@ -169,5 +191,79 @@ class EngineService {
     }
     existing['deepseek'] = {'type': 'api_key', 'key': key};
     await f.writeAsString(jsonEncode(existing), flush: true);
+  }
+
+  /// 列出会话文件（递归扫 pihome/sessions，兼容默认目录的项目子目录结构）。
+  /// 头行格式（ISSUE-006 实测）：{"type":"session","id","timestamp","cwd"}；
+  /// 标题取首个用户消息文本（只扫前 60 行，避免大文件开销）。
+  Future<List<Map<String, dynamic>>> listSessions() async {
+    final home = await EngineSetup.piHome();
+    final root = Directory('${home.path}/sessions');
+    if (!root.existsSync()) return const [];
+    final out = <Map<String, dynamic>>[];
+    final files = root
+        .listSync(recursive: true, followLinks: false)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.jsonl'))
+        .toList()
+      ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+    for (final f in files) {
+      try {
+        final st = f.statSync();
+        String? id, cwd, title;
+        var lineNo = 0;
+        await for (final line in f.openRead().transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter())) {
+          if (++lineNo > 60) break;
+          Map<String, dynamic> j;
+          try {
+            j = jsonDecode(line) as Map<String, dynamic>;
+          } catch (_) {
+            continue;
+          }
+          if (j['type'] == 'session') {
+            id = j['id'] as String?;
+            cwd = j['cwd'] as String?;
+          }
+          if (title == null && j['type'] == 'message') {
+            // 会话文件里消息体嵌套在 message 键下（ISSUE-006 实测格式）
+            final m = j['message'];
+            if (m is Map && m['role'] == 'user') {
+              final c = m['content'];
+              if (c is String) {
+                title = c;
+              } else if (c is List) {
+                for (final b in c) {
+                  if (b is Map && b['type'] == 'text') {
+                    title = b['text'] as String?;
+                    break;
+                  }
+                }
+              }
+            }
+          }
+          if (id != null && title != null) break;
+        }
+        out.add({
+          'file': f.path,
+          'id': id ?? f.uri.pathSegments.last,
+          'title': (title ?? '（无文本消息）').replaceAll(RegExp(r'\s+'), ' ').trim(),
+          'cwd': cwd ?? '',
+          'mtime': st.modified,
+        });
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  /// 切换到指定会话文件（引擎需在运行；switch_session 实测见 ISSUE-006 #9）
+  Future<void> switchSession(String path) async {
+    await rpc({'type': 'switch_session', 'sessionPath': path}, timeout: const Duration(seconds: 20));
+    sessionChanged.value++;
+  }
+
+  /// 新建会话
+  Future<void> newSession() async {
+    await rpc({'type': 'new_session'}, timeout: const Duration(seconds: 20));
+    sessionChanged.value++;
   }
 }

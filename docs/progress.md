@@ -20,6 +20,7 @@
 - （批次2.5）phase-07: A2 v1.0 锁定 C + 主题颜色选择器
 - （批次2.5）phase-08: ISSUE-018 PASS——资产入APK(130MB)+解压+沙盒pi+通信实测(flash/off)
 - （批次2.5）phase-09: ISSUE-019/020 PASS——引擎服务化+聊天页E2E（默认flash+off）+主题切换时序修复
+- （批次2.5）phase-10: 模型/思考双chip拆分 + ISSUE-021 bash工具链PASS（工具调用闭环）+ 会话列表真数据
 
 ## 环境基线（批次1实测）
 
