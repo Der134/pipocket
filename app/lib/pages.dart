@@ -1,0 +1,227 @@
+/// 其余三页（连接 / 会话 / 设置）：静态假数据，交互仅演示形态。
+library;
+import 'package:flutter/material.dart';
+import 'data.dart';
+import 'widgets.dart';
+
+/// P1 连接页：主机/端口/token/工作目录/信任开关 + 状态卡。
+class ConnectPage extends StatelessWidget {
+  const ConnectPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(22),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const StatusDot(color: Color(0xFF3FB950)),
+                const SizedBox(width: 10),
+                Text('已连接 · pi 运行中', style: TextStyle(fontWeight: FontWeight.w600, color: p.onSurface)),
+                const Spacer(),
+                Text('桥接 v0.1 · pi 0.85.1', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+              ]),
+              const _Field(label: '主机', value: '192.168.1.8'),
+              const _Field(label: '端口', value: '8765'),
+              const _Field(label: '配对 Token', value: '9f2c-48ab-e7d1-0c3e'),
+              const _Field(label: '工作目录', value: r'F:\workspace\demo', trailing: '更换'),
+              const SizedBox(height: 6),
+              const _TrustRow(),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.qr_code_scanner),
+          label: const Text('扫描二维码配对'),
+          onPressed: () {},
+        ),
+        const SizedBox(height: 12),
+        Text('桥接运行于你的电脑上，手机端不保存任何 API Key。断线时这里会区分「桥接不可达 / 认证失败」。',
+            style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
+      ],
+    );
+  }
+}
+
+class _Field extends StatelessWidget {
+  const _Field({required this.label, required this.value, this.trailing});
+  final String label, value;
+  final String? trailing;
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+        const SizedBox(height: 4),
+        Row(children: [
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(color: p.scaffold, borderRadius: BorderRadius.circular(p.radius)),
+              child: Text(value, style: TextStyle(fontSize: 14, color: p.onSurface)),
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            Text(trailing!, style: TextStyle(fontSize: 12, color: p.accent)),
+          ],
+        ]),
+      ]),
+    );
+  }
+}
+
+class _TrustRow extends StatefulWidget {
+  const _TrustRow();
+  @override
+  State<_TrustRow> createState() => __TrustRowState();
+}
+
+class __TrustRowState extends State<_TrustRow> {
+  bool on = true;
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    return Row(children: [
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('信任该项目（--approve）', style: TextStyle(fontSize: 13.5, color: p.onSurface)),
+        Text('加载项目级 .pi 设置与扩展', style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+      ])),
+      Switch(value: on, onChanged: (v) => setState(() => on = v)),
+    ]);
+  }
+}
+
+/// P2 会话列表：卡片网格 + 长按操作提示。
+class SessionsPage extends StatelessWidget {
+  const SessionsPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    return GridView.count(
+      padding: const EdgeInsets.all(22),
+      crossAxisCount: 2,
+      mainAxisSpacing: 14,
+      crossAxisSpacing: 14,
+      childAspectRatio: 2.6,
+      children: [
+        for (final s in fakeSessions)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(s.name, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: p.onSurface)),
+                const Spacer(),
+                Text('${s.when} · ${s.count} 条 · ${s.cost} · ${s.model}',
+                    style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+              ]),
+            ),
+          ),
+        Card(
+          color: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(p.radius),
+            side: BorderSide(color: p.onSurfaceDim.withValues(alpha: .4)),
+          ),
+          child: Center(child: Text('长按：重命名 / 分叉 / 导出 HTML / 删除', style: TextStyle(fontSize: 12, color: p.onSurfaceDim))),
+        ),
+      ],
+    );
+  }
+}
+
+/// P4 设置页：模型/思考/8 工具开关/压缩/扩展/关于。
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  late final tools = List<(String, bool)>.from(fakeTools);
+  bool autoCompact = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(22),
+      children: [
+        _group(context, '模型与思考', [
+          Row(children: [
+            Text('默认模型', style: TextStyle(color: p.onSurface, fontSize: 14)),
+            const Spacer(),
+            const ModelChip(label: 'deepseek-v4-pro ▾', selected: true),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Text('思考档位', style: TextStyle(color: p.onSurface, fontSize: 14)),
+            const Spacer(),
+            const ModelChip(label: 'off'), const SizedBox(width: 6),
+            const ModelChip(label: 'high', selected: true), const SizedBox(width: 6),
+            const ModelChip(label: 'max'),
+          ]),
+        ]),
+        _group(context, '内置工具（defaultTools · 重启 pi 生效）', [
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            childAspectRatio: 3.4,
+            mainAxisSpacing: 4,
+            crossAxisSpacing: 28,
+            children: [
+              for (var i = 0; i < tools.length; i++)
+                Row(children: [
+                  Text(tools[i].$1, style: TextStyle(fontSize: 13.5, color: p.onSurface)),
+                  const Spacer(),
+                  Switch(value: tools[i].$2, onChanged: (v) => setState(() => tools[i] = (tools[i].$1, v))),
+                ]),
+            ],
+          ),
+        ]),
+        _group(context, '会话与压缩', [
+          Row(children: [
+            Text('自动压缩（compaction.enabled）', style: TextStyle(color: p.onSurface, fontSize: 14)),
+            const Spacer(),
+            Switch(value: autoCompact, onChanged: (v) => setState(() => autoCompact = v)),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            Text('扩展 / 技能 / 模板 / 主题', style: TextStyle(color: p.onSurface, fontSize: 14)),
+            const Spacer(),
+            Text('已装 2 · 管理 ›', style: TextStyle(fontSize: 12.5, color: p.accent)),
+          ]),
+        ]),
+        Card(
+          color: p.surfaceAlt,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text('关于：基于 MIT 开源项目 pi 构建，非官方客户端 · pi 0.85.1 · 桥接 v0.1 · 检查更新',
+                style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _group(BuildContext context, String title, List<Widget> children) {
+    final p = PaletteScope.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8, left: 4),
+          child: Text(title, style: TextStyle(fontSize: 12.5, letterSpacing: 1, color: p.accent)),
+        ),
+        Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: children))),
+      ]),
+    );
+  }
+}
