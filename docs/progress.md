@@ -5,13 +5,14 @@
 | # | 里程碑 | 状态 | 结果 | commit |
 |---|--------|------|------|--------|
 | 1 | 批次1：实话实说 + RPC 实测记录 + A1 PRD + A3 issue 列表 + git init | ✅ 完成 | PASS | 见下方 |
-| 2 | 批次2：3 套风格 mockup → 用户选定 → A2 规范 + Flutter 静态页 | ⏸ 等待批次1确认 | - | - |
+| 2 | 批次2：3 套风格 mockup → 用户选定 → A2 规范 + Flutter 静态页 | 🔄 进行中：ISSUE-006 补测 PASS，3 套 mockup 待选定 | - | - |
 | 3 | 批次3：ISSUE-001~014 逐个开发 | 未开始 | - | - |
 | 4 | 批次4：ISSUE-015~016 链路走查 + 交付 | 未开始 | - | - |
 
 ## commit 记录
 
 - （批次1）phase-01: A1 PRD + A3 issue 列表 + RPC 实测记录
+- （批次2）phase-02: ISSUE-006 RPC 补测（12 项 PASS）+ 3 套风格 mockup + Flutter 3.47.5 就绪
 
 ## 环境基线（批次1实测）
 

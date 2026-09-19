@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PiPocket 风格 A — 暖纸（Paper）</title>
+<style>
+  /* ============ 风格A：暖纸 · 编辑器风 ============ */
+  :root{
+    --paper:#faf7f2; --paper-2:#f1ece3; --ink:#2c2a26; --ink-2:#6f6a60;
+    --line:#e3dccd; --accent:#c2571b; --accent-soft:#f4e3d5;
+    --ok:#3d7a4e; --err:#b3402e; --card:#fffdf9; --radius:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#e9e2d5;font-family:Georgia,"Times New Roman","Songti SC","SimSun",serif;color:var(--ink);
+       display:flex;flex-direction:column;align-items:center;padding:28px 16px;gap:18px}
+  .style-head{text-align:center;max-width:760px}
+  .style-head h1{font-size:22px;font-weight:400;letter-spacing:.06em}
+  .style-head p{color:var(--ink-2);font-size:13.5px;margin-top:6px;line-height:1.7}
+  .chips{display:flex;gap:8px;justify-content:center;margin-top:10px}
+  .chips i{width:44px;height:22px;border-radius:6px;border:1px solid rgba(0,0,0,.12)}
+  /* 平板画框 */
+  .tablet{width:min(1060px,96vw);aspect-ratio:16/10.6;background:var(--paper);border-radius:22px;
+    box-shadow:0 24px 60px rgba(60,45,20,.25),0 2px 0 rgba(255,255,255,.6) inset;overflow:hidden;
+    display:grid;grid-template:100%/72px 1fr;border:1px solid #d8cfba}
+  .rail{background:var(--paper-2);border-right:1px solid var(--line);display:flex;flex-direction:column;
+    align-items:center;padding:18px 0;gap:6px}
+  .rail .logo{font-size:20px;color:var(--accent);margin-bottom:14px}
+  .rail button{all:unset;cursor:pointer;width:54px;height:54px;border-radius:12px;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:3px;font-size:10.5px;color:var(--ink-2);font-family:inherit}
+  .rail button em{font-style:normal;font-size:19px}
+  .rail button.on{background:var(--accent-soft);color:var(--accent)}
+  main{overflow:auto;padding:26px 34px}
+  .page{display:none}.page.on{display:block;animation:fade .25s}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1}}
+  h2{font-weight:400;font-size:19px;margin-bottom:4px;letter-spacing:.04em}
+  .sub{color:var(--ink-2);font-size:13px;margin-bottom:20px}
+  /* 通用卡片 */
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;margin-bottom:12px}
+  .row{display:flex;align-items:center;gap:10px}
+  .grow{flex:1}
+  .muted{color:var(--ink-2);font-size:12.5px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(61,122,78,.15)}
+  .btn{all:unset;cursor:pointer;background:var(--accent);color:#fff;padding:9px 18px;border-radius:10px;font-size:13.5px;font-family:inherit}
+  .btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+  input[type=text]{border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:10px 12px;
+    font-size:14px;font-family:inherit;width:100%;color:var(--ink)}
+  label{font-size:12.5px;color:var(--ink-2);display:block;margin:12px 0 5px}
+  .switch{width:40px;height:22px;border-radius:11px;background:#d8d0bf;position:relative;cursor:pointer;flex:none}
+  .switch::after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.2s}
+  .switch.on{background:var(--accent)}.switch.on::after{left:21px}
+  /* 会话列表 */
+  .sess{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .sess .card h3{font-size:15px;font-weight:400;margin-bottom:6px}
+  /* 聊天 */
+  .chat-top{display:flex;gap:8px;align-items:center;margin-bottom:16px}
+  .tag{font-size:11.5px;background:var(--paper-2);border:1px solid var(--line);border-radius:20px;padding:4px 12px;color:var(--ink-2)}
+  .msg-user{margin-left:auto;max-width:70%;background:var(--accent-soft);border:1px solid #ecd2bb;border-radius:16px 16px 4px 16px;padding:12px 16px;font-size:14.5px}
+  .blk{max-width:78%;margin:10px 0}
+  details{border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
+  summary{cursor:pointer;list-style:none;display:flex;gap:10px;align-items:center;padding:10px 14px;font-size:13px;color:var(--ink-2)}
+  summary::-webkit-details-marker{display:none}
+  summary .k{color:var(--accent);font-size:12px}
+  details pre{font-family:Consolas,monospace;font-size:12.5px;background:var(--paper-2);padding:10px 14px;overflow:auto;color:var(--ink)}
+  .assistant{font-size:15px;line-height:1.8;padding:4px 2px}
+  .cursor{display:inline-block;width:8px;height:17px;background:var(--accent);vertical-align:-3px;animation:blink 1s steps(2) infinite}
+  @keyframes blink{50%{opacity:0}}
+  .ctxbar{height:4px;border-radius:2px;background:var(--paper-2);margin:14px 0 6px;overflow:hidden}
+  .ctxbar i{display:block;height:100%;width:23%;background:var(--accent)}
+  .inputbar{display:flex;gap:10px;margin-top:18px}
+  /* 设置 */
+  .grp{margin-bottom:20px}
+  .grp>h3{font-size:14px;color:var(--accent);letter-spacing:.1em;margin-bottom:8px;font-weight:400}
+  .toolgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px}
+  .toolgrid .row{padding:7px 0;border-bottom:1px dashed var(--line)}
+</style>
+</head>
+<body>
+<div class="style-head">
+  <h1>风格 A —— 暖纸（Paper）</h1>
+  <p>米白纸面 · 衬线标题 · 赭石点缀。安静、克制，像一本随手翻开的工作笔记。<br>适合长时间阅读长回复，弱化“极客感”，强调内容本身。</p>
+  <div class="chips"><i style="background:#faf7f2"></i><i style="background:#f1ece3"></i><i style="background:#c2571b"></i><i style="background:#3d7a4e"></i><i style="background:#2c2a26"></i></div>
+</div>
+
+<div class="tablet">
+  <nav class="rail">
+    <div class="logo">π</div>
+    <button class="on" data-p="p1" onclick="go(this)"><em>◌</em>连接</button>
+    <button data-p="p2" onclick="go(this)"><em>≡</em>会话</button>
+    <button data-p="p3" onclick="go(this)"><em>✎</em>聊天</button>
+    <button data-p="p4" onclick="go(this)"><em>⚙</em>设置</button>
+  </nav>
+  <main>
+    <!-- 连接 -->
+    <section class="page on" id="p1">
+      <h2>连接电脑</h2><div class="sub">桥接运行于你的电脑上，手机不保存任何 API Key。</div>
+      <div class="card">
+        <div class="row"><span class="dot"></span><b>已连接 · pi 运行中</b><span class="grow"></span><span class="muted">桥接 v0.1 · pi 0.85.1</span></div>
+        <label>主机</label><input type="text" value="192.168.1.8">
+        <label>端口</label><input type="text" value="8765">
+        <label>配对 Token</label><input type="text" value="9f2c-48ab-e7d1-0c3e">
+        <label>工作目录</label>
+        <div class="row card" style="margin:6px 0 0"><span>F:\workspace\demo</span><span class="grow"></span><span class="muted">更换</span></div>
+        <div class="row" style="margin-top:14px"><div><div><b>信任该项目</b></div><span class="muted">加载项目级 .pi 设置与扩展（--approve）</span></div><span class="grow"></span><div class="switch on"></div></div>
+      </div>
+      <button class="btn ghost">扫描二维码配对</button>
+    </section>
+    <!-- 会话 -->
+    <section class="page" id="p2">
+      <div class="row"><div><h2>会话</h2><div class="sub">存储于电脑端 · F:\workspace\demo</div></div><span class="grow"></span><button class="btn">＋ 新会话</button></div>
+      <div class="sess">
+        <div class="card"><h3>重构登录模块</h3><div class="muted">2 小时前 · 32 条消息 · $0.41 · deepseek-v4-pro</div></div>
+        <div class="card"><h3>修复 flaky 测试</h3><div class="muted">昨天 · 12 条消息 · $0.09 · deepseek-v4-flash</div></div>
+        <div class="card"><h3>RPC 桥接调研</h3><div class="muted">前天 · 8 条消息 · $0.03 · deepseek-v4-pro</div></div>
+        <div class="card" style="border-style:dashed;display:flex;align-items:center;justify-content:center;color:var(--ink-2)">长按：重命名 / 分叉 / 导出 HTML / 删除</div>
+      </div>
+    </section>
+    <!-- 聊天 -->
+    <section class="page" id="p3">
+      <div class="chat-top"><span class="tag">deepseek-v4-pro · high ▾</span><span class="tag">steer ▾</span><span class="grow"></span><span class="muted">压缩 · 导出</span></div>
+      <div class="msg-user">帮我看看 bridge/server.js 里 WS 断线为什么没有重连</div>
+      <div class="blk"><details open><summary><span class="k">思考</span> 4.2s · 展开查看</summary><pre>用户报告 WS 断线后没有重连。先看 server.js 中 ws.on("close") 的处理……</pre></details></div>
+      <div class="blk"><details><summary><span class="k">bash</span> node --test tests/reconnect.test.js <span class="grow"></span><span class="muted">1.8s</span></summary><pre>▶ tests/reconnect
+  ✔ server reconnects within 3s (1023ms)
+  ✔ buffers messages during reconnect
+✔ tests/reconnect (1027ms) — 3 passed</pre></details></div>
+      <div class="blk"><div class="assistant">问题在 <b>server.js:87</b>：close 回调里直接 return 了，没有安排重连定时器。已修复并补了一条 3 秒重连的测试，<b>3 个测试全部通过</b>。改动如下 ——<br><span class="muted">diff · +6 −1（文件改动在电脑端，此处仅展示摘要）</span><span class="cursor"></span></div></div>
+      <div class="ctxbar"><i></i></div><div class="muted">上下文 23% · 本会话 $0.41 · 输入 62k / 输出 3.1k</div>
+      <div class="inputbar"><input type="text" placeholder="发送消息…（正在流式时询问：接管 / 追加）"><button class="btn">发送</button></div>
+    </section>
+    <!-- 设置 -->
+    <section class="page" id="p4">
+      <h2>设置</h2><div class="sub">pi 的全部设置项均可在此图形化修改，无需命令行。</div>
+      <div class="grp"><h3>模型与思考</h3>
+        <div class="card"><div class="row"><span>默认模型</span><span class="grow"></span><span class="muted">deepseek-v4-pro ▾</span></div>
+        <div class="row" style="margin-top:8px"><span>思考档位</span><span class="grow"></span><span class="tag">off</span><span class="tag on" style="background:var(--accent-soft);color:var(--accent)">high</span><span class="tag">max</span></div></div>
+      </div>
+      <div class="grp"><h3>内置工具（defaultTools）</h3>
+        <div class="card toolgrid">
+          <div class="row">read<div class="grow"></div><div class="switch on"></div></div>
+          <div class="row">bash<div class="grow"></div><div class="switch on"></div></div>
+          <div class="row">powershell<div class="grow"></div><div class="switch on"></div></div>
+          <div class="row">edit<div class="grow"></div><div class="switch on"></div></div>
+          <div class="row">write<div class="grow"></div><div class="switch on"></div></div>
+          <div class="row">grep<div class="grow"></div><div class="switch"></div></div>
+          <div class="row">find<div class="grow"></div><div class="switch"></div></div>
+          <div class="row">ls<div class="grow"></div><div class="switch"></div></div>
+        </div>
+      </div>
+      <div class="grp"><h3>会话与压缩</h3>
+        <div class="card"><div class="row">自动压缩（compaction.enabled）<span class="grow"></span><div class="switch on"></div></div>
+        <div class="row" style="margin-top:8px">扩展 / 技能 / 模板 / 主题<span class="grow"></span><span class="muted">已装 2 · 管理 ›</span></div></div>
+      </div>
+      <div class="card muted">关于：基于 MIT 开源项目 pi 构建，非官方客户端 · pi 0.85.1 · 桥接 v0.1 · 检查更新</div>
+    </section>
+  </main>
+</div>
+<script>
+function go(btn){
+  document.querySelectorAll(".rail button").forEach(b=>b.classList.remove("on"));
+  document.querySelectorAll(".page").forEach(p=>p.classList.remove("on"));
+  btn.classList.add("on");document.getElementById(btn.dataset.p).classList.add("on");
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PiPocket 风格 B — 终端（Terminal）</title>
+<style>
+  /* ============ 风格B：终端 · 极客 IDE 风 ============ */
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --line:#2d3748;
+    --txt:#d7dde6; --dim:#8b949e; --grn:#3fb950; --amb:#e3b341; --red:#f85149; --cyan:#58a6ff;
+    --mono:"Cascadia Mono",Consolas,"JetBrains Mono","Courier New",monospace; --radius:6px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#090c10;font-family:var(--mono);color:var(--txt);display:flex;flex-direction:column;align-items:center;padding:28px 16px;gap:18px}
+  .style-head{text-align:center;max-width:780px}
+  .style-head h1{font-size:20px;font-weight:600;color:var(--grn)}
+  .style-head p{color:var(--dim);font-size:13px;margin-top:6px;line-height:1.7}
+  .chips{display:flex;gap:8px;justify-content:center;margin-top:10px}
+  .chips i{width:44px;height:22px;border-radius:4px;border:1px solid #30363d}
+  .tablet{width:min(1060px,96vw);aspect-ratio:16/10.6;background:var(--bg);border-radius:14px;
+    box-shadow:0 0 0 1px #30363d,0 24px 60px rgba(0,0,0,.6);overflow:hidden;display:grid;grid-template:100%/auto 1fr}
+  .rail{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px 10px;gap:4px;width:132px}
+  .rail .logo{color:var(--grn);font-size:15px;padding:6px 10px;border-bottom:1px solid var(--line);margin-bottom:10px}
+  .rail button{all:unset;cursor:pointer;padding:8px 10px;border-radius:var(--radius);font-size:13px;color:var(--dim)}
+  .rail button:hover{background:var(--panel2)}
+  .rail button.on{background:var(--panel2);color:var(--grn);box-shadow:inset 2px 0 0 var(--grn)}
+  main{overflow:auto;padding:20px 26px;position:relative}
+  main::before{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(255,255,255,.012) 0 1px,transparent 1px 3px)}
+  .page{display:none}.page.on{display:block;animation:fade .2s}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  h2{font-weight:600;font-size:16px;color:var(--grn);margin-bottom:2px}
+  h2::before{content:"❯ ";color:var(--dim)}
+  .sub{color:var(--dim);font-size:12px;margin-bottom:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-bottom:10px}
+  .row{display:flex;align-items:center;gap:10px}
+  .grow{flex:1}
+  .muted{color:var(--dim);font-size:12px}
+  .ok{color:var(--grn)}.amb{color:var(--amb)}.red{color:var(--red)}.cy{color:var(--cyan)}
+  .btn{all:unset;cursor:pointer;border:1px solid var(--grn);color:var(--grn);padding:6px 14px;border-radius:var(--radius);font-size:12.5px;font-family:var(--mono)}
+  .btn:hover{background:rgba(63,185,80,.12)}
+  input[type=text]{border:1px solid var(--line);background:#0a0e14;border-radius:var(--radius);padding:8px 10px;font-size:13px;font-family:var(--mono);width:100%;color:var(--txt)}
+  label{font-size:11.5px;color:var(--dim);display:block;margin:10px 0 4px;text-transform:uppercase;letter-spacing:.08em}
+  .switch{width:34px;height:18px;border-radius:3px;background:#2d3748;position:relative;cursor:pointer;flex:none}
+  .switch::after{content:"";position:absolute;width:12px;height:12px;border-radius:2px;background:#8b949e;top:3px;left:3px;transition:.15s}
+  .switch.on{background:rgba(63,185,80,.25)}.switch.on::after{left:18px;background:var(--grn)}
+  .sess{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .sess .card h3{font-size:13.5px;color:var(--cy);font-weight:400;margin-bottom:5px}
+  .tag{font-size:11px;border:1px solid var(--line);border-radius:3px;padding:2px 8px;color:var(--dim)}
+  .msg-user{margin-left:auto;max-width:70%;border:1px solid var(--line);border-left:3px solid var(--cy);border-radius:var(--radius);padding:10px 14px;font-size:13.5px;background:var(--panel)}
+  .blk{max-width:80%;margin:8px 0}
+  details{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);overflow:hidden}
+  summary{cursor:pointer;list-style:none;display:flex;gap:10px;align-items:center;padding:8px 12px;font-size:12.5px;color:var(--dim)}
+  summary::-webkit-details-marker{display:none}
+  details pre{font-family:var(--mono);font-size:12px;background:#0a0e14;padding:10px 12px;overflow:auto;border-top:1px solid var(--line)}
+  .assistant{font-size:13.5px;line-height:1.75;padding:4px 2px}
+  .cursor{display:inline-block;width:8px;height:15px;background:var(--grn);vertical-align:-2px;animation:blink 1s steps(2) infinite}
+  @keyframes blink{50%{opacity:0}}
+  .ctxbar{height:3px;background:#2d3748;margin:12px 0 5px;overflow:hidden}
+  .ctxbar i{display:block;height:100%;width:23%;background:var(--amb)}
+  .status{border-top:1px solid var(--line);margin-top:16px;padding-top:8px;font-size:11.5px;color:var(--dim);display:flex;gap:16px}
+  .toolgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px}
+  .toolgrid .row{padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px}
+</style>
+</head>
+<body>
+<div class="style-head">
+  <h1>风格 B —— 终端（Terminal）</h1>
+  <p>深色面板 · 等宽字体 · 状态行。为“操控电脑上的 coding agent”量身定做：<br>工具输出、diff、日志都是一等公民。信息密度最高，geek 味最正。</p>
+  <div class="chips"><i style="background:#0d1117"></i><i style="background:#161b22"></i><i style="background:#3fb950"></i><i style="background:#e3b341"></i><i style="background:#58a6ff"></i></div>
+</div>
+
+<div class="tablet">
+  <nav class="rail">
+    <div class="logo">pi-pkt v0.1</div>
+    <button class="on" data-p="p1" onclick="go(this)">[1] connect</button>
+    <button data-p="p2" onclick="go(this)">[2] sessions</button>
+    <button data-p="p3" onclick="go(this)">[3] chat</button>
+    <button data-p="p4" onclick="go(this)">[4] settings</button>
+    <div class="grow"></div>
+    <div class="muted" style="padding:0 10px">● bridge up<br>● pi 0.85.1<br>● deepseek</div>
+  </nav>
+  <main>
+    <section class="page on" id="p1">
+      <h2>connect</h2><div class="sub">局域网直连电脑桥接 · token 配对 · key 只留在电脑端</div>
+      <div class="card">
+        <div class="row"><span class="ok">● CONNECTED</span><span class="muted">pi running · pid 20412</span><span class="grow"></span><span class="muted">bridge v0.1 / pi 0.85.1</span></div>
+        <label>host</label><input type="text" value="192.168.1.8">
+        <label>port</label><input type="text" value="8765">
+        <label>pair-token</label><input type="text" value="9f2c-48ab-e7d1-0c3e">
+        <label>workdir</label>
+        <div class="row card" style="margin:6px 0 0"><span class="cy">F:\workspace\demo</span><span class="grow"></span><span class="muted">[browse]</span></div>
+        <div class="row" style="margin-top:12px"><span class="muted">--approve（信任项目级 .pi 资源）</span><span class="grow"></span><div class="switch on"></div></div>
+      </div>
+      <button class="btn">[ scan QR to pair ]</button>
+    </section>
+    <section class="page" id="p2">
+      <div class="row"><div><h2>sessions</h2><div class="sub">session-dir · F:\workspace\demo</div></div><span class="grow"></span><button class="btn">+ new</button></div>
+      <div class="sess">
+        <div class="card"><h3>▸ 重构登录模块</h3><div class="muted">2h ago · 32 msgs · <span class="amb">$0.41</span> · deepseek-v4-pro</div></div>
+        <div class="card"><h3>▸ 修复 flaky 测试</h3><div class="muted">yesterday · 12 msgs · <span class="amb">$0.09</span> · deepseek-v4-flash</div></div>
+        <div class="card"><h3>▸ RPC 桥接调研</h3><div class="muted">2d ago · 8 msgs · <span class="amb">$0.03</span> · deepseek-v4-pro</div></div>
+        <div class="card muted">long-press: rename / fork / export-html / rm</div>
+      </div>
+    </section>
+    <section class="page" id="p3">
+      <div class="row" style="margin-bottom:14px"><span class="tag">deepseek-v4-pro:high ▾</span><span class="tag">steer ▾</span><span class="grow"></span><span class="muted">[compact] [export]</span></div>
+      <div class="msg-user">帮我看看 bridge/server.js 里 WS 断线为什么没有重连</div>
+      <div class="blk"><details open><summary><span class="amb">✻ thinking</span> 4.2s</summary><pre>用户报告 WS 断线后没有重连。先看 server.js 中 ws.on("close") 的处理……</pre></details></div>
+      <div class="blk"><details><summary><span class="ok">$ bash</span> node --test tests/reconnect.test.js <span class="grow"></span><span class="muted">exit 0 · 1.8s</span></summary><pre>▶ tests/reconnect
+  ✔ server reconnects within 3s (1023ms)
+  ✔ buffers messages during reconnect
+✔ tests/reconnect (1027ms) — 3 passed</pre></details></div>
+      <div class="blk"><div class="assistant">问题在 <span class="cy">server.js:87</span>：close 回调里直接 return 了，没有安排重连定时器。已修复并补了 3 秒重连测试，<span class="ok">3 passed</span>。<br><span class="muted">+ if (this.retry) this.scheduleReconnect();  // +6 −1，改动在电脑端</span><span class="cursor"></span></div></div>
+      <div class="ctxbar"><i></i></div><div class="muted">ctx 23% · $0.41 · in 62k / out 3.1k · <span class="ok">settled</span></div>
+      <div class="status"><span>steer: one-at-a-time</span><span>auto-compact: on</span><span>retry: 3</span><span class="grow"></span><span class="ok">● connected</span></div>
+      <div class="row" style="margin-top:10px;gap:8px"><input type="text" placeholder="❯ send… (streaming: steer / follow-up)"><button class="btn">enter</button></div>
+    </section>
+    <section class="page" id="p4">
+      <h2>settings</h2><div class="sub">全部设置图形化 · 写回 ~/.pi/agent/settings.json（白名单校验＋备份）</div>
+      <div class="card"><div class="row"><span class="cy">model</span><span class="grow"></span><span class="muted">deepseek-v4-pro ▾</span></div>
+        <div class="row" style="margin-top:8px"><span class="cy">thinking</span><span class="grow"></span><span class="tag">off</span><span class="tag" style="border-color:var(--grn);color:var(--grn)">high ✓</span><span class="tag">max</span></div></div>
+      <div class="card"><div class="muted" style="margin-bottom:6px">defaultTools — 8 built-ins</div>
+        <div class="toolgrid">
+          <div class="row">read<div class="grow"></div><div class="switch on"></div></div>
+          <div class="row">bash<div class="grow"></div><div class="switch on"></div></div>
+          <div class="row">powershell<div class="grow"></div><div class="switch on"></div></div>
+          <div class="row">edit<div class="grow"></div><div class="switch on"></div></div>
+          <div class="row">write<div class="grow"></div><div class="switch on"></div></div>
+          <div class="row">grep<div class="grow"></div><div class="switch"></div></div>
+          <div class="row">find<div class="grow"></div><div class="switch"></div></div>
+          <div class="row">ls<div class="grow"></div><div class="switch"></div></div>
+        </div></div>
+      <div class="card"><div class="row">compaction.enabled<span class="grow"></span><div class="switch on"></div></div>
+        <div class="row" style="margin-top:8px">packages · skills · prompts · themes<span class="grow"></span><span class="muted">2 installed ›</span></div></div>
+      <div class="card muted">based on pi (MIT) · unofficial client · pi 0.85.1 · [check update]</div>
+    </section>
+  </main>
+</div>
+<script>
+function go(btn){
+  document.querySelectorAll(".rail button").forEach(b=>b.classList.remove("on"));
+  document.querySelectorAll(".page").forEach(p=>p.classList.remove("on"));
+  btn.classList.add("on");document.getElementById(btn.dataset.p).classList.add("on");
+}
+</script>
+</body>
+</html>
