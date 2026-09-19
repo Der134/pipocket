@@ -85,7 +85,7 @@ class ContextBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = PaletteScope.of(context);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(value: percent, minHeight: 4, backgroundColor: p.surfaceAlt, color: p.warn)),
+      ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(value: percent.clamp(0.0, 1.0), minHeight: 4, backgroundColor: p.surfaceAlt, color: p.warn)),
       const SizedBox(height: 5),
       Text('上下文 ${(percent * 100).toStringAsFixed(0)}% · 本会话 $cost · 输入 62k / 输出 3.1k · settled',
           style: TextStyle(fontSize: 11, color: p.onSurfaceDim)),

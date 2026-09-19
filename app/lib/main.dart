@@ -1,12 +1,12 @@
 /// PiPocket 壳：NavigationRail 平板布局 + 四页切换 + 主题状态（亮度×种子色）。
-/// 静态页 + 引擎自检（批次2/2.5），批次3 按依赖逐页接入引擎。
+/// 聊天页已真实接线（ISSUE-019），其余页按依赖逐页接入引擎。
 library;
 
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-import 'data.dart';
+import 'chat_page.dart';
 import 'pages.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -91,86 +91,5 @@ class _ShellState extends State<Shell> {
         Expanded(child: pages[_index]),
       ]),
     );
-  }
-}
-
-/// 聊天页（静态）：消息流由块组装 —— 用户气泡 / 思考卡 / 工具卡 / 正文。
-class ChatPage extends StatelessWidget {
-  const ChatPage({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final p = PaletteScope.of(context);
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
-        child: Row(children: [
-          const ModelChip(label: 'deepseek-v4-pro · high ▾', selected: true),
-          const SizedBox(width: 8),
-          const ModelChip(label: 'steer ▾'),
-          const Spacer(),
-          Text('压缩 · 导出', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
-        ]),
-      ),
-      Expanded(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-          children: [
-            for (final m in fakeMessages) ...[
-              if (m.role == 'user')
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 520),
-                    margin: const EdgeInsets.symmetric(vertical: 6),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                        color: p.accentSoft,
-                        borderRadius: const BorderRadius.only(
-                            topLeft: Radius.circular(22),
-                            topRight: Radius.circular(22),
-                            bottomLeft: Radius.circular(22),
-                            bottomRight: Radius.circular(4))),
-                    child: Text(m.blocks.first.text!, style: TextStyle(fontSize: 14.5, color: p.onSurface, height: 1.6)),
-                  ),
-                )
-              else
-                for (final b in m.blocks)
-                  switch (b.kind) {
-                    BlockKind.thinking => ThinkingCard(text: b.text!, seconds: b.seconds),
-                    BlockKind.tool => ToolCallCard(toolName: b.toolName!, args: b.args!, output: b.output!, seconds: b.seconds),
-                    BlockKind.text => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(b.text!, style: TextStyle(fontSize: 15, height: 1.75, color: p.onSurface)),
-                      ),
-                  },
-              const SizedBox(height: 10),
-            ],
-            const ContextBar(),
-          ],
-        ),
-      ),
-      SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
-          child: Row(children: [
-            Expanded(
-              child: TextField(
-                style: TextStyle(color: p.onSurface, fontSize: 14),
-                decoration: InputDecoration(
-                  hintText: '发送消息…（流式中：接管 / 追加）',
-                  hintStyle: TextStyle(color: p.onSurfaceDim, fontSize: 13),
-                  filled: true,
-                  fillColor: p.surfaceAlt,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            IconButton.filled(icon: const Icon(Icons.send), color: p.scaffold, onPressed: () {}),
-          ]),
-        ),
-      ),
-    ]);
   }
 }

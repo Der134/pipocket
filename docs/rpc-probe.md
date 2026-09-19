@@ -57,7 +57,7 @@
 |---|---|------|------|
 | 1 | `get_commands` 命令对象字段 | 顶层 `location` / `path` | **`sourceInfo:{path,source,scope,origin}`** |
 | 2 | usage 字段 | 无 reasoning | DeepSeek 多出 **`reasoning`: 38**（思考 token 数） |
-| 3 | `contextUsage.percent` | 示例 `30`（似百分数） | **0~1 小数**（0.1671 = 1671/1M），前端按小数处理 |
+| 3 | `contextUsage.percent` | 示例 `30`（似百分数） | **百分数单位的小数**（0.1671 = 0.1671% = 1671/1M×100），**非 0~1 比例**；前端直接以 `%` 显示、进度条再 clamp 到 0~1（ISSUE-018 复测修正） |
 | 4 | `--no-session` 下 `get_state.data` | 示例含 `sessionFile`/`sessionName` | **无 sessionFile 字段**，sessionId 仍在 |
 | 5 | AssistantMessage 字段 | 无 | 多出 `responseId`、`rawStopReason`、`thinkingSignature` |
 | 6 | thinking 档位 | 7 档通用 | 受 **`thinkingLevelMap`** 限制：deepseek-v4-pro 只映射 high/max，设 low 返回 success 但 `get_state.thinkingLevel` 仍为 high（静默忽略） |

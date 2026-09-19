@@ -2,17 +2,72 @@
 library;
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'engine_service.dart';
 import 'engine_setup.dart';
 import 'engine_test.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// P1 引擎页（v2）：本机内嵌引擎状态 + key 录入 + 工作目录。远程配对已随架构变更移除。
-class ConnectPage extends StatelessWidget {
+/// P1 引擎页（v2）：引擎启停 + key 录入 + 工作目录。远程配对已随架构变更移除。
+class ConnectPage extends StatefulWidget {
   const ConnectPage({super.key});
+  @override
+  State<ConnectPage> createState() => _ConnectPageState();
+}
+
+class _ConnectPageState extends State<ConnectPage> {
+  final _svc = EngineService.instance;
+  final _keyCtrl = TextEditingController();
+  List<String> _providers = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _svc.status.addListener(_onStatus);
+    _loadAuth();
+  }
+
+  @override
+  void dispose() {
+    _svc.status.removeListener(_onStatus);
+    _keyCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onStatus() { if (mounted) setState(() {}); }
+
+  Future<void> _loadAuth() async {
+    final p = await _svc.authProviders();
+    if (mounted) setState(() => _providers = p);
+  }
+
+  Future<void> _saveKey() async {
+    final key = _keyCtrl.text.trim();
+    if (key.isEmpty) return;
+    await _svc.saveApiKey(key);
+    _keyCtrl.clear();
+    await _loadAuth();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Key 已保存到本机私有目录')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = PaletteScope.of(context);
+    final status = _svc.status.value;
+    final statusText = switch (status) {
+      EngineStatus.running => '引擎运行中',
+      EngineStatus.starting => '启动中…',
+      EngineStatus.crashed => '引擎异常',
+      EngineStatus.stopped => '引擎已停止',
+    };
+    final dotColor = switch (status) {
+      EngineStatus.running => const Color(0xFF3FB950),
+      EngineStatus.starting => const Color(0xFFE3B341),
+      EngineStatus.stopped => p.onSurfaceDim,
+      EngineStatus.crashed => p.danger,
+    };
     return ListView(
       padding: const EdgeInsets.all(22),
       children: [
@@ -21,15 +76,27 @@ class ConnectPage extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                const StatusDot(color: Color(0xFF3FB950)),
+                StatusDot(color: dotColor),
                 const SizedBox(width: 10),
-                Text('引擎已就绪', style: TextStyle(fontWeight: FontWeight.w600, color: p.onSurface)),
+                Text(statusText, style: TextStyle(fontWeight: FontWeight.w600, color: p.onSurface)),
                 const Spacer(),
                 Text('node 26.4.0 · pi 0.85.1（内置）', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
               ]),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
+              Text('完全独立运行：引擎内嵌于本 APK，无需电脑与 Termux。'
+                    '默认模型 deepseek-v4-flash · 思考档位 off（随资产下发，可在设置中修改）。',
+                  style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
+              const SizedBox(height: 10),
               Row(children: [
-                Text('完全独立运行：引擎内嵌于本 APK，无需电脑与 Termux。', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+                if (_svc.lastError.value != null)
+                  Expanded(child: Text('错误：${_svc.lastError.value}', style: TextStyle(fontSize: 11.5, color: p.danger))),
+                const Spacer(),
+                OutlinedButton(
+                  onPressed: status == EngineStatus.running || status == EngineStatus.starting
+                      ? () => _svc.stop()
+                      : () => _svc.start(),
+                  child: Text(status == EngineStatus.running || status == EngineStatus.starting ? '停止' : '启动引擎'),
+                ),
               ]),
             ]),
           ),
@@ -40,22 +107,29 @@ class ConnectPage extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('API Key（一次性录入）', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               Row(children: [
                 Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(color: p.scaffold, borderRadius: BorderRadius.circular(p.radius)),
-                    child: Text('••••••••••••••••c3e（已保存，不再回显）',
-                        style: TextStyle(fontSize: 14, color: p.onSurface)),
+                  child: TextField(
+                    controller: _keyCtrl,
+                    obscureText: true,
+                    style: TextStyle(fontSize: 14, color: p.onSurface),
+                    decoration: InputDecoration(
+                      hintText: '粘贴 DeepSeek API Key（sk-…）',
+                      hintStyle: TextStyle(fontSize: 12.5, color: p.onSurfaceDim),
+                      filled: true,
+                      fillColor: p.scaffold,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(p.radius), borderSide: BorderSide.none),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text('修改', style: TextStyle(fontSize: 12, color: p.accent)),
+                OutlinedButton(onPressed: _saveKey, child: const Text('保存')),
               ]),
               const SizedBox(height: 10),
-              Text('凭证状态：DeepSeek ✅ 已配置。Key 保存在本机 App 私有目录（auth.json），'
-                  '任何界面与日志都不会显示完整 Key。',
+              Text('凭证状态：${_providers.isEmpty ? "未配置" : _providers.map((e) => "$e ✅ 已配置").join("，")}。'
+                    'Key 保存在本机 App 私有目录（auth.json），任何界面与日志都不会显示完整 Key。',
                   style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
             ]),
           ),
@@ -84,14 +158,8 @@ class ConnectPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.folder_shared),
-          label: const Text('授权共享存储访问'),
-          onPressed: () {},
-        ),
-        const SizedBox(height: 12),
         Text('远程连接电脑上的 pi（原二维码/配对方案）已降级为后续可选迭代；'
-            '断线/引擎崩溃会在这里区分「引擎异常 / 模型报错」。',
+              '断线/引擎崩溃会在这里区分「引擎异常 / 模型报错」。',
             style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
         const SizedBox(height: 20),
         const _EngineProbeTile(),
@@ -341,6 +409,15 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// 主题颜色选择（用户拍板的 6 项）：前 3 项调亮度，后 3 项调种子色。
+  /// 卡顿修复：先让底部弹层播完关闭动画，再全量切换主题，避免同一帧内双重重建。
+  void _applyThemeAfterPop(BuildContext ctx, ThemeConfig next) {
+    Navigator.of(ctx).pop();
+    Future<void>.delayed(const Duration(milliseconds: 280), () {
+      themeNotifier.value = next;
+      themeNotifier.value.save();
+    });
+  }
+
   void _pickTheme(BuildContext context) {
     final cfg = themeNotifier.value;
     showModalBottomSheet<void>(
@@ -357,22 +434,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 BrightnessMode.system => '跟随系统',
               }),
               trailing: cfg.mode == mode ? const Icon(Icons.check) : null,
-              onTap: () {
-                themeNotifier.value = ThemeConfig(mode, cfg.seed);
-                themeNotifier.value.save();
-                Navigator.pop(ctx);
-              },
+              onTap: () => _applyThemeAfterPop(ctx, ThemeConfig(mode, cfg.seed)),
             ),
           for (final entry in ThemeSeed.named.entries)
             ListTile(
               leading: Container(width: 22, height: 22, decoration: BoxDecoration(color: entry.value, shape: BoxShape.circle)),
               title: Text(entry.key),
               trailing: cfg.seed == entry.value ? const Icon(Icons.check) : null,
-              onTap: () {
-                themeNotifier.value = ThemeConfig(cfg.mode, entry.value);
-                themeNotifier.value.save();
-                Navigator.pop(ctx);
-              },
+              onTap: () => _applyThemeAfterPop(ctx, ThemeConfig(cfg.mode, entry.value)),
             ),
         ]),
       ),

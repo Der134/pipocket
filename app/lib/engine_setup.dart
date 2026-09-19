@@ -25,20 +25,20 @@ class EngineSetup {
     final dest = Directory('${support.path}/pi-apk');
     final marker = File('${dest.path}/.installed');
     if (marker.existsSync() && !force) {
+      await _ensurePiHome();
       onProgress?.call(-1); // -1 = 已安装
       return;
     }
     if (dest.existsSync()) dest.deleteSync(recursive: true);
     dest.createSync(recursive: true);
 
-    // 11.5MB tgz → 读入内存 → gzip 解码 → tar 流式落盘
+    // 11.5MB tgz → 读入内存 → gzip 解码 → 逐文件落盘
     final raw = await rootBundle.load(_tgzAsset);
     final tarBytes = GZipDecoder().decodeBytes(raw.buffer.asUint8List());
     final archive = TarDecoder().decodeBytes(tarBytes);
     var n = 0;
     for (final entry in archive.files) {
       if (!entry.isFile) continue;
-      // pi-apk/xxx → dest/xxx
       final rel = entry.name.split('/');
       if (rel.isEmpty) continue;
       final target = File('${dest.path}/${rel.skip(1).join('/')}');
@@ -50,12 +50,22 @@ class EngineSetup {
     }
     onProgress?.call(n);
     await marker.writeAsString('pi runtime extracted: $n files');
-    // piHome 与模型目录缓存（无任何密钥）
+    await _ensurePiHome();
+  }
+
+  /// piHome：模型目录缓存 + 默认设置（用户拍板：flash + thinking off）。
+  /// settings.json 若用户已改过则不覆盖（write-if-missing）。
+  static Future<void> _ensurePiHome() async {
     final home = await piHome();
     if (!home.existsSync()) home.createSync(recursive: true);
     final models = await rootBundle.load('assets/engine/models-store.json');
     await File('${home.path}/models-store.json')
         .writeAsBytes(models.buffer.asUint8List(), flush: true);
+    final settings = File('${home.path}/settings.json');
+    if (!settings.existsSync()) {
+      final s = await rootBundle.loadString('assets/engine/settings.json');
+      await settings.writeAsString(s, flush: true);
+    }
   }
 
   /// 沙盒内运行 `pi --version`（node 于 nativeLibraryDir，LD_LIBRARY_PATH 指向私有 node_libs）。
