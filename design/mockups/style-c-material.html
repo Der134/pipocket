@@ -75,24 +75,24 @@
 <div class="tablet">
   <nav class="rail">
     <div class="logo">π</div>
-    <button class="on" data-p="p1" onclick="go(this)"><em>◕</em>连接</button>
+    <button class="on" data-p="p1" onclick="go(this)"><em>◕</em>引擎</button>
     <button data-p="p2" onclick="go(this)"><em>☰</em>会话</button>
     <button data-p="p3" onclick="go(this)"><em>💬</em>聊天</button>
     <button data-p="p4" onclick="go(this)"><em>⚙</em>设置</button>
   </nav>
   <main>
     <section class="page on" id="p1">
-      <h2>连接电脑</h2><div class="sub">API Key 永远只留在电脑端</div>
+      <h2>引擎</h2><div class="sub">完全独立运行 · 无需电脑 · Key 保存在本机私有目录</div>
       <div class="card">
-        <div class="row"><span class="dot"></span><b>已连接 · pi 运行中</b><span class="grow"></span><span class="muted">桥接 v0.1 · pi 0.85.1</span></div>
-        <label>主机</label><input type="text" value="192.168.1.8">
-        <label>端口</label><input type="text" value="8765">
-        <label>配对 Token</label><input type="text" value="9f2c-48ab-e7d1-0c3e">
+        <div class="row"><span class="dot"></span><b>引擎已就绪</b><span class="grow"></span><span class="muted">node 26.4.0 · pi 0.85.1（内置）</span></div>
+        <label>API Key（一次性录入 · 不再回显）</label>
+        <div class="row" style="background:var(--surf3);border-radius:var(--r-md);padding:12px 16px;margin-top:6px"><span>••••••••••••••••（已保存）</span><span class="grow"></span><span style="color:var(--pri)">修改</span></div>
+        <div class="muted" style="margin-top:10px">凭证状态：DeepSeek ✅ 已配置</div>
         <label>工作目录</label>
-        <div class="row" style="background:var(--surf3);border-radius:var(--r-md);padding:12px 16px;margin-top:6px"><span>F:\workspace\demo</span><span class="grow"></span><span class="muted">更换</span></div>
+        <div class="row" style="background:var(--surf3);border-radius:var(--r-md);padding:12px 16px;margin-top:6px"><span>/storage/emulated/0/Documents</span><span class="grow"></span><span style="color:var(--pri)">更换</span></div>
         <div class="row" style="margin-top:16px"><div><div><b>信任该项目</b></div><span class="muted">加载项目级 .pi 设置与扩展</span></div><span class="grow"></span><div class="switch on"></div></div>
       </div>
-      <button class="btn ton">📷 扫码配对</button>
+      <button class="btn ton">启动 / 停止引擎</button>
     </section>
     <section class="page" id="p2">
       <div class="row"><div><h2>会话</h2><div class="sub">存储于电脑端</div></div><span class="grow"></span><button class="fab">＋ 新会话</button></div>

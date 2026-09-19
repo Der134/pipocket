@@ -84,25 +84,25 @@
 <div class="tablet">
   <nav class="rail">
     <div class="logo">π</div>
-    <button class="on" data-p="p1" onclick="go(this)"><em>◌</em>连接</button>
+    <button class="on" data-p="p1" onclick="go(this)"><em>◌</em>引擎</button>
     <button data-p="p2" onclick="go(this)"><em>≡</em>会话</button>
     <button data-p="p3" onclick="go(this)"><em>✎</em>聊天</button>
     <button data-p="p4" onclick="go(this)"><em>⚙</em>设置</button>
   </nav>
   <main>
-    <!-- 连接 -->
+    <!-- 引擎页（v2：B1 纯本机，无二维码/配对） -->
     <section class="page on" id="p1">
-      <h2>连接电脑</h2><div class="sub">桥接运行于你的电脑上，手机不保存任何 API Key。</div>
+      <h2>引擎</h2><div class="sub">完全独立运行：引擎内嵌于本应用，无需电脑。</div>
       <div class="card">
-        <div class="row"><span class="dot"></span><b>已连接 · pi 运行中</b><span class="grow"></span><span class="muted">桥接 v0.1 · pi 0.85.1</span></div>
-        <label>主机</label><input type="text" value="192.168.1.8">
-        <label>端口</label><input type="text" value="8765">
-        <label>配对 Token</label><input type="text" value="9f2c-48ab-e7d1-0c3e">
+        <div class="row"><span class="dot"></span><b>引擎已就绪</b><span class="grow"></span><span class="muted">node 26.4.0 · pi 0.85.1（内置）</span></div>
+        <label>API Key（一次性录入，保存在本机私有目录）</label>
+        <div class="row card" style="margin:6px 0 0"><span>••••••••••••••••（已保存，不再回显）</span><span class="grow"></span><span style="color:var(--accent)">修改</span></div>
+        <div class="muted" style="margin-top:8px">凭证状态：DeepSeek ✅ 已配置</div>
         <label>工作目录</label>
-        <div class="row card" style="margin:6px 0 0"><span>F:\workspace\demo</span><span class="grow"></span><span class="muted">更换</span></div>
+        <div class="row card" style="margin:6px 0 0"><span>/storage/emulated/0/Documents</span><span class="grow"></span><span style="color:var(--accent)">更换</span></div>
         <div class="row" style="margin-top:14px"><div><div><b>信任该项目</b></div><span class="muted">加载项目级 .pi 设置与扩展（--approve）</span></div><span class="grow"></span><div class="switch on"></div></div>
       </div>
-      <button class="btn ghost">扫描二维码配对</button>
+      <button class="btn ghost">启动 / 停止引擎</button>
     </section>
     <!-- 会话 -->
     <section class="page" id="p2">

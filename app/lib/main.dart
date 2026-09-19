@@ -46,7 +46,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int _index = 0;
-  static const _titles = ['连接电脑', '会话', '聊天', '设置'];
+  static const _titles = ['引擎', '会话', '聊天', '设置'];
 
   @override
   Widget build(BuildContext context) {
@@ -72,7 +72,7 @@ class _ShellState extends State<Shell> {
           onDestinationSelected: (i) => setState(() => _index = i),
           labelType: NavigationRailLabelType.all,
           destinations: const [
-            NavigationRailDestination(icon: Icon(Icons.lan_outlined), selectedIcon: Icon(Icons.lan), label: Text('连接')),
+            NavigationRailDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: Text('引擎')),
             NavigationRailDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history_edu), label: Text('会话')),
             NavigationRailDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: Text('聊天')),
             NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('设置')),

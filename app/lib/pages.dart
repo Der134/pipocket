@@ -5,7 +5,7 @@ import 'data.dart';
 import 'engine_test.dart';
 import 'widgets.dart';
 
-/// P1 连接页：主机/端口/token/工作目录/信任开关 + 状态卡。
+/// P1 引擎页（v2）：本机内嵌引擎状态 + key 录入 + 工作目录。远程配对已随架构变更移除。
 class ConnectPage extends StatelessWidget {
   const ConnectPage({super.key});
   @override
@@ -21,27 +21,75 @@ class ConnectPage extends StatelessWidget {
               Row(children: [
                 const StatusDot(color: Color(0xFF3FB950)),
                 const SizedBox(width: 10),
-                Text('已连接 · pi 运行中', style: TextStyle(fontWeight: FontWeight.w600, color: p.onSurface)),
+                Text('引擎已就绪', style: TextStyle(fontWeight: FontWeight.w600, color: p.onSurface)),
                 const Spacer(),
-                Text('桥接 v0.1 · pi 0.85.1', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+                Text('node 26.4.0 · pi 0.85.1（内置）', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
               ]),
-              const _Field(label: '主机', value: '192.168.1.8'),
-              const _Field(label: '端口', value: '8765'),
-              const _Field(label: '配对 Token', value: '9f2c-48ab-e7d1-0c3e'),
-              const _Field(label: '工作目录', value: r'F:\workspace\demo', trailing: '更换'),
-              const SizedBox(height: 6),
+              const SizedBox(height: 12),
+              Row(children: [
+                Text('完全独立运行：引擎内嵌于本 APK，无需电脑与 Termux。', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+              ]),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('API Key（一次性录入）', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+              const SizedBox(height: 4),
+              Row(children: [
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(color: p.scaffold, borderRadius: BorderRadius.circular(p.radius)),
+                    child: Text('••••••••••••••••c3e（已保存，不再回显）',
+                        style: TextStyle(fontSize: 14, color: p.onSurface)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text('修改', style: TextStyle(fontSize: 12, color: p.accent)),
+              ]),
+              const SizedBox(height: 10),
+              Text('凭证状态：DeepSeek ✅ 已配置。Key 保存在本机 App 私有目录（auth.json），'
+                  '任何界面与日志都不会显示完整 Key。',
+                  style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('工作目录', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+              const SizedBox(height: 4),
+              Row(children: [
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(color: p.scaffold, borderRadius: BorderRadius.circular(p.radius)),
+                    child: Text('/storage/emulated/0/Documents', style: TextStyle(fontSize: 14, color: p.onSurface)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text('更换', style: TextStyle(fontSize: 12, color: p.accent)),
+              ]),
+              const SizedBox(height: 10),
               const _TrustRow(),
             ]),
           ),
         ),
         const SizedBox(height: 12),
         OutlinedButton.icon(
-          icon: const Icon(Icons.qr_code_scanner),
-          label: const Text('扫描二维码配对'),
+          icon: const Icon(Icons.folder_shared),
+          label: const Text('授权共享存储访问'),
           onPressed: () {},
         ),
         const SizedBox(height: 12),
-        Text('桥接运行于你的电脑上，手机端不保存任何 API Key。断线时这里会区分「桥接不可达 / 认证失败」。',
+        Text('远程连接电脑上的 pi（原二维码/配对方案）已降级为后续可选迭代；'
+            '断线/引擎崩溃会在这里区分「引擎异常 / 模型报错」。',
             style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
         const SizedBox(height: 20),
         const _EngineProbeTile(),
@@ -101,36 +149,6 @@ class _EngineProbeTileState extends State<_EngineProbeTile> {
           ),
         ]),
       ),
-    );
-  }
-}
-
-class _Field extends StatelessWidget {
-  const _Field({required this.label, required this.value, this.trailing});
-  final String label, value;
-  final String? trailing;
-  @override
-  Widget build(BuildContext context) {
-    final p = PaletteScope.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
-        const SizedBox(height: 4),
-        Row(children: [
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(color: p.scaffold, borderRadius: BorderRadius.circular(p.radius)),
-              child: Text(value, style: TextStyle(fontSize: 14, color: p.onSurface)),
-            ),
-          ),
-          if (trailing != null) ...[
-            const SizedBox(width: 8),
-            Text(trailing!, style: TextStyle(fontSize: 12, color: p.accent)),
-          ],
-        ]),
-      ]),
     );
   }
 }

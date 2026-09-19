@@ -72,7 +72,7 @@
 <div class="tablet">
   <nav class="rail">
     <div class="logo">pi-pkt v0.1</div>
-    <button class="on" data-p="p1" onclick="go(this)">[1] connect</button>
+    <button class="on" data-p="p1" onclick="go(this)">[1] engine</button>
     <button data-p="p2" onclick="go(this)">[2] sessions</button>
     <button data-p="p3" onclick="go(this)">[3] chat</button>
     <button data-p="p4" onclick="go(this)">[4] settings</button>
@@ -81,17 +81,17 @@
   </nav>
   <main>
     <section class="page on" id="p1">
-      <h2>connect</h2><div class="sub">局域网直连电脑桥接 · token 配对 · key 只留在电脑端</div>
+      <h2>engine</h2><div class="sub">完全独立运行 · 引擎内嵌于本应用 · key 保存在本机私有目录</div>
       <div class="card">
-        <div class="row"><span class="ok">● CONNECTED</span><span class="muted">pi running · pid 20412</span><span class="grow"></span><span class="muted">bridge v0.1 / pi 0.85.1</span></div>
-        <label>host</label><input type="text" value="192.168.1.8">
-        <label>port</label><input type="text" value="8765">
-        <label>pair-token</label><input type="text" value="9f2c-48ab-e7d1-0c3e">
+        <div class="row"><span class="ok">● ENGINE READY</span><span class="muted">embedded · no pc required</span><span class="grow"></span><span class="muted">node 26.4.0 / pi 0.85.1</span></div>
+        <label>api-key（一次性录入 · 私有目录 auth.json）</label>
+        <div class="row card" style="margin:6px 0 0"><span>••••••••••••••••（已保存，不再回显）</span><span class="grow"></span><span class="cy">[modify]</span></div>
+        <div class="muted" style="margin-top:8px">credentials: deepseek <span class="ok">✓ configured</span></div>
         <label>workdir</label>
-        <div class="row card" style="margin:6px 0 0"><span class="cy">F:\workspace\demo</span><span class="grow"></span><span class="muted">[browse]</span></div>
+        <div class="row card" style="margin:6px 0 0"><span class="cy">/storage/emulated/0/Documents</span><span class="grow"></span><span class="muted">[browse]</span></div>
         <div class="row" style="margin-top:12px"><span class="muted">--approve（信任项目级 .pi 资源）</span><span class="grow"></span><div class="switch on"></div></div>
       </div>
-      <button class="btn">[ scan QR to pair ]</button>
+      <button class="btn">[ start / stop engine ]</button>
     </section>
     <section class="page" id="p2">
       <div class="row"><div><h2>sessions</h2><div class="sub">session-dir · F:\workspace\demo</div></div><span class="grow"></span><button class="btn">+ new</button></div>
