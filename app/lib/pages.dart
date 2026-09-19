@@ -2,6 +2,7 @@
 library;
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'engine_test.dart';
 import 'widgets.dart';
 
 /// P1 连接页：主机/端口/token/工作目录/信任开关 + 状态卡。
@@ -42,7 +43,64 @@ class ConnectPage extends StatelessWidget {
         const SizedBox(height: 12),
         Text('桥接运行于你的电脑上，手机端不保存任何 API Key。断线时这里会区分「桥接不可达 / 认证失败」。',
             style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
+        const SizedBox(height: 20),
+        const _EngineProbeTile(),
       ],
+    );
+  }
+}
+
+/// ISSUE-017 闸门C 自检：App 沙盒内 exec jniLibs 的 node（B1 内嵌引擎可行性）。
+class _EngineProbeTile extends StatefulWidget {
+  const _EngineProbeTile();
+  @override
+  State<_EngineProbeTile> createState() => _EngineProbeTileState();
+}
+
+class _EngineProbeTileState extends State<_EngineProbeTile> {
+  final probe = EngineProbe();
+  bool running = false;
+  bool? ok;
+
+  Future<void> _run() async {
+    setState(() { running = true; ok = null; });
+    final result = await probe.run();
+    setState(() { running = false; ok = result; });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Text('内嵌引擎自检（实验）', style: TextStyle(fontSize: 13.5, color: p.onSurface, fontWeight: FontWeight.w600)),
+            const Spacer(),
+            if (ok != null)
+              Icon(ok! ? Icons.check_circle : Icons.cancel, size: 18, color: ok! ? p.ok : p.danger),
+            const SizedBox(width: 8),
+            OutlinedButton(onPressed: running ? null : _run, child: Text(running ? '运行中…' : '运行')),
+          ]),
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            constraints: const BoxConstraints(minHeight: 60, maxHeight: 220),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: p.scaffold, borderRadius: BorderRadius.circular(8)),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.vertical,
+              reverse: true,
+              child: Text(
+                probe.log.isEmpty ? '点击「运行」在 App 沙盒内测试 node 执行链路。\nstdout/stderr 将在此显示。'
+                    : probe.log.join('\n'),
+                style: TextStyle(fontFamily: 'monospace', fontSize: 11.5, height: 1.5, color: p.onSurface),
+              ),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 }

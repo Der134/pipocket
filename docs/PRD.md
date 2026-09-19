@@ -190,3 +190,29 @@ stateDiagram-v2
 ## 8. 验收
 
 逐条 PASS/FAIL 见 `docs/acceptance.md`（批次4产出）；UI 依据 `docs/ui-spec.md`（A2，批次2产出后锁定）。
+
+## 9. 架构变更记录（2026-09-20，用户拍板）
+
+**变更**：从"App ↔ 电脑桥接 ↔ pi"变更为 **B1 纯本机**——pi 内嵌进 App 单包运行，不依赖电脑、不依赖 Termux（详见 `issues/ISSUE-017.md` 实测）。
+
+```mermaid
+flowchart LR
+    subgraph APK["PiPocket 单 APK（Android）"]
+        UI["Flutter UI（本文件 §2-§5 全部沿用）"]
+        BR2["内嵌桥接（node 进程，绑 127.0.0.1）"]
+        NODE["libnode.so（jniLibs，26.4.0 ARM64）"]
+        PI2["pi --mode rpc（node 子进程）"]
+        KEY["key 录入页 → 私有目录 auth.json"]
+        NODE --> BR2 --> PI2
+        UI <-- WS/REST 127.0.0.1 --> BR2
+        KEY -.写入.-> PI2
+    end
+    PI2 -->|API Key| LLM["供应商 API"]
+```
+
+- §1-§8 的页面、映射表、数据结构**全部沿用**；仅以下调整：
+  1. P1 连接页变为「引擎状态 + key 录入（一次性）+ 工作目录选择（App 私有/共享存储）」，远程连接留作后续迭代；
+  2. 桥接代码形态从"电脑端 npm 工程"改为"随 APK 内置的 node 脚本"，REST 仍绑 127.0.0.1，认证 token 仍保留（防本机其他 App 访问）；
+  3. pi 的 `PI_CODING_AGENT_DIR` 指向 App 私有目录；8 工具中的 bash 需要 App 内置 shell（busybox/bash，ISSUE-021）；
+  4. 远程桥接（原 ISSUE-001~005）降级为可选迭代；新主线 ISSUE-017~021。
+- 闸门实测结论（A/B 已过）：ARM64 node 26.4.0 + pi 0.85.1 RPC 在真机跑通；单 APK 形态可行。
