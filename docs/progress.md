@@ -1,0 +1,24 @@
+# PiPocket 进度表
+
+> 每 issue / 阶段一 commit（`phase-XX: 描述`），完成后在本表记录 PASS/FAIL 与 commit hash。
+
+| # | 里程碑 | 状态 | 结果 | commit |
+|---|--------|------|------|--------|
+| 1 | 批次1：实话实说 + RPC 实测记录 + A1 PRD + A3 issue 列表 + git init | ✅ 完成 | PASS | 见下方 |
+| 2 | 批次2：3 套风格 mockup → 用户选定 → A2 规范 + Flutter 静态页 | ⏸ 等待批次1确认 | - | - |
+| 3 | 批次3：ISSUE-001~014 逐个开发 | 未开始 | - | - |
+| 4 | 批次4：ISSUE-015~016 链路走查 + 交付 | 未开始 | - | - |
+
+## commit 记录
+
+- （批次1）phase-01: A1 PRD + A3 issue 列表 + RPC 实测记录
+
+## 环境基线（批次1实测）
+
+- pi 0.85.1 ✅（Node v24.21.0 ✅）
+- Android SDK：platforms android-35、build-tools 34/35 ✅（%LOCALAPPDATA%\Android\Sdk）
+- JDK 22.0.2 ✅
+- adb：小米平板 25053RP5CC 已连接且已授权 ✅
+- Flutter：**未安装** → 批次2开工前安装（下载 stable SDK 解压 + 配置 android-sdk 路径）
+- git：不在 PATH → 使用 pi 自带 `C:\Users\12648\.pi\agent\win-git-bash\bin\git.exe`（2.55.0）
+- 模拟器：本机无 → 用户已允许，直接用真机测试

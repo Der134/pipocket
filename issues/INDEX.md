@@ -1,0 +1,25 @@
+# PiPocket 本地 Issue 列表（A3）
+
+> 垂直切片、按依赖排序。批次 3 开工每条前，先把对应 `ISSUE-00N.md` 写全：
+> 【做什么】【验收标准 checkbox】【被什么阻塞】三段齐全，完成一 issue 一 commit（`phase-XX: 描述`）。
+
+| 编号 | 标题 | 被什么阻塞 | 批次 |
+|------|------|-----------|------|
+| ISSUE-001 | 桥接骨架：HTTP+WS 服务、pi 子进程拉起、JSONL↔WS 双向转发 | 无 | 3 |
+| ISSUE-002 | 桥接安全：配对 token 生成与校验、仅局域网绑定、限速与安全说明 | 001 | 3 |
+| ISSUE-003 | 桥接会话 API：sessionDir 扫描解析 /sessions、删除、导出下载、workdir 浏览 | 001 | 3 |
+| ISSUE-004 | 桥接设置与代理 API：settings.json 白名单读写（备份）、/exec 白名单（install/remove/update/list/config）、auth.json 凭证状态、qrcode | 001 | 3 |
+| ISSUE-005 | 桥接保活与自检：pi 崩溃自动重启、优雅退出、`npm start` 启动自检（node 版本/pi 可用/端口/打印连接二维码） | 001-004 | 3 |
+| ISSUE-006 | 批次2补充实测：工具调用事件、extension_ui 往返、switch_session/fork/clone/get_entries/export_html、会话文件格式、bash 直连、prompt.images | 无（可与 001 并行） | 2 |
+| ISSUE-007 | Flutter 工程搭建 + 3 套风格 HTML mockup（demo 静态页，供选定） | 无 | 2 |
+| ISSUE-008 | A2 设计规范 ui-spec.md + 全部页面 Flutter 静态实现（假数据） | 007 且用户选定风格 | 2 |
+| ISSUE-009 | P1 连接页 + 配对流程 + 连接状态机（不可达/认证失败/已连接）+ 工作目录选择与项目信任开关 | 002、004、008 | 3 |
+| ISSUE-010 | P3 聊天页核心：流式渲染（text/thinking 组装）、发送/停止、steer/followUp 询问、模型与思考档位快捷切换、用量费用条 | 001、006、008 | 3 |
+| ISSUE-011 | P3 工具调用折叠卡：tool_execution_* 三事件驱动、参数/输出展开、运行中可中止 | 010 | 3 |
+| ISSUE-012 | P2 会话列表页：列表/继续/新建/删除/重命名/分叉/克隆/导出 HTML | 003、009、010 | 3 |
+| ISSUE-013 | P4 设置页：PRD §5 映射表 42 项逐项落地（模型/工具/会话/压缩/扩展/上下文/信任/网络/Shell/图片/llama/关于），无空白项 | 004、009、010 | 3 |
+| ISSUE-014 | 断线重连与错误区分：指数退避、get_entries 游标补齐、桥接不可达 vs 模型报错 vs pi 崩溃三种展示 | 010 | 3 |
+| ISSUE-015 | 全链路走查与 UI 打磨：连接→建会话→提问→看工具调用→继续会话→分叉→导出，双端联调 | 009-014 | 4 |
+| ISSUE-016 | 交付：签名 release APK + 真机（Xiaomi Pad 7S Pro）安装验证 + docs/install.md + docs/acceptance.md + README 终稿 | 015 | 4 |
+
+依赖图（简化）：001 → 002/003/004 → 005；008 → 009 → 010 → 011/012/013/014 → 015 → 016。

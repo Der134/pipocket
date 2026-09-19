@@ -1,0 +1,7 @@
+_scratch/  
+app/android/local.properties  
+app/.dart_tool/  
+app/build/  
+bridge/node_modules/  
+releases/*.keystore  
+releases/key.properties  
