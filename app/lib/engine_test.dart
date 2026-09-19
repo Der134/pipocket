@@ -5,6 +5,7 @@ library;
 
 import 'dart:io';
 
+import 'engine_setup.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -67,7 +68,17 @@ class EngineProbe {
       _say('exit=${r.exitCode}');
       _say('stdout: ${r.stdout}');
       _say('stderr: ${r.stderr}');
-      return r.exitCode == 0;
+      if (r.exitCode != 0) return false;
+      // 第二步：沙盒内运行 pi --version（资产未安装则提示）
+      final cli = File('${(await EngineSetup.supportDir()).path}/pi-apk/dist/bundle/cli.js');
+      if (!cli.existsSync()) {
+        _say('⚠ pi 运行集未安装——先点「安装引擎资产」');
+        return true;
+      }
+      final pv = await EngineSetup.runPiVersion(nodeBin.path);
+      _say('pi --version exit=${pv.exitCode} stdout=${pv.stdout.trim()}');
+      _say('stderr: ${pv.stderr}');
+      return pv.exitCode == 0;
     } catch (e) {
       _say('✗ 异常: $e');
       return false;

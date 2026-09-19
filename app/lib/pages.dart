@@ -2,6 +2,7 @@
 library;
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'engine_setup.dart';
 import 'engine_test.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -109,12 +110,28 @@ class _EngineProbeTile extends StatefulWidget {
 class _EngineProbeTileState extends State<_EngineProbeTile> {
   final probe = EngineProbe();
   bool running = false;
+  bool installing = false;
+  String installMsg = '';
   bool? ok;
 
   Future<void> _run() async {
     setState(() { running = true; ok = null; });
     final result = await probe.run();
     setState(() { running = false; ok = result; });
+  }
+
+  Future<void> _install() async {
+    setState(() { installing = true; installMsg = '解压中…'; });
+    try {
+      await EngineSetup.extractPi(onProgress: (n) {
+        if (mounted) setState(() => installMsg = n < 0 ? '已安装（跳过）' : '已解压 $n 个文件…');
+      });
+      if (mounted) setState(() => installMsg = '完成');
+    } catch (e) {
+      if (mounted) setState(() => installMsg = '失败: $e');
+    } finally {
+      if (mounted) setState(() => installing = false);
+    }
   }
 
   @override
@@ -131,6 +148,16 @@ class _EngineProbeTileState extends State<_EngineProbeTile> {
               Icon(ok! ? Icons.check_circle : Icons.cancel, size: 18, color: ok! ? p.ok : p.danger),
             const SizedBox(width: 8),
             OutlinedButton(onPressed: running ? null : _run, child: Text(running ? '运行中…' : '运行')),
+          ]),
+          const SizedBox(height: 6),
+          Row(children: [
+            OutlinedButton.icon(
+              icon: Icon(Icons.download_outlined, size: 18, color: p.accent),
+              label: Text(installing ? '安装中…' : '安装引擎资产', style: TextStyle(color: p.accent)),
+              onPressed: installing ? null : _install,
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(installMsg, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim))),
           ]),
           const SizedBox(height: 6),
           Container(

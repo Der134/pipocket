@@ -16,6 +16,9 @@
 - （批次2）phase-03: A2 草案 + Flutter 静态页
 - （批次2.5）phase-04: B1 拍板变更 + 闸门A/B PASS
 - （批次2.5）phase-05: 闸门C PASS（App 沙盒 exec node 成功）
+- （批次2.5）phase-06: 移除二维码/配对遗留，P1 改引擎页
+- （批次2.5）phase-07: A2 v1.0 锁定 C + 主题颜色选择器
+- （批次2.5）phase-08: ISSUE-018 PASS——资产入APK(130MB)+解压+沙盒pi+通信实测(flash/off)
 
 ## 环境基线（批次1实测）
 

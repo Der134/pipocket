@@ -29,7 +29,7 @@
 | 编号 | 标题 | 被什么阻塞 | 批次 |
 |------|------|-----------|------|
 | ISSUE-017 | 闸门实测：单 APK 内嵌 Node 引擎跑 pi（A/B PASS，C/D 待测） | 无 | 2.5 |
-| ISSUE-018 | 引擎资产打包与 node_modules 裁剪（目标 ≤250MB）+ 首启落盘 | 017 闸门 C PASS | 3 |
+| ISSUE-018 | 引擎资产打包与 node_modules 裁剪（393→59MB）+ 首启落盘 + 通信实测 | 017 闸门 C PASS ✅ **PASS** | 2.5 |
 | ISSUE-019 | App 内嵌引擎服务化：pi 进程启动/停止/崩溃重启、127.0.0.1 桥接、日志面板 | 018 | 3 |
 | ISSUE-020 | key 录入页 → 写 auth.json（私有目录）+ 供应商状态展示 | 019 | 3 |
 | ISSUE-021 | 内置 bash/busybox 工具链（shellPath 指向内置 shell） | 018 | 3 |
