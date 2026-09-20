@@ -1,10 +1,11 @@
 /// 其余三页（连接 / 会话 / 设置）：静态假数据，交互仅演示形态。
 library;
 import 'package:flutter/material.dart';
-import 'data.dart';
 import 'engine_service.dart';
 import 'engine_setup.dart';
 import 'engine_test.dart';
+import 'session_manager.dart';
+import 'settings_manager.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -17,6 +18,7 @@ class ConnectPage extends StatefulWidget {
 
 class _ConnectPageState extends State<ConnectPage> {
   final _svc = EngineService.instance;
+  final _settings = SettingsManager.instance;
   final _keyCtrl = TextEditingController();
   List<String> _providers = const [];
 
@@ -37,14 +39,14 @@ class _ConnectPageState extends State<ConnectPage> {
   void _onStatus() { if (mounted) setState(() {}); }
 
   Future<void> _loadAuth() async {
-    final p = await _svc.authProviders();
+    final p = await _settings.authProviders();
     if (mounted) setState(() => _providers = p);
   }
 
   Future<void> _saveKey() async {
     final key = _keyCtrl.text.trim();
     if (key.isEmpty) return;
-    await _svc.saveApiKey(key);
+    await _settings.saveApiKey(key);
     _keyCtrl.clear();
     await _loadAuth();
     if (mounted) {
@@ -279,23 +281,24 @@ class SessionsPage extends StatefulWidget {
 
 class _SessionsPageState extends State<SessionsPage> {
   final _svc = EngineService.instance;
+  final _sess = SessionManager.instance;
   List<Map<String, dynamic>>? _sessions;
 
   @override
   void initState() {
     super.initState();
     _load();
-    _svc.sessionChanged.addListener(_load);
+    _sess.sessionChanged.addListener(_load);
   }
 
   @override
   void dispose() {
-    _svc.sessionChanged.removeListener(_load);
+    _sess.sessionChanged.removeListener(_load);
     super.dispose();
   }
 
   Future<void> _load() async {
-    final s = await _svc.listSessions();
+    final s = await _sess.listSessions();
     if (mounted) setState(() => _sessions = s);
   }
 
@@ -305,7 +308,7 @@ class _SessionsPageState extends State<SessionsPage> {
       return;
     }
     try {
-      await _svc.switchSession(path);
+      await _sess.switchSession(path);
       _toast('已切换会话，去聊天页继续对话');
     } catch (e) {
       _toast('切换失败: $e');
@@ -314,6 +317,63 @@ class _SessionsPageState extends State<SessionsPage> {
 
   void _toast(String msg) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  /// 卡片菜单：重命名（切过去 set_session_name 再切回）/ 导出（引擎内当前会话）/ 删除（二次确认）。
+  Future<void> _onMenu(String action, Map<String, dynamic> s) async {
+    final file = s['file'] as String;
+    final id = s['id'] as String;
+    switch (action) {
+      case 'rename':
+        if (!_svc.isRunning) { _toast('重命名需引擎运行（先在引擎页启动）'); return; }
+        final ctrl = TextEditingController(text: s['title'] as String);
+        final name = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('重命名会话', style: TextStyle(fontSize: 16)),
+            content: TextField(controller: ctrl, autofocus: true, maxLength: 40),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('保存')),
+            ],
+          ),
+        );
+        if (name == null || name.isEmpty) return;
+        try {
+          await _sess.renameSession(file, name, backTo: _sessions!.first['file'] == file ? null : _sessions!.first['file'] as String?);
+          await _load();
+          _toast('已重命名');
+        } catch (e) { _toast('失败: $e'); }
+      case 'export':
+        if (!_svc.isRunning) { _toast('导出需引擎运行'); return; }
+        try {
+          if (_sess.currentSessionFile != file) await _sess.switchSession(file);
+          final path = await _sess.exportHtml(id);
+          _toast('已导出：$path');
+        } catch (e) { _toast('失败: $e'); }
+      case 'delete':
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('删除会话？', style: TextStyle(fontSize: 16)),
+            content: Text('将删除文件：${(s['title'] as String).isEmpty ? id : s['title']}\n此操作不可撤销。', style: const TextStyle(fontSize: 13)),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB3261E)),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('删除'),
+              ),
+            ],
+          ),
+        );
+        if (ok != true) return;
+        try {
+          await _sess.deleteSession(file);
+          await _load();
+          _toast('已删除');
+        } catch (e) { _toast('失败: $e'); }
+    }
   }
 
   @override
@@ -331,7 +391,7 @@ class _SessionsPageState extends State<SessionsPage> {
             onPressed: () async {
               if (!_svc.isRunning) { _toast('请先在引擎页启动引擎'); return; }
               try {
-                await _svc.newSession();
+                await _sess.newSession();
                 _toast('已新建会话');
               } catch (e) { _toast('失败: $e'); }
             },
@@ -358,10 +418,29 @@ class _SessionsPageState extends State<SessionsPage> {
                           child: Padding(
                             padding: const EdgeInsets.all(14),
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(s['title'] as String, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.onSurface)),
+                              Row(children: [
+                                Expanded(
+                                  child: Text(s['title'] as String, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.onSurface)),
+                                ),
+                                // 会话操作菜单（重命名/导出/删除）
+                                SizedBox(
+                                  width: 34,
+                                  height: 34,
+                                  child: PopupMenuButton<String>(
+                                    padding: EdgeInsets.zero,
+                                    icon: Icon(Icons.more_vert, size: 19, color: p.onSurfaceDim),
+                                    onSelected: (v) => _onMenu(v, s),
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(value: 'rename', height: 42, child: Text('重命名', style: TextStyle(fontSize: 13.5))),
+                                      PopupMenuItem(value: 'export', height: 42, child: Text('导出 HTML', style: TextStyle(fontSize: 13.5))),
+                                      PopupMenuItem(value: 'delete', height: 42, child: Text('删除', style: TextStyle(fontSize: 13.5, color: Color(0xFFB3261E)))),
+                                    ],
+                                  ),
+                                ),
+                              ]),
                               const SizedBox(height: 5),
-                                  Text(when,
+                              Text(when,
                                   style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
                             ]),
                           ),
@@ -382,8 +461,35 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  late final tools = List<(String, bool)>.from(fakeTools);
+  final _settings = SettingsManager.instance;
+  Map<String, bool> _tools = {};
   bool autoCompact = true;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAll();
+  }
+
+  /// 从 settings.json 加载真实工具状态和压缩开关（替代旧的 fakeTools 假数据）
+  Future<void> _loadAll() async {
+    final tools = await _settings.toolStates();
+    final s = await _settings.readSettings();
+    final comp = s['compaction'] as Map<String, dynamic>?;
+    if (mounted) {
+      setState(() {
+        _tools = tools;
+        autoCompact = comp?['enabled'] as bool? ?? true;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _loadTools() async {
+    final tools = await _settings.toolStates();
+    if (mounted) setState(() => _tools = tools);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -393,21 +499,19 @@ class _SettingsPageState extends State<SettingsPage> {
       children: [
         _group(context, '模型与思考', [
           Row(children: [
-            Text('默认模型', style: TextStyle(color: p.onSurface, fontSize: 14)),
+            Text('默认模型 / 思考档位', style: TextStyle(color: p.onSurface, fontSize: 14)),
             const Spacer(),
-            const ModelChip(label: 'deepseek-v4-pro ▾', selected: true),
-          ]),
-          const SizedBox(height: 10),
-          Row(children: [
-            Text('思考档位', style: TextStyle(color: p.onSurface, fontSize: 14)),
-            const Spacer(),
-            const ModelChip(label: 'off'), const SizedBox(width: 6),
-            const ModelChip(label: 'high', selected: true), const SizedBox(width: 6),
-            const ModelChip(label: 'max'),
+            Text('聊天页顶部 chips 实时切换', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
           ]),
         ]),
-        _group(context, '内置工具（defaultTools · 重启 pi 生效）', [
-          GridView.count(
+        _group(context, '内置工具（defaultTools · 重启引擎后生效）', [
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
+            )
+          else
+            GridView.count(
             crossAxisCount: 2,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -415,26 +519,41 @@ class _SettingsPageState extends State<SettingsPage> {
             mainAxisSpacing: 4,
             crossAxisSpacing: 28,
             children: [
-              for (var i = 0; i < tools.length; i++)
+              for (final e in _tools.entries)
                 Row(children: [
-                  Text(tools[i].$1, style: TextStyle(fontSize: 13.5, color: p.onSurface)),
+                  Text(e.key, style: TextStyle(fontSize: 13.5, color: p.onSurface)),
                   const Spacer(),
-                  Switch(value: tools[i].$2, onChanged: (v) => setState(() => tools[i] = (tools[i].$1, v))),
+                  Switch(
+                    value: e.value,
+                    onChanged: (v) async {
+                      await _settings.setToolEnabled(e.key, v);
+                      await _loadTools();
+                    },
+                  ),
                 ]),
             ],
           ),
+          const SizedBox(height: 4),
+          Text('关闭中的工具下次启动引擎时不再注册；正在运行的引擎不受影响。',
+              style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
         ]),
         _group(context, '会话与压缩', [
           Row(children: [
             Text('自动压缩（compaction.enabled）', style: TextStyle(color: p.onSurface, fontSize: 14)),
             const Spacer(),
-            Switch(value: autoCompact, onChanged: (v) => setState(() => autoCompact = v)),
+            Switch(
+              value: autoCompact,
+              onChanged: (v) async {
+                await _settings.setAutoCompaction(v); // 实时生效 + 持久化
+                setState(() => autoCompact = v);
+              },
+            ),
           ]),
           const SizedBox(height: 8),
           Row(children: [
-            Text('扩展 / 技能 / 模板 / 主题', style: TextStyle(color: p.onSurface, fontSize: 14)),
+            Text('手动压缩', style: TextStyle(color: p.onSurface, fontSize: 14)),
             const Spacer(),
-            Text('已装 2 · 管理 ›', style: TextStyle(fontSize: 12.5, color: p.accent)),
+            Text('聊天页内发起（当前会话）', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
           ]),
         ]),
         _group(context, '外观（A2 已锁定 C 风格 Material You）', [

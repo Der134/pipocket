@@ -1,6 +1,12 @@
-/// 引擎服务（ISSUE-019）：在 App 内常驻一个 pi --mode rpc 子进程。
-/// 职责：进程生命周期（启动/停止/崩溃检测）、JSONL 帧拆装（按 \n 切、剥 \r）、
-/// 命令 id ↔ 响应关联、事件流广播。协议事实依据 docs/rpc-probe.md / ISSUE-006。
+/// 引擎服务（ISSUE-019，Phase 11 重构）：在 App 内常驻一个 pi --mode rpc 子进程。
+///
+/// 职责（重构后仅保留核心三项）：
+/// 1. 进程生命周期（启动/停止/崩溃检测 + 前台 Service 联动）
+/// 2. JSONL 帧拆装（按 \n 切、剥 \r）
+/// 3. 命令 id ↔ 响应关联、事件流广播
+///
+/// 会话管理拆到 SessionManager，设置/凭证拆到 SettingsManager。
+/// 协议事实依据 docs/rpc-probe.md / ISSUE-006。
 library;
 
 import 'dart:async';
@@ -32,15 +38,21 @@ class EngineService {
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   final stdoutBuf = StringBuffer(); // 非 JSON 行保底（报错可见）
 
-  final ValueNotifier<EngineStatus> status = ValueNotifier(EngineStatus.stopped);
+  final ValueNotifier<EngineStatus> status =
+      ValueNotifier(EngineStatus.stopped);
   final ValueNotifier<String?> lastError = ValueNotifier(null);
-  /// 会话切换/新建信号（会话列表 → 聊天页刷新历史）
-  final ValueNotifier<int> sessionChanged = ValueNotifier(0);
 
   bool get isRunning => status.value == EngineStatus.running;
   Stream<Map<String, dynamic>> get events => _events.stream;
 
+  /// 前台 Service 控制通道：防止 HyperOS 3.0 后台杀进程。
+  /// 为什么用 MethodChannel 而不是 dart:io：前台 Service 是 Android 系统级概念，
+  /// 必须通过原生 API 创建，Dart 侧只能通过 MethodChannel 触发。
+  static const _fgChannel = MethodChannel('pipocket/engine_fg');
+
   /// 启动 pi（幂等：已运行则直接返回）。
+  /// 成功后自动拉起前台 Service，在通知栏显示"Pi 引擎运行中"，
+  /// 告知系统不要杀这个进程。
   Future<void> start() async {
     if (isRunning || status.value == EngineStatus.starting) return;
     status.value = EngineStatus.starting;
@@ -73,6 +85,15 @@ class EngineService {
         },
       );
       status.value = EngineStatus.running;
+
+      // 拉起前台 Service（HyperOS 保活）
+      try {
+        await _fgChannel.invokeMethod<bool>('startForeground');
+      } catch (e) {
+        // 前台 Service 启动失败不阻塞引擎（降级为无保活模式）
+        debugPrint('⚠ 前台 Service 启动失败（降级）: $e');
+      }
+
       _proc!.stdout
           .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
@@ -87,7 +108,9 @@ class EngineService {
           lastError.value = 'pi 进程退出（code=$code）';
         }
         for (final c in _pending.values) {
-          if (!c.isCompleted) c.completeError(const RpcException('引擎已退出'));
+          if (!c.isCompleted) {
+            c.completeError(const RpcException('引擎已退出'));
+          }
         }
         _pending.clear();
       });
@@ -111,7 +134,8 @@ class EngineService {
     Map<String, dynamic> conf = {};
     if (f.existsSync()) {
       try {
-        conf = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        conf =
+            jsonDecode(await f.readAsString()) as Map<String, dynamic>;
       } catch (_) {}
     }
     final cur = conf['shellPath'] as String?;
@@ -141,7 +165,8 @@ class EngineService {
   }
 
   /// 发送 RPC 命令并等待其 response（prompt/steer 等命令响应快，事件走 events 流）。
-  Future<Map<String, dynamic>> rpc(Map<String, dynamic> cmd, {Duration timeout = const Duration(seconds: 30)}) async {
+  Future<Map<String, dynamic>> rpc(Map<String, dynamic> cmd,
+      {Duration timeout = const Duration(seconds: 30)}) async {
     if (!isRunning) throw const RpcException('引擎未运行');
     final id = 'r${++_seq}';
     final c = Completer<dynamic>();
@@ -154,6 +179,7 @@ class EngineService {
     return r as Map<String, dynamic>;
   }
 
+  /// 停止引擎：先发 abort 命令让 pi 优雅退出，然后 kill 进程，最后关闭前台 Service。
   Future<void> stop() async {
     if (_proc == null) return;
     status.value = EngineStatus.stopped; // 先置位，exit 回调不再标记崩溃
@@ -163,107 +189,10 @@ class EngineService {
       _proc!.kill();
     } catch (_) {}
     _proc = null;
-  }
 
-  /// 当前凭证状态（不回显 key）：读 auth.json 的顶层键名。
-  Future<List<String>> authProviders() async {
+    // 关闭前台 Service（通知消失，恢复正常后台策略）
     try {
-      final home = await EngineSetup.piHome();
-      final f = File('${home.path}/auth.json');
-      if (!f.existsSync()) return const [];
-      final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      return j.keys.toList();
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  /// 保存 API key（ISSUE-020）：写入 pihome/auth.json（仅 deepseek，MVP）。
-  Future<void> saveApiKey(String key) async {
-    final home = await EngineSetup.piHome();
-    await home.create(recursive: true);
-    final f = File('${home.path}/auth.json');
-    Map<String, dynamic> existing = {};
-    if (f.existsSync()) {
-      try {
-        existing = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      } catch (_) {}
-    }
-    existing['deepseek'] = {'type': 'api_key', 'key': key};
-    await f.writeAsString(jsonEncode(existing), flush: true);
-  }
-
-  /// 列出会话文件（递归扫 pihome/sessions，兼容默认目录的项目子目录结构）。
-  /// 头行格式（ISSUE-006 实测）：{"type":"session","id","timestamp","cwd"}；
-  /// 标题取首个用户消息文本（只扫前 60 行，避免大文件开销）。
-  Future<List<Map<String, dynamic>>> listSessions() async {
-    final home = await EngineSetup.piHome();
-    final root = Directory('${home.path}/sessions');
-    if (!root.existsSync()) return const [];
-    final out = <Map<String, dynamic>>[];
-    final files = root
-        .listSync(recursive: true, followLinks: false)
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.jsonl'))
-        .toList()
-      ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
-    for (final f in files) {
-      try {
-        final st = f.statSync();
-        String? id, cwd, title;
-        var lineNo = 0;
-        await for (final line in f.openRead().transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter())) {
-          if (++lineNo > 60) break;
-          Map<String, dynamic> j;
-          try {
-            j = jsonDecode(line) as Map<String, dynamic>;
-          } catch (_) {
-            continue;
-          }
-          if (j['type'] == 'session') {
-            id = j['id'] as String?;
-            cwd = j['cwd'] as String?;
-          }
-          if (title == null && j['type'] == 'message') {
-            // 会话文件里消息体嵌套在 message 键下（ISSUE-006 实测格式）
-            final m = j['message'];
-            if (m is Map && m['role'] == 'user') {
-              final c = m['content'];
-              if (c is String) {
-                title = c;
-              } else if (c is List) {
-                for (final b in c) {
-                  if (b is Map && b['type'] == 'text') {
-                    title = b['text'] as String?;
-                    break;
-                  }
-                }
-              }
-            }
-          }
-          if (id != null && title != null) break;
-        }
-        out.add({
-          'file': f.path,
-          'id': id ?? f.uri.pathSegments.last,
-          'title': (title ?? '（无文本消息）').replaceAll(RegExp(r'\s+'), ' ').trim(),
-          'cwd': cwd ?? '',
-          'mtime': st.modified,
-        });
-      } catch (_) {}
-    }
-    return out;
-  }
-
-  /// 切换到指定会话文件（引擎需在运行；switch_session 实测见 ISSUE-006 #9）
-  Future<void> switchSession(String path) async {
-    await rpc({'type': 'switch_session', 'sessionPath': path}, timeout: const Duration(seconds: 20));
-    sessionChanged.value++;
-  }
-
-  /// 新建会话
-  Future<void> newSession() async {
-    await rpc({'type': 'new_session'}, timeout: const Duration(seconds: 20));
-    sessionChanged.value++;
+      await _fgChannel.invokeMethod<bool>('stopForeground');
+    } catch (_) {}
   }
 }

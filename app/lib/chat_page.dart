@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import 'engine_service.dart';
+import 'session_manager.dart';
 import 'widgets.dart';
 
 /// 一条渲染块（与 pi 的 content 块一一对应）
@@ -39,6 +40,7 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> {
   final _svc = EngineService.instance;
+  final _sess = SessionManager.instance;
   final _input = TextEditingController();
   final _listCtrl = ScrollController();
   StreamSubscription<Map<String, dynamic>>? _sub;
@@ -55,7 +57,7 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     _sub = _svc.events.listen(_onEvent);
-    _svc.sessionChanged.addListener(_onSessionChanged);
+    _sess.sessionChanged.addListener(_onSessionChanged);
     if (_svc.isRunning) _refreshState();
   }
 
@@ -65,7 +67,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
-    _svc.sessionChanged.removeListener(_onSessionChanged);
+    _sess.sessionChanged.removeListener(_onSessionChanged);
     _sub?.cancel();
     _input.dispose();
     _listCtrl.dispose();
