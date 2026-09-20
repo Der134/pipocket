@@ -1,43 +1,113 @@
 # PiPocket
 
-安卓端图形界面 Pi Agent 客户端（Flutter）＋ 电脑端 Node 桥接。操控电脑上已安装的
-[pi coding agent](https://github.com/badlogic/pi-mono)（`@earendil-works/pi-coding-agent`，MIT）。
+安卓平板上的图形界面 [pi coding agent](https://github.com/earendil-works/pi-coding-agent)
+客户端。**单 APK 纯本机运行**——pi 与 Node 引擎内嵌在 App 里，不需要电脑、不需要 Termux、
+不依赖任何远程服务。
 
 > 非官方客户端：基于 MIT 开源项目 pi 构建，与 pi 官方无关，不使用官方 logo。
-> 手机端不持有任何 API Key；Key 只存在于电脑端 `~/.pi/agent/auth.json`。
+> API Key 只存在本 App 私有目录，永不外传、界面永不回显。
+
+## 1. 它现在能做什么
+
+| 能力 | 状态 |
+|------|------|
+| 内嵌引擎：ARM64 Node 26.4.0 + pi 0.85.1（RPC 模式），沙盒内拉起 | ✅ 真机实测 |
+| 引擎资产落盘、内置 bash 工具链（libbash.so），工具调用闭环 | ✅ 真机实测 |
+| 聊天页：流式渲染、思考/文本分块、统计条、发送/停止 | ✅ 真机实测 |
+| 模型与思考档位双 chip 切换 | ✅ 真机实测 |
+| 会话列表：真数据列表 / 继续 / 新建 | ✅ 真机实测 |
+| 供应商凭证：30+ 家 API Key 录入 + Base URL / 供应商参数高级设置 | ✅ 真机实测 |
+| 前台 Service 保活（切后台引擎不中断） | ✅ 真机实测 |
+| 设置页：8 个内置工具开关、自动压缩、自动重试（读写真实 settings.json） | ✅ 真机实测 |
+| 会话删除 / 重命名 / 导出 HTML / 分叉、压缩入口、附件输入 | ⬜ 批次3 |
+| 设置页 PRD §5 全 42 项映射 | ⬜ 批次3 |
+| 远程桥接（原 ISSUE-001~005，操控电脑上的 pi） | ⬜ 可选迭代 |
+
+详见 [`docs/acceptance.md`](docs/acceptance.md) 的逐条 PASS/FAIL 与实测证据。
+
+## 2. 三步上手
+
+```text
+1. 安装 releases/pipocket-v1.0.0-arm64-release.apk（54.8MB，arm64-v8a，Android 8.0+）
+2. 引擎页：点「安装引擎资产」→「启动引擎」；录一家供应商的 API Key（可配 Base URL）
+3. 聊天页：新建会话 → 提问 → 看工具调用跑起来
+```
+
+⚠️ 保存凭证后 **pi 在启动时才读 auth.json / models.json**，所以录入 Key 或改 Base URL 后
+需要**重启引擎**才生效。
+
+安装细节、签名指纹、常见问题见 [`docs/install.md`](docs/install.md)。
+
+## 3. 架构（B1 纯本机）
 
 ```mermaid
 flowchart LR
-    APP["PiPocket App (Android)"] <-- REST 管理 + WS 转发 --> BR["bridge (Node, 局域网)"]
-    BR <-- JSONL stdin/stdout --> PI["pi --mode rpc"]
+    subgraph APK["PiPocket 单 APK"]
+        UI["Flutter UI"]
+        BR["内嵌桥接（node，绑 127.0.0.1）"]
+        NODE["libnode.so（ARM64 26.4.0）"]
+        PI["pi --mode rpc（node 子进程）"]
+        KEY["凭证：auth.json + models.json（私有目录）"]
+        NODE --> BR --> PI
+        UI <-- WS/REST 127.0.0.1 --> BR
+        KEY -.写入.-> PI
+    end
+    PI -->|API Key| LLM["供应商 API"]
 ```
 
-## 三步使用（B1 纯本机形态，终稿在批次4补全；当前批次2为静态预览）
+- `PI_CODING_AGENT_DIR` 指向 App 私有目录，配置/会话/凭证全在沙盒里；
+- 8 个内置工具中的 bash 由 App 内置 shell（ISSUE-021）提供；
+- 远程桥接（二维码/配对）已移除，降级为可选迭代；架构决策见 [`docs/PRD.md` §9](docs/PRD.md)。
 
-```text
-1. 平板：安装 PiPocket APK（引擎已内嵌，无需电脑/Termux）
-2. 引擎页：一次性录入 API Key（存本机私有目录），选工作目录
-3. 对话：新建/继续会话 → 提问 → 查看工具调用
-```
+## 4. 支持的供应商
 
-> 历史说明：早期设计为"App ↔ 电脑桥接"（含扫码配对），2026-09-20 拍板改为纯本机单 APK 后，
-> 二维码/配对 token 已移除；远程操控电脑降级为后续可选迭代。见 docs/PRD.md §9。
+按 [pi 官方文档](https://pi.dev/docs/latest/providers) 收录全部 **API Key 类**供应商：
+DeepSeek、Anthropic、OpenAI、Google Gemini、Azure OpenAI、xAI、OpenRouter、Mistral、Groq、
+Cerebras、NVIDIA NIM、Hugging Face、Fireworks、Together、Baseten、Vercel AI Gateway、
+Cloudflare（AI Gateway / Workers AI）、Amazon Bedrock、ZAI、Qwen Token Plan、Xiaomi MiMo、
+Kimi、MiniMax、OpenCode、Radius、Ant Ling 等。Cloudflare 的 Account/Gateway ID、Azure 的
+资源名、Bedrock 的区域等参数在「高级设置」里填；自定义端点填 Base URL（写入 `models.json`
+的 `providers.<id>.baseUrl`，仅改路由、内置模型保留）。
 
-## 目录树（规划）
+**App 内不支持**（需浏览器交互登录或本机服务）：ChatGPT Codex 订阅、Claude Pro/Max 订阅、
+GitHub Copilot、xAI/X 订阅、OpenRouter OAuth、Google Vertex（ADC）、llama.cpp 本地路由。
+
+## 5. 仓库结构
 
 ```text
 pipocket/
-├── app/          Flutter 应用（批次2搭建）
-├── bridge/       Node 桥接（批次3搭建）
-├── design/       mockup 与设计稿
-├── docs/         PRD / ui-spec / 验收 / 安装 / 进度 / RPC 实测记录
-├── issues/       本地 issue（非 GitHub）
-└── releases/     签名 APK（批次4）
+├── app/                Flutter 应用（Android，UI + 引擎服务 + 内嵌资产）
+│   └── android/        Gradle 工程（release 签名配置在此）
+├── docs/               PRD / ui-spec / 安装 / 验收 / 进度 / RPC 实测
+├── issues/             本地 issue 列表与依赖（非 GitHub）
+└── releases/           签名 release APK（keystore 与 APK 均 gitignore）
 ```
 
 | 文档 | 说明 |
 |------|------|
-| [docs/PRD.md](docs/PRD.md) | A1 产品需求：页面、数据结构、交互、pi 功能→界面映射表（42 项全量） |
-| [docs/rpc-probe.md](docs/rpc-probe.md) | 第 0 步 RPC 实测报文与文档差异 |
-| [issues/INDEX.md](issues/INDEX.md) | A3 issue 列表与依赖 |
-| [docs/progress.md](docs/progress.md) | 进度与 commit 记录 |
+| [docs/PRD.md](docs/PRD.md) | 产品需求：页面、数据结构、交互、pi 功能→界面映射表（42 项全量） |
+| [docs/install.md](docs/install.md) | 安装、首次启动、权限、卸载与数据 |
+| [docs/acceptance.md](docs/acceptance.md) | 逐条验收 PASS/FAIL 与真机证据 |
+| [docs/ui-spec.md](docs/ui-spec.md) | A2 设计规范（已锁定） |
+| [docs/rpc-probe.md](docs/rpc-probe.md) | RPC 实测报文与文档差异 |
+| [docs/progress.md](docs/progress.md) | 里程碑与 commit 记录 |
+| [issues/INDEX.md](issues/INDEX.md) | issue 列表与依赖图 |
+
+## 6. 构建
+
+```powershell
+# Windows / PowerShell（注意：必须前台运行，后台任务会让 Gradle 文件锁失败）
+$env:JAVA_HOME="C:\Program Files\Java\jdk-22"
+$env:GRADLE_USER_HOME="<一个干净的 Gradle 缓存目录>"
+$env:GRADLE_OPTS="-Dorg.gradle.workers.max=1 -Dorg.gradle.vfs.watch=false"
+cd app
+flutter build apk --release --target-platform=android-arm64
+```
+
+debug 构建把 `--release` 换成 `--debug`。签名配置读 `app/android/key.properties`
+（gitignore），keystore 在 `releases/pipocket-release.keystore`（gitignore，**请自行备份**）。
+
+## 7. 声明
+
+- 基于 MIT 开源项目 pi（`@earendil-works/pi-coding-agent`）构建，**非官方客户端**，不使用 pi 官方 logo。
+- 界面固定中文，不收集任何遥测；凭证与会话数据全部留在本机。

@@ -39,6 +39,8 @@
 | 前台 Service 保活（切后台不中断引擎） | ✅ PASS（真机回归） | phase-11 真机实测：引擎启动后 `isForeground=true`（specialUse，持续静默通知 channel=pipocket_engine_channel），pi 子进程正常拉起 |
 | debug APK 构建（含 phase-11 改动） | ✅ PASS | 09-20 14:00，147.7MB，已装真机并验证 |
 | 签名 release APK | ✅ PASS | phase-12：`releases/pipocket-v1.0.0-arm64-release.apk` 54.8MB，自签名 CN=PiPocket，apksigner 验签 + zipalign + 真机回归全通过 |
+| README 终稿 | ✅ PASS | phase-13 收尾：根 README（能力/架构/上手/供应商/构建）+ app/README（结构与约定） |
+| docs/install.md | ✅ PASS | 安装、首次启动、权限、卸载与数据、debug↔release 不可互装提醒 |
 
 ## 4. 构建与安装记录
 

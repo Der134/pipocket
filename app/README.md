@@ -1,17 +1,42 @@
-# pipocket
+# pipocket（Flutter 应用）
 
-A new Flutter project.
+PiPocket 的安卓客户端源码。整体说明见仓库根目录 [`../README.md`](../README.md)。
 
-## Getting Started
+## 目录
 
-This project is a starting point for a Flutter application.
+```text
+lib/
+├── main.dart            入口、主题、底部导航
+├── engine_service.dart  引擎进程生命周期（启动/停止/崩溃检测）+ JSONL 桥接
+├── engine_setup.dart    资产落盘、native lib 目录、pihome 路径
+├── session_manager.dart 会话列表/切换/新建（从 EngineService 拆分）
+├── settings_manager.dart settings.json / auth.json / models.json 读写 + RPC set_*
+├── providers.dart       pi 供应商目录（30+ 家，含各家参数字段）
+├── provider_card.dart   供应商凭证录入卡片
+├── chat_page.dart       流式聊天页
+├── pages.dart           引擎页 / 会话页 / 设置页
+└── widgets.dart         共用组件与 PaletteScope
 
-A few resources to get you started if this is your first Flutter project:
+android/
+├── app/build.gradle.kts release 签名配置（读 key.properties）
+└── app/src/main/kotlin/ MainActivity（引擎 + 前台 Service MethodChannel）
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## 开发命令
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+# 静态分析（不依赖 flutter CLI 的 git 检查）
+<F:\flutter-sdk>\bin\cache\dart-sdk\bin\dart.exe analyze
+
+# 运行 / 构建（多设备时必须指定 serial）
+flutter run -d <serial>
+flutter build apk --release --target-platform=android-arm64
+```
+
+## 几个约定
+
+- **引擎进程**由 `EngineService` 独占管理，页面只读 `status` / `lastError` 等 ValueNotifier，
+  不要绕过去自己 `Process.start`。
+- **配置写入**统一走 `SettingsManager`（settings.json 白名单合并、auth.json 凭证、models.json
+  baseUrl 覆盖），避免多处直接读写文件。
+- 新增供应商只改 `lib/providers.dart`（依据 https://pi.dev/docs/latest/providers）。

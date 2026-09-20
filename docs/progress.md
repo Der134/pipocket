@@ -25,6 +25,8 @@
 - （批次2.5）phase-11: EngineService 去 God Object（SessionManager/SettingsManager）+ 前台 Service 保活
   + 编译错误清零（dart analyze 无问题）→ 真机回归 PASS（引擎运行中 + isForeground=true）
 - （批次4）phase-12: 签名 release APK v1.0.0（54.8MB，keystore + Gradle 签名配置）+ ISSUE-016 文档交付
+- （批次4）phase-13: 全部供应商凭证录入（30+ 家 + baseUrl/参数）→ 真机验证 PASS
+- （批次4）phase-14: README 终稿（根 + app）→ **ISSUE-016 全部交付物完成**
 
 ## 环境基线（批次1实测）
 
