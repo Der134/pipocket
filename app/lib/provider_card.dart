@@ -12,6 +12,46 @@ import 'settings_manager.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
+/// 解析剪贴板文本，取出其中的 API Key；无法识别返回 null。
+///
+/// **保守优先**：宁可原样返回，也不能把有效 key 改坏。
+/// 曾经的 bug：无条件 `split('=').last` —— base64 风格含 `=` 的 key 会被
+/// 从第一个等号处截断成残废（`sk-a=b` → `b`），服务端只回 401，
+/// 极难排查。所以只在**整串明确是赋值语句**时才剥壳。
+///
+/// 识别规则：
+/// - 含换行的多行内容 → 不是单个 key，返回 null
+/// - 整体形如 `[export] NAME=value`（NAME 全大写且含下划线，或带 export 前缀）
+///   → 取等号右侧（右侧本身含等号时完整保留）
+/// - 首尾成对引号 → 剥掉
+/// - 其余情况原样返回（**不碰等号**）
+String? parsePastedKey(String rawInput) {
+  final raw = rawInput.trim();
+  if (raw.isEmpty || raw.contains('\n')) return null;
+
+  var key = raw;
+  // 仅在"整体是一条环境变量赋值语句"时剥壳。
+  // NAME 要求：可带 export 前缀，且名字本身由大写字母/数字/下划线组成
+  // （如 KIMI_API_KEY）——这样用户兜里真正含 '=' 的 key（如 sk-a=b）不会被误剥。
+  final assign = RegExp(r'^(?:export\s+)?[A-Z][A-Z0-9_]*\s*=\s*(.*)$');
+  final m = assign.firstMatch(raw);
+  if (m != null) {
+    final value = m.group(1)!.trim();
+    if (value.isEmpty) return null; // 形如 KIMI_API_KEY= 的残缺输入
+    key = value;
+  }
+
+  // 剥首尾成对引号（只剥一层，且必须成对）
+  if (key.length >= 2) {
+    final first = key[0];
+    final last = key[key.length - 1];
+    if ((first == '"' && last == '"') || (first == "'" && last == "'")) {
+      key = key.substring(1, key.length - 1).trim();
+    }
+  }
+  return key.isEmpty ? null : key;
+}
+
 class ProviderKeyCard extends StatefulWidget {
   const ProviderKeyCard({super.key});
   @override
@@ -77,18 +117,14 @@ class _ProviderKeyCardState extends State<ProviderKeyCard> {
       _snack('剪贴板里没有文本');
       return;
     }
-    // 常见情形：粘贴的是 "export XXX_API_KEY=sk-xxx" 或带引号；剥掉包装只取值
-    var key = raw;
-    if (key.contains('=')) {
-      key = key.split('=').last.trim();
-    }
-    key = key.replaceAll(RegExp(r'''^["']|["']$'''), '').trim();
-    if (key.isEmpty || key.contains('\n')) {
+    final key = parsePastedKey(raw);
+    if (key == null) {
       _snack('剪贴板内容不像一个 API Key，请检查后重试');
       return;
     }
     setState(() => _keyCtrl.text = key);
-    _snack('已从剪贴板导入（${key.length} 字符），确认后点保存');
+    final changed = key != raw;
+    _snack('已从剪贴板导入（${key.length} 字符）${changed ? '，已剥离外层包装' : ''}，确认后点保存');
   }
 
   void _snack(String msg) {
