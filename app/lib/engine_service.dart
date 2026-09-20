@@ -72,9 +72,20 @@ class EngineService {
       Directory(_home!).createSync(recursive: true);
       await EngineSetup.ensureLibs(); // bash 链新增库也在此补齐（幂等）
       await _ensureShellPath(nativeDir);
+      // ISSUE-013：App 侧引擎启动参数（设置页「启动参数」类，重启引擎生效）
+      final extra = await _readEngineArgs(support.path);
+      final extraArgs = <String>[
+        ...?extra['args'] as List?,
+        for (final e in ((extra['namedArgs'] as Map?) ?? const {}).entries)
+          ...[e.key.toString(), e.value.toString()],
+      ];
+      final extraEnv = {
+        for (final e in ((extra['env'] as Map?) ?? const {}).entries)
+          e.key.toString(): e.value.toString(),
+      };
       _proc = await Process.start(
         _nodeBin!,
-        [_cliPath!, '--mode', 'rpc'],
+        [_cliPath!, ...extraArgs, '--mode', 'rpc'],
         workingDirectory: _cwd,
         environment: {
           ...Platform.environment,
@@ -82,6 +93,7 @@ class EngineService {
           'OPENSSL_CONF': '/dev/null',
           'HOME': support.path,
           'PI_CODING_AGENT_DIR': _home!,
+          ...extraEnv,
         },
       );
       status.value = EngineStatus.running;
@@ -124,6 +136,18 @@ class EngineService {
   Future<String> _nativeLibDir() async {
     const channel = MethodChannel('pipocket/native');
     return await channel.invokeMethod<String>('nativeLibraryDir') ?? '';
+  }
+
+  /// 读 App 侧引擎启动参数（SettingsManager 写入的 engine_args.json）。
+  /// 读失败返回空，不阻塞启动。
+  Future<Map<String, dynamic>> _readEngineArgs(String supportPath) async {
+    try {
+      final f = File('$supportPath/engine_args.json');
+      if (!f.existsSync()) return {};
+      return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
   }
 
   /// ISSUE-021：把内置 bash（jniLibs 的 libbash.so）写进 settings.json 的 shellPath。

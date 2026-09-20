@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import 'chat_page.dart';
 import 'pages.dart';
+import 'settings_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 

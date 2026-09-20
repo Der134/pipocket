@@ -43,6 +43,129 @@ class SettingsManager {
     await f.writeAsString(jsonEncode(cur), flush: true);
   }
 
+  // ---------- 通用键值读写（ISSUE-013 设置页） ----------
+
+  /// 读单个顶层键（不存在返回 null）。
+  Future<dynamic> getValue(String key) async => (await readSettings())[key];
+
+  /// 写顶层键；value 为 null 时删除该键（恢复 pi 默认）。
+  Future<void> setValue(String key, dynamic value) async {
+    final cur = await readSettings();
+    if (value == null) {
+      cur.remove(key);
+    } else {
+      cur[key] = value;
+    }
+    final home = await EngineSetup.piHome();
+    final f = File('${home.path}/settings.json');
+    await f.writeAsString(jsonEncode(cur), flush: true);
+  }
+
+  /// 写嵌套键（如 compaction.reserveTokens）；value 为 null 时删除该子键。
+  Future<void> setNested(String parent, String key, dynamic value) async {
+    final cur = await readSettings();
+    final obj =
+        (cur[parent] as Map<String, dynamic>?) ?? <String, dynamic>{};
+    if (value == null) {
+      obj.remove(key);
+    } else {
+      obj[key] = value;
+    }
+    if (obj.isEmpty) {
+      cur.remove(parent);
+    } else {
+      cur[parent] = obj;
+    }
+    final home = await EngineSetup.piHome();
+    final f = File('${home.path}/settings.json');
+    await f.writeAsString(jsonEncode(cur), flush: true);
+  }
+
+  // ---------- 引擎启动参数（ISSUE-013：PRD §5 的〔启动参数〕类） ----------
+  //
+  // pi 的 --offline / --no-context-files / --name 与 PI_* 环境变量
+  // 只能随进程启动注入。App 侧把用户选择存到 supportDir/engine_args.json：
+  //   { "args": ["--offline", ...], "namedArgs": {"--name": "xxx"},
+  //     "env": {"PI_SKIP_VERSION_CHECK": "1"} }
+  // EngineService.start() 每次启动时读取并拼进 Process.start。
+
+  Future<File> _engineArgsFile() async {
+    final support = await EngineSetup.supportDir();
+    return File('${support.path}/engine_args.json');
+  }
+
+  Future<Map<String, dynamic>> engineArgs() async {
+    try {
+      final f = await _engineArgsFile();
+      if (!f.existsSync()) return {};
+      return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _writeEngineArgs(Map<String, dynamic> j) async {
+    final f = await _engineArgsFile();
+    await f.writeAsString(jsonEncode(j), flush: true);
+  }
+
+  /// 开关型启动参数（--offline / --no-context-files 等），重启引擎生效。
+  Future<void> setEngineFlag(String flag, bool on) async {
+    final j = await engineArgs();
+    final args = ((j['args'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .toSet();
+    if (on) {
+      args.add(flag);
+    } else {
+      args.remove(flag);
+    }
+    j['args'] = args.toList();
+    await _writeEngineArgs(j);
+  }
+
+  Future<bool> engineFlag(String flag) async {
+    final j = await engineArgs();
+    return ((j['args'] as List?) ?? const []).contains(flag);
+  }
+
+  /// 带值启动参数（如 --name 会话名初始）；value 为空时移除。
+  Future<void> setEngineNamedArg(String name, String? value) async {
+    final j = await engineArgs();
+    final named =
+        (j['namedArgs'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+    if (value == null || value.trim().isEmpty) {
+      named.remove(name);
+    } else {
+      named[name] = value.trim();
+    }
+    j['namedArgs'] = named;
+    await _writeEngineArgs(j);
+  }
+
+  Future<String?> engineNamedArg(String name) async {
+    final j = await engineArgs();
+    return (j['namedArgs'] as Map<String, dynamic>?)?[name] as String?;
+  }
+
+  /// 启动环境变量（PI_SKIP_VERSION_CHECK 等）；value 为空时移除。
+  Future<void> setEngineEnv(String key, String? value) async {
+    final j = await engineArgs();
+    final env = (j['env'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+    if (value == null || value.isEmpty) {
+      env.remove(key);
+    } else {
+      env[key] = value;
+    }
+    j['env'] = env;
+    await _writeEngineArgs(j);
+  }
+
+  Future<String?> engineEnv(String key) async {
+    final j = await engineArgs();
+    return (j['env'] as Map<String, dynamic>?)?[key] as String?;
+  }
+
   // ---------- 8 个内置工具开关（defaultTools） ----------
 
   /// 读取当前工具启用状态：defaultTools 数组中的工具为启用，其余为禁用。

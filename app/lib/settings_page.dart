@@ -1,0 +1,710 @@
+/// P4 设置页（ISSUE-013）：PRD §5 映射表 42 项逐项落地。
+/// 机制：〔settings〕直写 settings.json（重启引擎生效）；
+/// 〔RPC〕引擎运行时即时生效（steering/followUp/压缩/重试）；
+/// 〔启动参数〕写 App 侧 engine_args.json（EngineService.start 注入）。
+/// PRD §6 不可图形化项以灰字说明，不留空白。
+library;
+
+import 'package:flutter/material.dart';
+
+import 'engine_service.dart';
+import 'settings_manager.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  final _settings = SettingsManager.instance;
+  final _svc = EngineService.instance;
+
+  Map<String, dynamic> _s = {}; // settings.json 全文
+  Map<String, dynamic> _args = {}; // engine_args.json 全文
+  Map<String, bool> _tools = {};
+  List<Map<String, dynamic>> _models = [];
+  bool _loading = true;
+
+  static const _thinkingLevels = [
+    'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    final s = await _settings.readSettings();
+    final args = await _settings.engineArgs();
+    final tools = await _settings.toolStates();
+    List<Map<String, dynamic>> models = [];
+    if (_svc.isRunning) {
+      try {
+        final r = await _svc.rpc({'type': 'get_available_models'});
+        models = ((r['data']?['models'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) => m.cast<String, dynamic>())
+            .toList();
+      } catch (_) {}
+    }
+    if (mounted) {
+      setState(() {
+        _s = s;
+        _args = args;
+        _tools = tools;
+        _models = models;
+        _loading = false;
+      });
+    }
+  }
+
+  // ---------- 读取辅助 ----------
+
+  bool _b(String key, bool def) => _s[key] as bool? ?? def;
+  bool _bn(String parent, String key, bool def) =>
+      (_s[parent] as Map?)?[key] as bool? ?? def;
+  int _n(String parent, String key, int def) =>
+      ((_s[parent] as Map?)?[key] as num?)?.toInt() ?? def;
+  String _t(String key, String def) => _s[key]?.toString() ?? def;
+  bool _flag(String f) =>
+      ((_args['args'] as List?) ?? const []).contains(f);
+  String _env(String k) =>
+      ((_args['env'] as Map?)?[k]?.toString()) ?? '';
+
+  // ---------- 通用编辑控件 ----------
+
+  Future<void> _setBool(String key, bool v) async {
+    await _settings.setValue(key, v);
+    setState(() => _s[key] = v);
+  }
+
+  Future<void> _setNestedBool(String parent, String key, bool v) async {
+    await _settings.setNested(parent, key, v);
+    await _reload();
+  }
+
+  Widget _switch(String title, bool value, void Function(bool) onSet,
+      {String? sub}) {
+    final p = PaletteScope.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontSize: 14, color: p.onSurface)),
+            if (sub != null)
+              Text(sub,
+                  style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+          ]),
+        ),
+        Switch(value: value, onChanged: onSet),
+      ]),
+    );
+  }
+
+  Widget _valueRow(String title, String value, Future<void> Function() onEdit,
+      {String? sub}) {
+    final p = PaletteScope.of(context);
+    return InkWell(
+      onTap: () async => onEdit(),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Row(children: [
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: TextStyle(fontSize: 14, color: p.onSurface)),
+              if (sub != null)
+                Text(sub,
+                    style:
+                        TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+            ]),
+          ),
+          Flexible(
+            child: Text(value.isEmpty ? '默认' : value,
+                textAlign: TextAlign.end,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, color: p.accent)),
+          ),
+          Icon(Icons.chevron_right, size: 18, color: p.onSurfaceDim),
+        ]),
+      ),
+    );
+  }
+
+  Widget _note(String text) {
+    final p = PaletteScope.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(text,
+          style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim, height: 1.5)),
+    );
+  }
+
+  /// 文本编辑对话框；保存空串 → 删除键（恢复默认）。
+  Future<void> _editText(String title, String current,
+      Future<void> Function(String) onSave,
+      {String? hint, int maxLines = 1}) async {
+    final ctrl = TextEditingController(text: current);
+    final r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title, style: const TextStyle(fontSize: 16)),
+        content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            maxLines: maxLines,
+            decoration: InputDecoration(hintText: hint)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('保存')),
+        ],
+      ),
+    );
+    if (r == null) return;
+    await onSave(r);
+    await _reload();
+  }
+
+  /// 数字编辑对话框；留空 → 删除键。
+  Future<void> _editInt(String title, int current, int def,
+      Future<void> Function(int?) onSave) async {
+    final ctrl = TextEditingController(text: current.toString());
+    final r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title, style: const TextStyle(fontSize: 16)),
+        content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(hintText: '默认 $def；留空恢复默认')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('保存')),
+        ],
+      ),
+    );
+    if (r == null) return;
+    await onSave(r.isEmpty ? null : int.tryParse(r));
+    await _reload();
+  }
+
+  /// 单选（下拉）编辑。
+  Widget _choice(String title, String current, List<String> options,
+      Future<void> Function(String) onSet,
+      {String? sub}) {
+    final p = PaletteScope.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontSize: 14, color: p.onSurface)),
+            if (sub != null)
+              Text(sub,
+                  style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+          ]),
+        ),
+        DropdownButton<String>(
+          value: options.contains(current) ? current : options.first,
+          underline: const SizedBox.shrink(),
+          style: TextStyle(fontSize: 13, color: p.accent),
+          items: [
+            for (final o in options)
+              DropdownMenuItem(value: o, child: Text(o)),
+          ],
+          onChanged: (v) async {
+            if (v != null) await onSet(v);
+          },
+        ),
+      ]),
+    );
+  }
+
+  // ---------- 模型 ----------
+
+  Future<void> _pickDefaultModel() async {
+    if (_models.isNotEmpty) {
+      await showModalBottomSheet<void>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: ListView(shrinkWrap: true, children: [
+            const Padding(
+                padding: EdgeInsets.all(12), child: Text('选择默认模型（下次启动生效）')),
+            for (final m in _models)
+              ListTile(
+                dense: true,
+                title: Text('${m['provider']}/${m['id']}',
+                    style: const TextStyle(fontSize: 13.5)),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await _settings.setValue('defaultProvider', m['provider']);
+                  await _settings.setValue('defaultModel', m['id']);
+                  await _reload();
+                },
+              ),
+          ]),
+        ),
+      );
+    } else {
+      await _editText(
+        '默认模型（provider/modelId）',
+        '${_t('defaultProvider', '')}/${_t('defaultModel', '')}',
+        (v) async {
+          if (v.isEmpty || v == '/') {
+            await _settings.setValue('defaultProvider', null);
+            await _settings.setValue('defaultModel', null);
+          } else {
+            final i = v.indexOf('/');
+            if (i > 0) {
+              await _settings.setValue('defaultProvider', v.substring(0, i));
+              await _settings.setValue('defaultModel', v.substring(i + 1));
+            }
+          }
+        },
+        hint: '如 deepseek/deepseek-v4-flash',
+      );
+    }
+  }
+
+  Future<void> _editThinkingBudgets() async {
+    final cur = (_s['thinkingBudgets'] as Map?) ?? const {};
+    final ctrls = {
+      for (final lv in const ['minimal', 'low', 'medium', 'high'])
+        lv: TextEditingController(text: '${cur[lv] ?? ''}'),
+    };
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('思考预算（tokens）', style: TextStyle(fontSize: 16)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final e in ctrls.entries)
+            TextField(
+                controller: e.value,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: e.key, hintText: '留空用默认')),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('保存')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final out = <String, dynamic>{};
+    for (final e in ctrls.entries) {
+      final v = int.tryParse(e.value.text.trim());
+      if (v != null) out[e.key] = v;
+    }
+    await _settings.setValue('thinkingBudgets', out.isEmpty ? null : out);
+    await _reload();
+  }
+
+  // ---------- 资源数组（扩展/技能/模板/主题/包） ----------
+
+  Future<void> _editStringList(String key, String title) async {
+    final cur = ((_s[key] as List?) ?? const [])
+        .map((e) => e.toString())
+        .join('\n');
+    await _editText(title, cur, (v) async {
+      final list = v
+          .split('\n')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      await _settings.setValue(key, list.isEmpty ? null : list);
+    }, hint: '每行一条路径或包名，支持 glob 与 !排除', maxLines: 5);
+  }
+
+  // ---------- 构建 ----------
+
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return ListView(
+      padding: const EdgeInsets.all(22),
+      children: [
+        _group('模型', [
+          _valueRow(
+            '默认供应商 / 模型',
+            _t('defaultProvider', '').isEmpty
+                ? '（随资产：deepseek/flash）'
+                : '${_t('defaultProvider', '')}/${_t('defaultModel', '')}',
+            _pickDefaultModel,
+            sub: _models.isNotEmpty ? '点选（引擎在线）· 下次启动生效' : '引擎未运行，手输 provider/modelId',
+          ),
+          _choice('默认思考档位', _t('defaultThinkingLevel', 'off'),
+              _thinkingLevels, (v) async {
+            await _settings.setValue(
+                'defaultThinkingLevel', v == 'off' ? null : v);
+            await _reload();
+          }, sub: '聊天页 chips 即时切换当前会话'),
+          _valueRow(
+            '模型轮换范围（enabledModels）',
+            ((_s['enabledModels'] as List?) ?? const []).join(', '),
+            () => _editText(
+              '模型轮换范围',
+              ((_s['enabledModels'] ?? const []) as List)
+                  .map((e) => e.toString())
+                  .join(', '),
+              (v) async {
+                final list = v
+                    .split(RegExp(r'[,\s]+'))
+                    .where((e) => e.isNotEmpty)
+                    .toList();
+                await _settings.setValue(
+                    'enabledModels', list.isEmpty ? null : list);
+              },
+              hint: '如 claude-*, gpt-4o（逗号分隔，支持通配）',
+            ),
+          ),
+          _switch('隐藏思考块（hideThinkingBlock）', _b('hideThinkingBlock', false),
+              (v) => _setBool('hideThinkingBlock', v)),
+          _valueRow(
+            '思考预算（thinkingBudgets）',
+            (_s['thinkingBudgets'] as Map?)?.entries
+                    .map((e) => '${e.key}:${e.value}')
+                    .join('  ') ??
+                '',
+            _editThinkingBudgets,
+          ),
+        ]),
+        _group('内置工具（重启引擎生效）', [
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            childAspectRatio: 3.4,
+            mainAxisSpacing: 4,
+            crossAxisSpacing: 28,
+            children: [
+              for (final e in _tools.entries)
+                Row(children: [
+                  Text(e.key,
+                      style: TextStyle(fontSize: 13.5, color: p.onSurface)),
+                  const Spacer(),
+                  Switch(
+                    value: e.value,
+                    onChanged: (v) async {
+                      await _settings.setToolEnabled(e.key, v);
+                      final t = await _settings.toolStates();
+                      if (mounted) setState(() => _tools = t);
+                    },
+                  ),
+                ]),
+            ],
+          ),
+          _note('关闭中的工具下次启动不再注册（--no-builtin-tools / --exclude-tools '
+              '等高级排除可用 defaultTools 全覆盖，不单独提供）。'),
+        ]),
+        _group('会话', [
+          _valueRow('会话存储目录（sessionDir）', _t('sessionDir', ''),
+              () => _editText('会话存储目录', _t('sessionDir', ''), (v) async {
+                    await _settings.setValue(
+                        'sessionDir', v.isEmpty ? null : v);
+                  }, hint: '支持绝对路径与 ~；留空用默认')),
+          _valueRow(
+            '新会话初始名（--name）',
+            ((_args['namedArgs'] as Map?)?['--name']?.toString()) ?? '',
+            () => _editText(
+                '新会话初始名',
+                ((_args['namedArgs'] as Map?)?['--name']?.toString()) ?? '',
+                (v) async {
+                  await _settings.setEngineNamedArg(
+                      '--name', v.isEmpty ? null : v);
+                },
+                hint: '留空不指定（启动参数，重启引擎生效）'),
+          ),
+          _note('手动压缩在聊天页菜单发起（当前会话）。'),
+        ]),
+        _group('压缩与重试', [
+          _switch(
+            '自动压缩（compaction.enabled）',
+            _bn('compaction', 'enabled', true),
+            (v) async {
+              await _settings.setAutoCompaction(v); // RPC 即时 + 持久化
+              await _reload();
+            },
+          ),
+          _valueRow(
+            '预留 tokens（reserveTokens）',
+            '${_n('compaction', 'reserveTokens', 16384)}',
+            () => _editInt('reserveTokens',
+                _n('compaction', 'reserveTokens', 16384), 16384, (v) async {
+              await _settings.setNested('compaction', 'reserveTokens', v);
+            }),
+          ),
+          _valueRow(
+            '保留最近 tokens（keepRecentTokens）',
+            '${_n('compaction', 'keepRecentTokens', 20000)}',
+            () => _editInt('keepRecentTokens',
+                _n('compaction', 'keepRecentTokens', 20000), 20000,
+                (v) async {
+              await _settings.setNested('compaction', 'keepRecentTokens', v);
+            }),
+          ),
+          const Divider(height: 18),
+          _switch(
+            '自动重试（retry.enabled）',
+            _bn('retry', 'enabled', true),
+            (v) async {
+              await _settings.setAutoRetry(v); // RPC 即时 + 持久化
+              await _reload();
+            },
+          ),
+          _valueRow(
+            '最大重试次数（maxRetries）',
+            '${_n('retry', 'maxRetries', 3)}',
+            () => _editInt(
+                'maxRetries', _n('retry', 'maxRetries', 3), 3, (v) async {
+              await _settings.setNested('retry', 'maxRetries', v);
+            }),
+          ),
+          _valueRow(
+            '退避基础延迟 ms（baseDelayMs）',
+            '${_n('retry', 'baseDelayMs', 2000)}',
+            () => _editInt('baseDelayMs',
+                _n('retry', 'baseDelayMs', 2000), 2000, (v) async {
+              await _settings.setNested('retry', 'baseDelayMs', v);
+            }),
+          ),
+        ]),
+        _group('消息队列', [
+          _choice('steering 模式', _t('steeringMode', 'one-at-a-time'),
+              const ['one-at-a-time', 'all'], (v) async {
+            await _settings.setSteeringMode(v); // RPC 即时 + 持久化
+            await _reload();
+          }, sub: '流式中再次发送 steering 消息的投递方式'),
+          _choice('followUp 模式', _t('followUpMode', 'one-at-a-time'),
+              const ['one-at-a-time', 'all'], (v) async {
+            await _settings.setFollowUpMode(v);
+            await _reload();
+          }),
+        ]),
+        _group('扩展与技能', [
+          _switch('技能注册为命令（enableSkillCommands）',
+              _b('enableSkillCommands', true),
+              (v) => _setBool('enableSkillCommands', v)),
+          _valueRow('packages（npm/git 包）',
+              '${((_s['packages'] as List?) ?? const []).length} 项',
+              () => _editStringList('packages', 'packages（每行一条）')),
+          _valueRow('extensions（本地扩展路径）',
+              '${((_s['extensions'] as List?) ?? const []).length} 项',
+              () => _editStringList('extensions', 'extensions（每行一条）')),
+          _valueRow('skills（本地技能路径）',
+              '${((_s['skills'] as List?) ?? const []).length} 项',
+              () => _editStringList('skills', 'skills（每行一条）')),
+          _valueRow('prompts（提示词模板路径）',
+              '${((_s['prompts'] as List?) ?? const []).length} 项',
+              () => _editStringList('prompts', 'prompts（每行一条）')),
+          _valueRow('themes（主题文件路径）',
+              '${((_s['themes'] as List?) ?? const []).length} 项',
+              () => _editStringList('themes', 'themes（每行一条）')),
+          _note('在线安装 / 更新（pi install·update）需要内嵌 node 执行 CLI，'
+              '属下一阶段（桥接代理类），本版先在上方直接维护资源路径。'),
+        ]),
+        _group('上下文与信任', [
+          _switch(
+            '禁用上下文文件（--no-context-files）',
+            _flag('--no-context-files'),
+            (v) async {
+              await _settings.setEngineFlag('--no-context-files', v);
+              await _reload();
+            },
+            sub: '不自动加载 AGENTS.md / CLAUDE.md（启动参数，重启引擎生效）',
+          ),
+          _choice('项目信任默认（defaultProjectTrust）',
+              _t('defaultProjectTrust', 'ask'),
+              const ['ask', 'always', 'never'], (v) async {
+            await _settings.setValue('defaultProjectTrust', v);
+            await _reload();
+          }, sub: '仅全局生效；单目录信任开关在引擎页工作目录卡片'),
+        ]),
+        _group('网络', [
+          _valueRow('HTTP 代理（httpProxy）', _t('httpProxy', ''),
+              () => _editText('HTTP 代理', _t('httpProxy', ''), (v) async {
+                    await _settings.setValue(
+                        'httpProxy', v.isEmpty ? null : v);
+                  }, hint: '如 http://127.0.0.1:7890（仅全局）')),
+          _switch(
+            '离线模式（--offline）',
+            _flag('--offline'),
+            (v) async {
+              await _settings.setEngineFlag('--offline', v);
+              await _reload();
+            },
+            sub: '禁用启动时网络操作（启动参数，重启引擎生效）',
+          ),
+          _switch(
+            '跳过版本检查（PI_SKIP_VERSION_CHECK）',
+            _env('PI_SKIP_VERSION_CHECK') == '1',
+            (v) async {
+              await _settings.setEngineEnv(
+                  'PI_SKIP_VERSION_CHECK', v ? '1' : null);
+              await _reload();
+            },
+          ),
+          _switch('安装遥测（enableInstallTelemetry）',
+              _b('enableInstallTelemetry', true),
+              (v) => _setBool('enableInstallTelemetry', v),
+              sub: '匿名安装/更新 ping；关闭不影响更新检查'),
+          _switch('分析数据共享（enableAnalytics）',
+              _b('enableAnalytics', false),
+              (v) => _setBool('enableAnalytics', v)),
+        ]),
+        _group('Shell', [
+          _valueRow('shell 路径（shellPath）', _t('shellPath', '内置 libbash.so'),
+              () => _editText('shellPath', _t('shellPath', ''), (v) async {
+                    await _settings.setValue(
+                        'shellPath', v.isEmpty ? null : v);
+                  }, hint: '留空恢复内置 bash（每次启动自动刷新路径）')),
+          _valueRow('命令前缀（shellCommandPrefix）',
+              _t('shellCommandPrefix', ''),
+              () => _editText(
+                  'shellCommandPrefix', _t('shellCommandPrefix', ''),
+                  (v) async {
+                    await _settings.setValue(
+                        'shellCommandPrefix', v.isEmpty ? null : v);
+                  }, hint: '每条 bash 命令的前缀，留空无')),
+          _valueRow('npm 命令（npmCommand）',
+              ((_s['npmCommand'] as List?) ?? const []).join(' '),
+              () => _editText(
+                    'npmCommand',
+                    ((_s['npmCommand'] as List?) ?? const []).join(' '),
+                    (v) async {
+                      final list = v
+                          .split(RegExp(r'\s+'))
+                          .where((e) => e.isNotEmpty)
+                          .toList();
+                      await _settings.setValue(
+                          'npmCommand', list.isEmpty ? null : list);
+                    },
+                    hint: '空格分隔 argv，如 mise exec node@20 -- npm',
+                  )),
+        ]),
+        _group('图片', [
+          _switch('自动缩放（images.autoResize）', _bn('images', 'autoResize', true),
+              (v) => _setNestedBool('images', 'autoResize', v),
+              sub: '缩放至最大 2000×2000 再发送'),
+          _switch('阻止图片发送（images.blockImages）',
+              _bn('images', 'blockImages', false),
+              (v) => _setNestedBool('images', 'blockImages', v)),
+          _note('图片/文件附件输入（聊天页相册/拍照）属 ISSUE-010 余项，批次3后排期。'),
+        ]),
+        _group('外观', [
+          Row(children: [
+            Text('App 主题颜色',
+                style: TextStyle(fontSize: 14, color: p.onSurface)),
+            const Spacer(),
+            TextButton.icon(
+              icon: Icon(Icons.palette_outlined, size: 18, color: p.accent),
+              label: Text('选取颜色', style: TextStyle(color: p.accent)),
+              onPressed: () => _pickTheme(context),
+            ),
+          ]),
+          _valueRow('pi 主题（theme）', _t('theme', ''),
+              () => _editText('pi 主题', _t('theme', ''), (v) async {
+                    await _settings.setValue('theme', v.isEmpty ? null : v);
+                  }, hint: 'dark / light / 自定义主题名'),
+              sub: '仅桌面 TUI 生效；App 配色由上方独立控制'),
+        ]),
+        Card(
+          color: p.surfaceAlt,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                  '关于：基于 MIT 开源项目 pi 构建，非官方客户端 · pi 0.85.1 · node 26.4.0（内嵌）',
+                  style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
+              const SizedBox(height: 6),
+              Text(
+                  '检查更新（pi update self / 扩展 / 模型目录）需要内嵌 node 执行 CLI，下一阶段提供；'
+                  'TUI 专属项（键位 / 全屏 / 编辑器 / 边距等）仅桌面终端生效，本页不提供（PRD §5-42）。',
+                  style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim, height: 1.6)),
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _group(String title, List<Widget> children) {
+    final p = PaletteScope.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8, left: 4),
+          child: Text(title,
+              style: TextStyle(fontSize: 12.5, letterSpacing: 1, color: p.accent)),
+        ),
+        Card(
+            child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(children: children))),
+      ]),
+    );
+  }
+
+  /// 主题颜色选择（自旧设置页迁移）：前 3 项调亮度，后 3 项调种子色。
+  void _applyThemeAfterPop(BuildContext ctx, ThemeConfig next) {
+    Navigator.of(ctx).pop();
+    Future<void>.delayed(const Duration(milliseconds: 280), () {
+      themeNotifier.value = next;
+      themeNotifier.value.save();
+    });
+  }
+
+  void _pickTheme(BuildContext context) {
+    final cfg = themeNotifier.value;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(padding: EdgeInsets.all(12), child: Text('选取颜色')),
+          for (final mode in BrightnessMode.values)
+            ListTile(
+              leading: const Icon(Icons.brightness_6_outlined),
+              title: Text(switch (mode) {
+                BrightnessMode.light => '浅色',
+                BrightnessMode.dark => '深色',
+                BrightnessMode.system => '跟随系统',
+              }),
+              trailing: cfg.mode == mode ? const Icon(Icons.check) : null,
+              onTap: () => _applyThemeAfterPop(ctx, ThemeConfig(mode, cfg.seed)),
+            ),
+          for (final entry in ThemeSeed.named.entries)
+            ListTile(
+              leading: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                      color: entry.value, shape: BoxShape.circle)),
+              title: Text(entry.key),
+              trailing: cfg.seed == entry.value ? const Icon(Icons.check) : null,
+              onTap: () => _applyThemeAfterPop(ctx, ThemeConfig(cfg.mode, entry.value)),
+            ),
+        ]),
+      ),
+    );
+  }
+}
