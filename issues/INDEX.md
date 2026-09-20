@@ -47,7 +47,21 @@
 | ISSUE-025 | 回答渲染改打字机 + 平滑跟随滚动（修「每行字快速上跳」） | 无 ✅ **真机 PASS（流式全流程）** | **P0** |
 | ISSUE-026 | 工作区（工作目录）与文件导入对话：能力查证 + 落地 | 目录选择器需加依赖；图片附件依赖 ISSUE-010 余项 | P1 |
 | ISSUE-027 | 返回到根页面会杀掉 pi 引擎进程（前台 Service 却仍常驻） | 无 | P1 |
+| ISSUE-028 | 聊天输入框「插入文件」：图片走 `prompt.images`、文本内联、大文件走 `bash cat` | 无（SAF 不需要权限、不加插件） | P1 |
 | ISSUE-010 余 | 附件（prompt.images base64）+ 命令面板（get_commands） | 无 | P1 |
+
+**ISSUE-028 的能力结论（2026-09-20 实测，见 ISSUE-026）**：
+
+| 文件类型 | 能否进对话 | 通道 |
+|---|---|---|
+| 图片 jpg/png/gif/webp/bmp | ✅ 视觉输入 | `prompt.images` base64（或放工作目录让 `read` 读） |
+| 纯文本/代码/CSV/JSON | ✅ | 内联进 `prompt.message`，或 `read`，或 `bash cat` |
+| PDF / Office / 压缩包 | ❌ | pi 无解析器，UI 必须明说做不到 |
+| `@file` 写法 | ❌ | pi 在 RPC 模式**显式拒绝**（源码印证） |
+
+**关键补充**：RPC 有一个之前漏掉的 `bash` 命令 —— 它默认把命令输出写进对话上下文
+（`excludeFromContext:false`），输出落为 `role:"bashExecution"` 的会话条目。
+所以 `bash cat <文件>` 就是 RPC 侧「把文件内容送进对话」的正规通道。
 
 **ISSUE-026 查证结论（2026-09-20，依据 pi 官方文档 + 本地 0.85.1 实测）**：
 

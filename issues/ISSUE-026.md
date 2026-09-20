@@ -68,7 +68,7 @@ pi @code.ts @test.ts "Review these files"
 - 管道也行：`cat README.md | pi -p "Summarize this text"`。
 - `!command` 执行 shell 并把输出发给模型；`!!command` 只执行不发。
 
-### RPC 侧（**只支持图片**）
+### RPC 侧（**只支持图片，但有一条 bash 后门**）
 
 RPC 文档 `prompt` 命令的字段是 `id` / `type` / `message` / `images` / `streamingBehavior`：
 
@@ -82,18 +82,73 @@ RPC 文档 `prompt` 命令的字段是 `id` / `type` / `message` / `images` / `s
   `Attachment {fileName, content, extractedText, preview}`，
   `UserMessage` 里也有 `"attachments": []`，但 **RPC 的 prompt 层没有暴露它**。
 
+**`@file` 在 RPC 模式下被显式拒绝**（源码印证，`dist/bundle/chunks/chunk-JVUZSMYM.js`）：
+
+```js
+parsed.mode==="rpc" && parsed.fileArgs.length>0 && (
+  console.error("Error: @file arguments are not supported in RPC mode"),
+  process.exit(1))
+```
+
+### ⭐ 但 RPC 有 `bash` —— 这是「把文件内容送进对话」的正规通道
+
+pi 0.85.1 的 RPC 命令全集（从 bundle 的 `switch` 里逐个抽出来的，共 33 个）：
+
+```
+abort  abort_bash  abort_retry  bash  clear_queue  clone  compact  cycle_model
+cycle_thinking_level  export_html  follow_up  fork  get_available_models
+get_available_thinking_levels  get_commands  get_entries  get_fork_messages
+get_last_assistant_text  get_messages  get_session_stats  get_state  get_tree
+new_session  prompt  set_auto_compaction  set_auto_retry  set_follow_up_mode
+set_model  set_session_name  set_steering_mode  set_thinking_level  steer
+switch_session
+```
+
+`bash` 的实现：
+
+```js
+case"bash":{
+  ...
+  let result = await session.executeBash(command.command, void 0, {
+    excludeFromContext: command.excludeFromContext, id, operations: ...
+  });
+  return success(id,"bash",result)
+}
+```
+
+**实测（`_scratch/probe-bash-file.mjs`，用真 pi 0.85.1 起 RPC）**：
+
+| 发什么 | 返回 | 会话条目 |
+|---|---|---|
+| `{"type":"bash","command":"echo PI-FILE-INJECT-PROBE-7788"}` | `{output:"PI-FILE-INJECT-PROBE-7788\n", exitCode:0, truncated:false}` | `role:"bashExecution"` 条目，**已进上下文** |
+| `{"type":"bash","command":"cat <文件>"}` | 文件全文 | 同上，**文件正文进了上下文** |
+| 同上 + `excludeFromContext:true` | 同样返回 output | 条目仍在 session 里，但带 **`excludeFromContext:true`** 标记 |
+
+`role:"bashExecution"` 条目的字段：
+`{role, command, output, exitCode, cancelled, truncated, timestamp[, excludeFromContext]}`
+
+**含义**：`excludeFromContext:true` 对应交互式里的 `!!command`（跑但不发给模型）。
+条目**仍会写进 session 文件**（供 UI 显示"你跑过什么"），App 渲染 `get_entries` 时要
+自己按这个标记区分「已发给模型」与「仅供显示」。
+
+### 核心句：pi 的设计是「agent 有 read/bash 工具，能自己读工作目录」
+
+`read` 工具的说明（源码原文）：
+
+> Read the contents of a file. Supports text files and **images** (jpg, png, gif, webp, bmp).
+> **Images are sent as attachments.** For text files, output is truncated to 2000 lines or 50KB
+
+—— 也就是说**把图片放进工作目录让 agent 读，图片会变成真正的视觉输入**。
+文本则有 2000 行 / 50KB 截断（可用 offset/limit 续读）。
+
 ### 对 PiPocket（B1，走 RPC 通道）的结论
 
 | 文件类型 | 能不能进对话 | 走法 |
 |---|---|---|
-| 图片 | ✅ | `prompt.images` base64（`{"type":"image","data":..,"mimeType":..}`） |
-| 文本/代码/配置/任意文本 | ✅（间接） | 放进工作目录 → 让 agent 用 `read` / `grep` / `bash` 工具读 |
-| PDF / Office / 二进制 | ✅（间接） | 同上；能否解析取决于模型是否吃这种输入 / agent 用 bash 转文本 |
-| 一次消息内直接附任意文件 | ❌ | RPC 层没有这个能力 |
-
-**关键判断**：pi 的设计是「agent 有 read/bash 工具，能自己读工作目录里的文件」——
-所以「导入文件」这件事在 pi 的模型里不是"上传"，而是**"把文件放进工作目录"**。
-这也和第一节的结论对上了：**工作目录才是核心，文件导入是它的副产品。**
+| 图片（jpg/png/gif/webp/bmp） | ✅ 完整支持（视觉输入） | ① `prompt.images` base64；② 或放进工作目录让 `read` 工具读 |
+| 纯文本 / 代码 / CSV / JSON / MD | ✅ 完整支持 | ① 读出内容内联进 `prompt.message`；② 或放工作目录让 `read` 读；③ 或 `bash cat` |
+| PDF / Office / 压缩包等二进制 | ⚠️ **pi 没有解析器** | 只能"告知路径 + 让 agent 用 bash 找工具"，设备上基本没有可用工具 → 实际不可用 |
+| 一次消息内直接附任意文件（像 ChatGPT 那样） | ❌ | RPC 层没有这个能力，`@file` 被显式拒绝 |
 
 ---
 
