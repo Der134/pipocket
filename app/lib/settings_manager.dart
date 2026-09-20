@@ -133,11 +133,60 @@ class SettingsManager {
     }
   }
 
+  /// 已配置供应商 → 其 baseUrl 覆盖（无覆盖为 null）。
+  /// 合并 auth.json 键名与 models.json 的 `providers.<id>.baseUrl`。
+  Future<Map<String, String?>> configuredProviders() async {
+    final ids = await authProviders();
+    final models = await _readModelsJson();
+    final result = <String, String?>{};
+    for (final id in ids) {
+      final p = (models['providers'] as Map<String, dynamic>?)?[id];
+      result[id] =
+          (p is Map<String, dynamic>) ? p['baseUrl'] as String? : null;
+    }
+    // models.json 里有覆盖但 auth.json 没凭证的（自定义/代理供应商）也列出
+    (models['providers'] as Map<String, dynamic>?)?.forEach((id, v) {
+      if (!result.containsKey(id) && v is Map<String, dynamic>) {
+        result[id] = v['baseUrl'] as String?;
+      }
+    });
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _readModelsJson() async {
+    try {
+      final home = await EngineSetup.piHome();
+      final f = File('${home.path}/models.json');
+      if (!f.existsSync()) return {};
+      return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _writeModelsJson(Map<String, dynamic> j) async {
+    final home = await EngineSetup.piHome();
+    await home.create(recursive: true);
+    final f = File('${home.path}/models.json');
+    await f.writeAsString(jsonEncode(j), flush: true);
+  }
+
   /// 保存 API key（ISSUE-020）：写入 pihome/auth.json。
   /// provider 默认 deepseek（MVP），后续可扩展为多供应商。
   Future<void> saveApiKey(String key, {String provider = 'deepseek'}) async {
+    await saveProviderCredential(provider, key);
+  }
+
+  /// 保存供应商凭证（phase-13 全供应商版）：
+  /// - auth.json：`{provider: {type:'api_key', key, env: {...}?}}`
+  /// - baseUrl 非空时写 models.json `providers.<provider>.baseUrl`
+  ///   （同名覆盖内置供应商仅改路由，内置模型保留 —— pi 文档语义）；
+  ///   baseUrl 为空则清除既有覆盖。
+  Future<void> saveProviderCredential(String provider, String key,
+      {String? baseUrl, Map<String, String> extraEnv = const {}}) async {
     final home = await EngineSetup.piHome();
     await home.create(recursive: true);
+    // 1) auth.json
     final f = File('${home.path}/auth.json');
     Map<String, dynamic> existing = {};
     if (f.existsSync()) {
@@ -146,7 +195,55 @@ class SettingsManager {
             jsonDecode(await f.readAsString()) as Map<String, dynamic>;
       } catch (_) {}
     }
-    existing[provider] = {'type': 'api_key', 'key': key};
+    final entry = <String, dynamic>{'type': 'api_key', 'key': key};
+    final env = Map<String, String>.from(extraEnv)
+      ..removeWhere((k, v) => v.trim().isEmpty);
+    if (env.isNotEmpty) entry['env'] = env;
+    existing[provider] = entry;
     await f.writeAsString(jsonEncode(existing), flush: true);
+    // 2) models.json 的 baseUrl 覆盖
+    await _setProviderBaseUrl(provider, baseUrl);
+  }
+
+  /// 仅设置/清除某供应商的 baseUrl 覆盖（不动 key）。
+  Future<void> _setProviderBaseUrl(String provider, String? baseUrl) async {
+    final models = await _readModelsJson();
+    final providers =
+        (models['providers'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+    final url = baseUrl?.trim() ?? '';
+    if (url.isEmpty) {
+      final p = providers[provider];
+      if (p is Map<String, dynamic>) {
+        p.remove('baseUrl');
+        if (p.isEmpty) providers.remove(provider);
+      }
+    } else {
+      final p = (providers[provider] as Map<String, dynamic>?) ??
+          <String, dynamic>{};
+      p['baseUrl'] = url;
+      providers[provider] = p;
+    }
+    if (providers.isEmpty) {
+      models.remove('providers');
+    } else {
+      models['providers'] = providers;
+    }
+    await _writeModelsJson(models);
+  }
+
+  /// 删除供应商凭证：auth.json 条目 + models.json 覆盖一并清除。
+  Future<void> deleteProviderCredential(String provider) async {
+    final home = await EngineSetup.piHome();
+    final f = File('${home.path}/auth.json');
+    if (f.existsSync()) {
+      try {
+        final existing =
+            jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        if (existing.remove(provider) != null) {
+          await f.writeAsString(jsonEncode(existing), flush: true);
+        }
+      } catch (_) {}
+    }
+    await _setProviderBaseUrl(provider, null);
   }
 }

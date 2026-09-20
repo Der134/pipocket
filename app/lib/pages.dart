@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'engine_service.dart';
 import 'engine_setup.dart';
 import 'engine_test.dart';
+import 'provider_card.dart';
 import 'session_manager.dart';
 import 'settings_manager.dart';
 import 'theme.dart';
@@ -18,41 +19,20 @@ class ConnectPage extends StatefulWidget {
 
 class _ConnectPageState extends State<ConnectPage> {
   final _svc = EngineService.instance;
-  final _settings = SettingsManager.instance;
-  final _keyCtrl = TextEditingController();
-  List<String> _providers = const [];
 
   @override
   void initState() {
     super.initState();
     _svc.status.addListener(_onStatus);
-    _loadAuth();
   }
 
   @override
   void dispose() {
     _svc.status.removeListener(_onStatus);
-    _keyCtrl.dispose();
     super.dispose();
   }
 
   void _onStatus() { if (mounted) setState(() {}); }
-
-  Future<void> _loadAuth() async {
-    final p = await _settings.authProviders();
-    if (mounted) setState(() => _providers = p);
-  }
-
-  Future<void> _saveKey() async {
-    final key = _keyCtrl.text.trim();
-    if (key.isEmpty) return;
-    await _settings.saveApiKey(key);
-    _keyCtrl.clear();
-    await _loadAuth();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Key 已保存到本机私有目录')));
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -104,38 +84,7 @@ class _ConnectPageState extends State<ConnectPage> {
           ),
         ),
         const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('API Key（一次性录入）', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
-              const SizedBox(height: 6),
-              Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _keyCtrl,
-                    obscureText: true,
-                    style: TextStyle(fontSize: 14, color: p.onSurface),
-                    decoration: InputDecoration(
-                      hintText: '粘贴 DeepSeek API Key（sk-…）',
-                      hintStyle: TextStyle(fontSize: 12.5, color: p.onSurfaceDim),
-                      filled: true,
-                      fillColor: p.scaffold,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(p.radius), borderSide: BorderSide.none),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton(onPressed: _saveKey, child: const Text('保存')),
-              ]),
-              const SizedBox(height: 10),
-              Text('凭证状态：${_providers.isEmpty ? "未配置" : _providers.map((e) => "$e ✅ 已配置").join("，")}。'
-                    'Key 保存在本机 App 私有目录（auth.json），任何界面与日志都不会显示完整 Key。',
-                  style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
-            ]),
-          ),
-        ),
+        const ProviderKeyCard(),
         const SizedBox(height: 12),
         Card(
           child: Padding(
