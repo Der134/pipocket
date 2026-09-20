@@ -264,7 +264,102 @@ Current working directory: F:\…\pi-ws-b
 
 **结论：`/cd` 可以做到「不重启引擎、不花一分钱」。**
 
-## 十、事实依据
+## 十、入口选型：`/cd` 打字命令 vs 图形化点按钮（决策记录）
+
+### 先厘清：两者不是并列方案，是**同一个核心的两个前端**
+
+不管用哪种入口，下面这些都必须做，且**完全一样**：
+
+- 工作区切换机制（种 session 文件 + `switch_session`，或重启引擎）
+- 目标目录校验（存在 + 可读写）
+- 会话列表刷新、cwd 持久化、`get_entries` 重载
+- `MANAGE_EXTERNAL_STORAGE` 权限申请与引导
+- 项目信任处理
+
+**所以"哪个更可行"其实只在比「输入层」和「错误面」。** 技术可行性上两者等价。
+
+### 输入层对比
+
+| 维度 | `/cd <路径>` | 图形化按钮 + 选择器 |
+|---|---|---|
+| 输入**已知路径** | ✅ 一行搞定 | 要点几次 |
+| 输入**未知路径**（要在 /sdcard 里翻） | ❌ **必须记住并手打完整路径** | ✅ **浏览式选择，这是杀手锏** |
+| Android 路径特征 | ❌ `/storage/emulated/0/文档/项目/子目录` 又长又难打，**打错是最主要的失败源** | ✅ 不用打 |
+| 代码量 | 极小（字符串解析 + 命令表） | 中等（按钮 + 列表/浏览器 UI） |
+| 新增依赖 | 0 | 0 |
+| 可发现性 | ❌ 不写提示用户不会知道有这命令 | ✅ 按钮看得见 |
+| 「最近/常用工作区」 | 要额外做补全 | ✅ 天然就是个列表 |
+| 权限申请时机 | ❌ 尴尬：用户打完路径才发现没权限 | ✅ 在"选文件夹"那一步顺势引导 |
+| 出错面 | 路径打错 / 相对路径 / 拿到 URI 当路径用 | 选择器给什么就是什么 |
+| 与现有 UI 的一致性 | 新范式（聊天框目前只有 popup menu） | ✅ **正好把引擎页那张已有的假卡片接线** |
+| 自动化 / 复现 | ✅ 可写进脚本、可粘贴 | ❌ 只能手点 |
+
+### 一个决定性的判断：GUI **并不能绕过**真正的难点
+
+SAF 的 `ACTION_OPEN_DOCUMENT_TREE` 给的是**内容 URI + 一次性授权**，
+而引擎做的是**裸文件系统 I/O**，那个授权对 `open()` 不起作用。
+所以 GUI 选完之后，仍然要：① 把 URI 转成文件系统路径；② 该路径仍要过
+`MANAGE_EXTERNAL_STORAGE` 那道闸口。
+
+**⇒ GUI 不解决难题，它只是把难题放进流程里，顺手把"选"这一步变舒服。**
+这一点必须在选型时说清楚，别指望 GUI 能省掉权限工作。
+
+### 由此得出一个更直的实现路线：**放弃 SAF，自建目录浏览器**
+
+既然 cwd 必须是真实路径、引擎又是裸 I/O、权限反正都要申请，那么：
+
+| 方案 | 需要权限 | 需要 URI→路径转换 | 需要原生代码 | 评价 |
+|---|---|---|---|---|
+| SAF 选择器 | 仍需要（转成路径后用） | ✅ 需要（非 primary volume 不可靠） | ✅ 需要 MethodChannel | **多余的一层** |
+| **自建目录浏览器** | 需要 | ❌ 不需要（直接 `Directory(path).listSync()`） | ❌ 不需要 | **更直**（列表 UI 而已） |
+
+自建浏览器的额外好处：只列出**可读**的目录（避免用户选了打不开的）、
+能顺手做「最近工作区」「新建文件夹」。
+SAF 只在一个场景下更优：**用户不愿给"所有文件访问"、只想授权某一个目录** —— 可作为二期。
+
+### 结论
+
+**图形化按钮更有可行性**（作为主入口），理由不是"它能解决难题"，而是：
+
+1. **共享同一个核心**，增量成本与 `/cd` 的解析层量级相当；
+2. 它**消灭了最容易失败的一环**——手打 Android 长路径；
+3. 它能顺势承载**权限引导**和**最近工作区**，把两个最麻烦的流程内化；
+4. 它**直接接线已有 UI**（引擎页「工作目录 + 更换」卡片现在是假 UI），一致性成本为零。
+
+**而 `/cd` 几乎白送**（就是个字符串解析，复用同一个 `WorkspaceManager.enter()`），
+在"已知路径""粘贴路径""写脚本"场景无可替代 —— 所以**两个都做，GUI 为主、`/cd` 为辅**。
+
+> ⚠️ **硬要求：两条入口必须调用同一个 `enter(path)`。**
+> 否则一定会漂移成"按钮能进、命令进不去"这类分裂 bug。
+> 验收时两条入口要各跑一遍，结果必须一致。
+
+### 排期建议
+
+1. **阶段 1（最小闭环，必须先做）**：`MANAGE_EXTERNAL_STORAGE` + 权限引导 →
+   `WorkspaceManager`（含 `enter()`）→ 引擎页卡片接线 + 自建目录浏览器。
+2. **阶段 2（几乎白送）**：`/cd` `/pwd` 本地命令，复用 `enter()`。
+3. **阶段 3（可选）**：SAF 单目录授权（给不愿开全盘权限的用户）、`/ws` 工作区列表管理。
+
+## 十一、GUI 路线的额外未知项已排除
+
+`MANAGE_EXTERNAL_STORAGE` 的引导路径在真机（Xiaomi Pad 7S Pro / HyperOS 3.0）上**可直达**：
+
+```
+$ adb shell cmd package resolve-activity \
+    -a android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION \
+    -d package:com.pipocket.pipocket
+  name=com.android.settings.Settings$AppManageExternalStorageActivity   ← 直达本 App 的授权页
+
+$ adb shell cmd package resolve-activity -a android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION
+  name=com.android.settings.Settings$ManageExternalStorageActivity       ← 兜底：全盘权限列表页
+```
+
+两个 intent 都能解析，所以 GUI 方案的权限引导**一条 intent 就能落地**，
+不需要教用户自己去设置里翻菜单。
+
+（用 `resolve-activity` 而不是真的 `am start`，是为了不在用户设备上弹出设置页。）
+
+## 十二、事实依据
 
 - pi 源码 `dist/bundle/chunks/chunk-JVUZSMYM.js`：
   `SessionManager.open` / `getDefaultSessionDirPath` / `CURRENT_SESSION_VERSION=3` /

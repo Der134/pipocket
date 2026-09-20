@@ -65,6 +65,16 @@
   要支持任意文件夹（如 `/sdcard/Documents`）必须声明 `MANAGE_EXTERNAL_STORAGE`；
   否则只能用 `getExternalFilesDir()` 或私有目录。⇒ 引擎页那张写死的
   `/storage/emulated/0/Documents` 卡片，**不补权限即便接线也不可用**。
+- **入口选型结论**：`/cd` 与「点按钮选文件夹」**不是并列方案，是同一个核心的两个前端**
+  （切换机制/校验/刷新/权限/信任完全共享）。GUI 更有可行性 —— 因为它消灭了最容易失败的
+  一环：**手打 Android 长路径**；且能顺势承载权限引导与"最近工作区"；还直接接线引擎页已有的假卡片。
+  `/cd` 几乎白送（复用同一个 `enter()`），在"已知/粘贴路径、写脚本"场景无可替代。**两个都做，GUI 为主。**
+  ⚠️ 两条入口必须走同一个 `enter(path)`，否则会漂移成"按钮能进、命令进不去"。
+- **实现路线修正**：既然 cwd 必须是真实路径、权限反正要申请，**SAF 是多余的一层**
+  （还要 URI→路径转换，非 primary volume 不可靠）。→ 改成 **"所有文件访问 + 自建目录浏览器"**，
+  直接 `Directory(path).listSync()`，不需要原生代码，还能只列可读目录。
+- **权限引导已验证可直达**：真机 `resolve-activity` 显示
+  `MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` → `Settings$AppManageExternalStorageActivity`。
 
 **ISSUE-028 的能力结论（2026-09-20 实测，见 ISSUE-026）**：
 
