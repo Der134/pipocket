@@ -7,14 +7,24 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import 'chat_page.dart';
+import 'engine_service.dart';
 import 'pages.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'workspace_manager.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   themeNotifier.value = await ThemeConfig.load();
+  // ISSUE-029：启动时把用户选的工作区灌给引擎，否则会退回 App 私有目录。
+  // 失败不阻塞启动（比如 shared_preferences 出问题）——用默认目录仍可用。
+  try {
+    final saved = await WorkspaceManager.instance.currentPath();
+    if (saved != null && saved.isNotEmpty) {
+      EngineService.instance.cwdOverride = saved;
+    }
+  } catch (_) {}
   runApp(const PiPocketApp());
 }
 

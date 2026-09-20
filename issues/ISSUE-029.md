@@ -200,16 +200,69 @@ Issues：
 
 ## 六、验收标准
 
-- [ ] 聊天框输入 `/cd <已访问过的目录>` → **不发任何 prompt**（抓 RPC 日志确认零 `prompt` 帧）、
-      工作目录真的变了（`get_state.sessionFile` 路径 + `bash pwd` 双重确认）
-- [ ] `/cd <全新目录>` → 自动种 session 文件并切换成功，失败时回退重启引擎
-- [ ] `/cd` → 打开选择器；SAF 选目录后能拿到可用路径
-- [ ] 切换后：会话列表换成新目录的、`bash`/`read` 的相对路径基准跟着变、
-      `AGENTS.md` 按新目录重新加载（用 `get_state` 或实际影响验证）
-- [ ] 目标目录不可读/不存在 → 明确报错（不能只是没反应）
-- [ ] 申请 `MANAGE_EXTERNAL_STORAGE` 后，`/sdcard/Documents` 可作为工作区（**真机实测**）
-- [ ] 引擎页「工作目录」卡片显示真实 cwd，「更换」按钮真实可用（不再是假 UI）
-- [ ] `dart analyze` 零问题
+> **阶段 1 实现状态（2026-09-20 phase-27）**：权限 + `WorkspaceManager` + 引擎页卡片接线 +
+> 目录浏览器已落地，`dart analyze` 零问题，纯逻辑离线断言全通过。真机验证见下。
+
+### 阶段 1（已实现）
+
+- [x] `AndroidManifest` 声明 `MANAGE_EXTERNAL_STORAGE`（自签名侧载，不受 Play 上架限制）
+- [x] `MainActivity` 新增 `pipocket/storage` 通道：
+      `hasAllFilesAccess` / `openAllFilesAccessSettings` / `sharedStorageRoot` / `appExternalFilesDir`
+- [x] `WorkspaceManager`：持久化（当前 + 最近 8 个）、目录校验（**真读一次**）、
+      `sessionSlug` / `seedSession` / `latestSessionFile`、权限桥
+- [x] `EngineService.cwdOverride`：工作目录可配置（不再写死 `support.path`）；
+      目录不存在时给**可读错误**而不是让 `Process.start` 抛 errno
+- [x] `SessionManager.enterWorkspace(path)`：机制 1 → 失败回退机制 2，返回结构化结果
+- [x] 引擎页「工作目录（工作区）」卡片接真数据 + 「更换」打开目录浏览器（不再是假 UI）
+- [x] `DirPicker`：面包屑（点任意段跳转）、最近工作区、权限横幅 + 去授权/重新检测、
+      只列可读目录、异步列举 + 上限 400 避免卡 UI
+- [x] `_scratch/verify-workspace.dart`：slug / uuidv7 / 头行 JSON / 转义 / 文件名
+      **含与真 pi 生成目录名的交叉验证**，全部通过
+
+### 阶段 1 真机验收（Xiaomi Pad 7S Pro / HyperOS 3.0）
+
+| 验收项 | 结果 |
+|---|---|
+| 卡片显示真实 cwd | ✅ `/storage/emulated/0/Android/data/com.pipocket.pipocket/files`（不再是硬编码） |
+| 未授权提示 | ✅ 卡片右上角「未开「所有文件访问」」+ 浏览器内黄色横幅 |
+| 「更换」打开浏览器 | ✅ 面包屑 / 最近工作区 / `.. 上一层` / 「使用此目录」都在 |
+| 面包屑可跳转 | ✅ 点任意段直接跳过去 |
+| 「去授权」 | ✅ **直达系统「所有文件访问权限」页**，开关就在眼前（未代用户开启） |
+| 未授权时读不到 /sdcard | ✅ 点 `/storage` → 「打不开这个目录：Permission denied」（**实测证实权限必需**） |
+| 切换不重启引擎 | ✅ 切换前后 `pi` 进程 PID 均为 **4854**（未变） |
+| 切换真的生效 | ✅ 会话列表顶部出现刚种下的空会话（时间戳与切换时刻一致） |
+| 持久化 | ✅ 强停 App 再启动，卡片仍是切换后的路径 |
+
+### ⚠️ 真机测试暴露的两个真问题（已修）
+
+1. **`/` 能通过校验，但它只读** —— `validate()` 原来只检查"可读"，
+   而 `/` 是可读的 → 用户真在 `/` 上点「使用此目录」就会得到一个
+   **agent 根本写不进文件的工作区**。
+   **修法**：`validate()` 增加**试写**（在工作目录里建一个 `.pipocket-write-probe`
+   再删掉）；不可写直接给出可执行文案「目录不可写（…）；工作区需要可写，请换一个目录」。
+2. **面包屑把 `/` 当根是死路** —— App 的 uid **列不了 `/`**（SELinux 拦掉，
+   `list()` 返回空且**不抛异常**，所以界面显示的是"这个目录下没有子目录"，
+   连错都不报）。
+   **修法**：导航根改为**共享存储根**（`/storage/emulated/0`），
+   面包屑首段是「共享存储」，`.. 上一层` 到根为止（`_canGoUp`）。
+   App 根之外的路径（如私有目录）仍允许向上，不受影响。
+
+> 这两条都是**只有真机跑一遍才会暴露**的问题：单看代码，"可读"和"可上"都合情合理。
+> 修复后已补进 `_scratch/verify-workspace.dart` 第 6 组断言锁住行为。
+
+### 尚未验证（需要用户授权后）
+
+- [ ] 开「所有文件访问」后，`/sdcard/Documents` 作为工作区可用
+- [ ] 开权限后引擎的 `bash` / `read` 在那个目录里能读写
+
+> 这一步需要用户在系统页里手动勾选（我已验证入口能直达，但**没有代开** ——
+> 那是设备级权限，应该由用户自己决定）。
+
+### 阶段 2/3（未做）
+
+- [ ] 聊天框 `/cd` `/pwd` 本地命令（复用 `SessionManager.enterWorkspace`）
+- [ ] SAF 单目录授权（给不愿开全盘权限的用户）
+- [ ] 会话列表按当前工作区过滤/分组
 
 ## 七、被什么阻塞 / 待验证
 

@@ -33,6 +33,13 @@ class EngineService {
 
   Process? _proc;
   String? _nodeBin, _cliPath, _home, _libs, _cwd;
+
+  /// 工作目录覆盖（ISSUE-029）：由 WorkspaceManager 在启动前写入。
+  ///
+  /// 为什么用「外部写入的字段」而不是让 EngineService 去 import WorkspaceManager：
+  /// WorkspaceManager 需要调用本类的 rpc/stop/start，反向 import 会形成循环依赖。
+  /// 让本类只暴露一个可写字段，依赖方向保持单向。
+  String? cwdOverride;
   int _seq = 0;
   final _pending = <String, Completer<dynamic>>{};
   final _events = StreamController<Map<String, dynamic>>.broadcast();
@@ -77,7 +84,16 @@ class EngineService {
       final support = await EngineSetup.supportDir();
       _home = '${support.path}/pihome';
       _libs = '${support.path}/node_libs';
-      _cwd = support.path;
+      // ISSUE-029：工作目录优先用用户选的工作区；没设过就退回私有目录。
+      // pi 在哪个目录启动，哪个目录就是「项目」—— 会话按 cwd 分组存储、
+      // 工具的相对路径基准也是它。
+      _cwd = cwdOverride ?? support.path;
+      // 工作目录必须存在：不存在就直接给可读错误。
+      // 不这么做的话 `Process.start(workingDirectory: 不存在)` 抛出来的
+      // FileSystemException 文案跟"目录不存在"毫无关系（ISSUE-023 踩过一次）。
+      if (!Directory(_cwd!).existsSync()) {
+        throw RpcException('工作目录不存在：$_cwd（请到「引擎」页重新选择）');
+      }
       final nativeDir = await _nativeLibDir();
       final nodeBin = File('$nativeDir/libnode.so');
       _cliPath = (await EngineSetup.piCli()).path;
@@ -316,7 +332,9 @@ class EngineService {
           'HOME': supportPath,
           'PI_CODING_AGENT_DIR': home,
         },
-        cwd: supportPath,
+        // ISSUE-029：CLI 通道也用用户的工作区，否则 `pi install ./x` 之类
+        // 会在私有目录里找相对路径，跟引擎看到的目录不是一回事。
+        cwd: cwdOverride ?? supportPath,
       );
     } catch (e) {
       // 把 trace 一起抛出去：这是排查这类"路径拼接"问题的唯一有效线索。

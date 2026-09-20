@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 
 import 'engine_service.dart';
 import 'engine_setup.dart';
+import 'workspace_manager.dart';
 
 class SessionManager {
   SessionManager._();
@@ -184,4 +185,84 @@ class SessionManager {
         timeout: const Duration(seconds: 10));
     sessionChanged.value++;
   }
+
+  // ── ISSUE-029：工作区（cwd）切换 ────────────────────────────────────
+
+  /// 进入工作区（= 把引擎的工作目录换成 [path]）。**全程零模型调用。**
+  ///
+  /// 两条机制（细节与实测见 `issues/ISSUE-029.md`）：
+  ///
+  /// - **机制 1（首选，不重启）**：pi 的 `switch_session` 会采用目标 session 文件里
+  ///   记录的 `cwd` 来重建 runtime。所以只要在该 cwd 对应的 sessions 目录里
+  ///   有一个 session 文件，切过去就等于换掉了工作目录。
+  ///   已有会话就直接复用（顺带把上次的对话接回来），没有就种一个空会话。
+  /// - **机制 2（兜底，重启引擎）**：机制 1 不可用时（切不过去），改写
+  ///   [EngineService.cwdOverride] 后重启引擎 —— 等价于 `cd /path && pi`。
+  ///
+  /// 为什么不放在 WorkspaceManager：切换需要 RPC 与进程控制；
+  /// WorkspaceManager 只做持久化与路径计算，避免与 EngineService 循环依赖。
+  Future<WorkspaceEnterResult> enterWorkspace(String path) async {
+    final bad = await _ws.validate(path);
+    if (bad != null) return WorkspaceEnterResult(ok: false, message: bad);
+
+    await _ws.setCurrentPath(path);
+    _svc.cwdOverride = path;
+
+    if (!_svc.isRunning) {
+      return const WorkspaceEnterResult(
+          ok: true, message: '已设为工作区（引擎下次启动生效）');
+    }
+
+    try {
+      final latest = await _ws.latestSessionFile(path);
+      final target = latest ?? await _ws.seedSession(path);
+      await switchSession(target); // 内部已同步 sessionFile 并发 sessionChanged
+      _enteredPath = path;
+      return WorkspaceEnterResult(
+        ok: true,
+        message: latest == null
+            ? '已进入工作区（新会话，未重启引擎）'
+            : '已进入工作区，并接回该目录最近的会话（未重启引擎）',
+        reusedSession: latest != null,
+      );
+    } catch (e) {
+      // 机制 1 失败：回退重启引擎。仍然零模型调用。
+      try {
+        await _svc.stop();
+        await _svc.start();
+        sessionChanged.value++;
+        _enteredPath = path;
+        return WorkspaceEnterResult(
+            ok: true, message: '已进入工作区（重启引擎生效）', restarted: true);
+      } catch (e2) {
+        return WorkspaceEnterResult(
+            ok: false, message: '切换失败：$e\n重启引擎也失败：$e2');
+      }
+    }
+  }
+
+  final _ws = WorkspaceManager.instance;
+
+  /// 上一次通过 [enterWorkspace] 成功进入的目录（UI 提示用）。
+  String? _enteredPath;
+  String? get enteredPath => _enteredPath;
+}
+
+/// [SessionManager.enterWorkspace] 的结果。故意不用异常表达"校验失败"——
+/// 这类失败是常规操作结果（路径打错、没权限），要能直接展示给用户。
+class WorkspaceEnterResult {
+  const WorkspaceEnterResult({
+    required this.ok,
+    required this.message,
+    this.restarted = false,
+    this.reusedSession = false,
+  });
+  final bool ok;
+  final String message;
+
+  /// 走的是机制 2（重启了引擎）。
+  final bool restarted;
+
+  /// 复用了该目录里已有的会话（而不是新种一个空的）。
+  final bool reusedSession;
 }

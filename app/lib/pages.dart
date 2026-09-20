@@ -1,12 +1,14 @@
 /// 其余三页（连接 / 会话 / 设置）：静态假数据，交互仅演示形态。
 library;
 import 'package:flutter/material.dart';
+import 'dir_picker.dart';
 import 'engine_service.dart';
 import 'engine_setup.dart';
 import 'engine_test.dart';
 import 'provider_card.dart';
 import 'session_manager.dart';
 import 'widgets.dart';
+import 'workspace_manager.dart';
 
 /// P1 引擎页（v2）：引擎启停 + key 录入 + 工作目录。远程配对已随架构变更移除。
 class ConnectPage extends StatefulWidget {
@@ -153,28 +155,7 @@ class _ConnectPageState extends State<ConnectPage> {
         const SizedBox(height: 12),
         const ProviderKeyCard(),
         const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('工作目录', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
-              const SizedBox(height: 4),
-              Row(children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(color: p.scaffold, borderRadius: BorderRadius.circular(p.radius)),
-                    child: Text('/storage/emulated/0/Documents', style: TextStyle(fontSize: 14, color: p.onSurface)),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text('更换', style: TextStyle(fontSize: 12, color: p.accent)),
-              ]),
-              const SizedBox(height: 10),
-              const _TrustRow(),
-            ]),
-          ),
-        ),
+        const _WorkspaceCard(),
         const SizedBox(height: 12),
         Text('远程连接电脑上的 pi（原二维码/配对方案）已降级为后续可选迭代；'
               '断线/引擎崩溃会在这里区分「引擎异常 / 模型报错」。',
@@ -261,6 +242,120 @@ class _EngineProbeTileState extends State<_EngineProbeTile> {
               ),
             ),
           ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// ISSUE-029：工作目录卡片（= pi 的「工作区」）。
+///
+/// 原实现是硬编码的假 UI：路径写死 `/storage/emulated/0/Documents`，
+/// 「更换」只是个不可点的 Text。这里接上真数据与真切换。
+///
+/// 「工作区」在 pi 里的等价物就是**工作目录**：会话按 cwd 分组存储，
+/// 工具的相对路径基准也是它。切换全程**不调模型**（见 ISSUE-029）。
+class _WorkspaceCard extends StatefulWidget {
+  const _WorkspaceCard();
+  @override
+  State<_WorkspaceCard> createState() => _WorkspaceCardState();
+}
+
+class _WorkspaceCardState extends State<_WorkspaceCard> {
+  final _ws = WorkspaceManager.instance;
+  final _sess = SessionManager.instance;
+  final _svc = EngineService.instance;
+
+  String? _path;
+  bool _busy = false;
+  bool? _hasAccess;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final saved = await _ws.currentPath();
+    final path = saved ?? await _ws.defaultPath();
+    final access = await _ws.hasAllFilesAccess();
+    if (!mounted) return;
+    setState(() {
+      _path = path;
+      _hasAccess = access;
+      // 引擎未跑时也要把 cwdOverride 设好，否则下次启动会退回私有目录
+      _svc.cwdOverride ??= path;
+    });
+  }
+
+  Future<void> _change() async {
+    if (_busy) return;
+    // 先把跨 await 要用的东西取出来：await 之后 context 可能已失效
+    final messenger = ScaffoldMessenger.of(context);
+    final danger = PaletteScope.of(context).danger;
+    final picked = await pickDirectory(context, initial: _path);
+    if (picked == null || !mounted) return;
+    setState(() => _busy = true);
+    final r = await _sess.enterWorkspace(picked);
+    if (!mounted) return;
+    if (r.ok) await _load();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    messenger.showSnackBar(SnackBar(
+      content: Text(r.message),
+      backgroundColor: r.ok ? null : danger,
+      duration: const Duration(seconds: 4),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    final running = _svc.status.value == EngineStatus.running;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Text('工作目录（工作区）', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+            const Spacer(),
+            if (_hasAccess == false)
+              Text('未开「所有文件访问」', style: TextStyle(fontSize: 11.5, color: p.warn)),
+          ]),
+          const SizedBox(height: 4),
+          Row(children: [
+            Expanded(
+              child: InkWell(
+                onTap: _change,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                      color: p.scaffold,
+                      borderRadius: BorderRadius.circular(p.radius)),
+                  child: Text(_path ?? '加载中…',
+                      style: TextStyle(fontSize: 14, color: p.onSurface),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (_busy)
+              const SizedBox(
+                  width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            else
+              TextButton(onPressed: _change, child: const Text('更换')),
+          ]),
+          const SizedBox(height: 6),
+          Text(
+            running
+                ? '引擎运行中：切换会立即生效（不重启、不调用模型）。'
+                : '引擎未运行：下次启动引擎时使用该目录。',
+            style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim, height: 1.5),
+          ),
+          const SizedBox(height: 10),
+          const _TrustRow(),
         ]),
       ),
     );
