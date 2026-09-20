@@ -36,3 +36,17 @@
 
 原 ISSUE-001~005（电脑端远程桥接）降级为**可选迭代**；原 009~016 页面与交付主线不变，
 仅"连接页"范围改为引擎模式（详见 PRD §9）。
+
+## 批次3 拆解（2026-09-20 晚，phase-16 之后）
+
+| 编号 | 标题 | 被什么阻塞 | 优先级 |
+|------|------|-----------|--------|
+| ISSUE-022 | 真实 key 在线回归（key 注入通道 + 首启引导 + unknown 模型显示 + 6 项在线回归） | **用户提供 API key**（第 4 项）；1~3 项无阻塞 | **P0** |
+| ISSUE-023 | 内嵌 Node 执行 pi CLI（扩展安装/列表/移除、pi 版本、llama.cpp） | 无 | P1 |
+| ISSUE-010 余 | 附件（prompt.images base64）+ 命令面板（get_commands） | 无 | P1 |
+
+**当前唯一外部阻塞：一个可用的 API key。** 它同时卡住 ISSUE-012 的 fork/compact/steer
+与 ISSUE-013 的 steering/followUp RPC 共 6 个验收项。ISSUE-022 的 1~3 项可先做（不依赖 key）。
+
+未编号的收尾项（非阻塞）：工作区 `docs/install.md` 旧版 + `docs/install2.md` 占位需清理
+（`git checkout -- docs/install.md`）；`releases/*.apk` 未随代码更新（phase-16 后无新 release）。
