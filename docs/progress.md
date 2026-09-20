@@ -33,11 +33,17 @@
   + ISSUE-022/023 规格 → 真机覆盖安装 PASS（数据保留）
 - （批次3）phase-18: ISSUE-022 第 1~3 项——key 剪贴板导入 + 首启引导状态机 + unknown 模型显示回退
   → 真机逐项验证 PASS（`pm clear` 模拟全新安装走完引导全流程）
+- （批次3）phase-19: ISSUE-022 P0——「错误被静默丢弃」修复（pi 失败时 `message_end.content`
+  为空数组，错误在 `errorMessage`+`stopReason:'error'`）→ 红色错误卡 + `_friendlyError()` 归因
+- （批次3）phase-20: 剪贴板解析截断 bug——`parsePastedKey` 抽为顶层函数（含 `=` 的 key 不再被腰斩）
+- （批次3）phase-21: **ISSUE-024**——Kimi/Moonshot 401 归因（非 App bug，是供应商目录缺项）：
+  补入 `moonshotai-cn`（api.moonshot.cn/v1）与 `moonshotai`（api.moonshot.ai/v1）
+  + `kimi-coding` 加「订阅专用、不接受开放平台 key」显式警示 → 假 key 实测路由正确
 
-## 交付物同步状态（phase-18）
+## 交付物同步状态（phase-21）
 
-- `releases/pipocket-v1.0.0-arm64-release.apk`：**18:24 重打，含 phase-13/15/16/18 全部改动**
-  （54.9MB）。签名 SHA-256 `450abf95…10b556` 未变，同签名覆盖升级。
+- `releases/pipocket-v1.0.0-arm64-release.apk`：**含 phase-13/15/16/18/19/20/21 全部改动**。
+  签名 SHA-256 `450abf95…10b556` 未变，同签名覆盖升级。
 - 真机 Xiaomi Pad 7S Pro（`02888C1205441540`）已安装，引擎可启动（`pi` 子进程 PPID=App 主进程）。
 - **注意：验证首启引导时执行过 `pm clear`**，设备上 App 数据（含凭证）已清空，
   当前引擎资产已重新安装完毕。

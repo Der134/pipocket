@@ -68,7 +68,19 @@ const List<ProviderSpec> kProviders = [
   ProviderSpec('opencode', 'OpenCode Zen', '…'),
   ProviderSpec('opencode-go', 'OpenCode Go', '…'),
   ProviderSpec('radius', 'Radius', '…'),
-  ProviderSpec('kimi-coding', 'Kimi For Coding', 'sk-…'),
+  // ISSUE-024：Kimi / Moonshot 的三个产品线是「独立产品、Key 不通用」，
+  // 但名字极像，用户极易把开放平台的 key 录到 kimi-coding 上（端点是 Kimi Code
+  // 订阅专用，只认 OAuth Bearer），表现为稳定 401。这里把区分写进 keyHint。
+  ProviderSpec('kimi-coding', 'Kimi For Coding（订阅专用）', '订阅 OAuth 令牌，非开放平台 key',
+      note: '⚠️ 此端点为 Kimi Code 会员订阅专用（https://api.kimi.com/coding），'
+          '只接受会员订阅的 OAuth 令牌，**不接受**开放平台 API key。'
+          '如果你在 platform.kimi.com 控制台创建过 key，请改用下面的「Kimi 开放平台（Moonshot）」两家。'),
+  ProviderSpec('moonshotai-cn', 'Kimi 开放平台（Moonshot 中国站）', 'sk-…',
+      note: '端点 https://api.moonshot.cn/v1，按量付费。'
+          '对应 platform.kimi.com 控制台创建的 key（中国站账户、余额、key 与 .ai 国际站相互隔离）。'),
+  ProviderSpec('moonshotai', 'Kimi 开放平台（Moonshot 国际站）', 'sk-…',
+      note: '端点 https://api.moonshot.ai/v1，按量付费。'
+          '对应 platform.kimi.ai 控制台创建的 key。'),
   ProviderSpec('minimax', 'MiniMax', '…'),
   ProviderSpec('minimax-cn', 'MiniMax（中国）', '…'),
   ProviderSpec('qwen-token-plan', 'Qwen Token Plan', 'sk-sp-…'),

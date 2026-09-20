@@ -43,10 +43,16 @@
 |------|------|-----------|--------|
 | ISSUE-022 | 真实 key 在线回归（key 注入通道 + 首启引导 + unknown 模型显示 + 6 项在线回归） | **用户提供 API key**（第 4 项）；1~3 项无阻塞 | **P0** |
 | ISSUE-023 | 内嵌 Node 执行 pi CLI（扩展安装/列表/移除、pi 版本、llama.cpp） | 无 | P1 |
+| ISSUE-024 | Kimi / Moonshot 供应商录入缺项与 401 归因（补 `moonshotai` + `moonshotai-cn`） | 无 ✅ **代码已修，待用户真 key 回归** | **P0** |
 | ISSUE-010 余 | 附件（prompt.images base64）+ 命令面板（get_commands） | 无 | P1 |
 
-**当前唯一外部阻塞：一个可用的 API key。** 它同时卡住 ISSUE-012 的 fork/compact/steer
-与 ISSUE-013 的 steering/followUp RPC 共 6 个验收项。ISSUE-022 的 1~3 项可先做（不依赖 key）。
+**关于「外部阻塞一个 API key」的修正（ISSUE-024）**：用户实际已有可用 key，卡点不在 key，
+而在**供应商目录缺项** —— App 里没有 `moonshotai` / `moonshotai-cn`，用户面对的唯一 Kimi
+选项 `kimi-coding` 是会员订阅专用端点（只认 OAuth Bearer），开放平台 key 必然 401。
+已补入两家并给 `kimi-coding` 加警示。用户换供应商后无需重新申请 key。
+
+ISSUE-012 的 fork/compact/steer 与 ISSUE-013 的 steering/followUp RPC 共 6 个验收项，
+在用户换到 `moonshotai-cn` 恢复对话后即可一并执行。
 
 未编号的收尾项（非阻塞）：工作区 `docs/install.md` 旧版 + `docs/install2.md` 占位需清理
 （`git checkout -- docs/install.md`）；`releases/*.apk` 未随代码更新（phase-16 后无新 release）。
