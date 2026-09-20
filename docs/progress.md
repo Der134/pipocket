@@ -24,6 +24,7 @@
 - （批次2.5）phase-10.2: 删除误生成文件
 - （批次2.5）phase-11: EngineService 去 God Object（SessionManager/SettingsManager）+ 前台 Service 保活
   + 编译错误清零（dart analyze 无问题）→ 真机回归 PASS（引擎运行中 + isForeground=true）
+- （批次4）phase-12: 签名 release APK v1.0.0（54.8MB，keystore + Gradle 签名配置）+ ISSUE-016 文档交付
 
 ## 环境基线（批次1实测）
 

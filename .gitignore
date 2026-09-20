@@ -5,3 +5,8 @@ app/build/
 bridge/node_modules/  
 releases/*.keystore  
 releases/key.properties  
+app/android/key.properties  
+releases/*.apk  
+app/android/build/  
+app/android/.gradle.stale/  
+docs/install2.md  
