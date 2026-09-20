@@ -298,6 +298,14 @@ class _SessionsPageState extends State<SessionsPage> {
           final path = await _sess.exportHtml(id);
           _toast('已导出：$path');
         } catch (e) { _toast('失败: $e'); }
+      case 'clone':
+        if (!_svc.isRunning) { _toast('克隆需引擎运行'); return; }
+        try {
+          if (_sess.currentSessionFile != file) await _sess.switchSession(file);
+          await _sess.cloneSession();
+          await _load();
+          _toast('已克隆（当前已切到新会话）');
+        } catch (e) { _toast('失败: $e'); }
       case 'delete':
         final ok = await showDialog<bool>(
           context: context,
@@ -380,6 +388,7 @@ class _SessionsPageState extends State<SessionsPage> {
                                     onSelected: (v) => _onMenu(v, s),
                                     itemBuilder: (_) => const [
                                       PopupMenuItem(value: 'rename', height: 42, child: Text('重命名', style: TextStyle(fontSize: 13.5))),
+                                      PopupMenuItem(value: 'clone', height: 42, child: Text('克隆', style: TextStyle(fontSize: 13.5))),
                                       PopupMenuItem(value: 'export', height: 42, child: Text('导出 HTML', style: TextStyle(fontSize: 13.5))),
                                       PopupMenuItem(value: 'delete', height: 42, child: Text('删除', style: TextStyle(fontSize: 13.5, color: Color(0xFFB3261E)))),
                                     ],

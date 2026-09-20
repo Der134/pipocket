@@ -31,7 +31,6 @@ class _Msg {
   final List<_Blk> blocks = [];
   _Msg(this.role);
 }
-
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key});
   @override
@@ -51,7 +50,12 @@ class _ChatPageState extends State<ChatPage> {
   String _thinking = '…';
   List<Map<String, dynamic>> _models = const [];
   String _stats = '';
+  String _sessionId = '';
   _Msg? _curAssistant;
+
+  /// 用户消息回显抑制（ISSUE-012）：本地已渲染的消息在 message_start 回显时跳过；
+  /// 流式中 steer/followUp 排队的消息则在回显时正式吸收进列表。
+  final List<Map<String, String>> _pendingUserEcho = [];
 
   @override
   void initState() {
@@ -81,6 +85,7 @@ class _ChatPageState extends State<ChatPage> {
       setState(() {
         _modelId = (data['model']?['id'] ?? '—') as String;
         _thinking = (data['thinkingLevel'] ?? '—') as String;
+        _sessionId = (data['sessionId'] ?? '') as String;
       });
       final hist = await _svc.rpc({'type': 'get_entries'}, timeout: const Duration(seconds: 15));
       final entries = (hist['data']?['entries'] as List?) ?? const [];
@@ -149,6 +154,22 @@ class _ChatPageState extends State<ChatPage> {
 
   void _onEvent(Map<String, dynamic> e) {
     final type = e['type'] as String?;
+    if (type == 'message_start') {
+      // 用户消息回显（ISSUE-012）：本地已加的跳过；steer/followUp 排队的正式吸收
+      final m = (e['message'] as Map?)?.cast<String, dynamic>();
+      if (m?['role'] == 'user') {
+        final txt = _contentText(m?['content']);
+        final i = _pendingUserEcho.indexWhere((r) => r['text'] == txt);
+        if (i >= 0) {
+          final mode = _pendingUserEcho.removeAt(i)['mode'];
+          if (mode == 'local') return;
+        }
+        _absorbMessage(m);
+        if (mounted) setState(() {});
+        _scrollDown();
+      }
+      return;
+    }
     if (type == 'message_update') {
       final ev = (e['assistantMessageEvent'] as Map?)?.cast<String, dynamic>();
       if (ev == null) return;
@@ -328,8 +349,13 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _send() async {
     final text = _input.text.trim();
-    if (text.isEmpty || !_svc.isRunning || _streaming) return;
+    if (text.isEmpty || !_svc.isRunning) return;
+    if (_streaming) {
+      await _sendDuringStream(text);
+      return;
+    }
     _input.clear();
+    _pendingUserEcho.add({'text': text, 'mode': 'local'});
     setState(() {
       final m = _Msg('user')..blocks.add(_Blk('text')..text = text);
       _msgs.add(m);
@@ -346,10 +372,200 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  /// 流式中发送（ISSUE-012 / PRD §2 发送模式询问）：
+  /// steer = 当前工具调用结束后、下一次 LLM 调用前介入；
+  /// followUp = 本轮完全结束后排队发送。pi 要求流式中 prompt 必须带 streamingBehavior。
+  Future<void> _sendDuringStream(String text) async {
+    final mode = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('引擎正在输出，这条消息怎么发？')),
+          ListTile(
+            leading: const Icon(Icons.bolt_outlined),
+            title: const Text('steer · 尽快介入', style: TextStyle(fontSize: 14.5)),
+            subtitle: const Text('当前工具调用结束后、下一次模型调用前投递',
+                style: TextStyle(fontSize: 12)),
+            onTap: () => Navigator.pop(ctx, 'steer'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.queue_outlined),
+            title: const Text('followUp · 排队等完', style: TextStyle(fontSize: 14.5)),
+            subtitle: const Text('本轮完全结束后再发送', style: TextStyle(fontSize: 12)),
+            onTap: () => Navigator.pop(ctx, 'followUp'),
+          ),
+        ]),
+      ),
+    );
+    if (mode == null) return;
+    _input.clear();
+    _pendingUserEcho.add({'text': text, 'mode': 'absorb'});
+    try {
+      await _svc.rpc(
+          {'type': 'prompt', 'message': text, 'streamingBehavior': mode});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(mode == 'steer' ? '已排队（steer，尽快介入）' : '已排队（followUp，等本轮完成）')));
+      }
+    } catch (e) {
+      _pendingUserEcho.removeWhere((r) => r['text'] == text);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('发送失败: $e')));
+      }
+    }
+  }
+
   Future<void> _stop() async {
     try {
       await _svc.rpc({'type': 'abort'});
     } catch (_) {}
+  }
+
+  // ---------- 会话操作（ISSUE-012：聊天页菜单 + 长按分叉） ----------
+
+  void _toast(String msg) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  /// 聊天页右上角菜单：重命名 / 克隆 / 导出 HTML / 立即压缩
+  Future<void> _onMenu(String action) async {
+    if (!_svc.isRunning) {
+      _toast('请先启动引擎');
+      return;
+    }
+    switch (action) {
+      case 'rename':
+        final ctrl = TextEditingController();
+        final name = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('重命名当前会话', style: TextStyle(fontSize: 16)),
+            content: TextField(controller: ctrl, autofocus: true, maxLength: 40),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('取消')),
+              FilledButton(
+                  onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+                  child: const Text('保存')),
+            ],
+          ),
+        );
+        if (name == null || name.isEmpty) return;
+        try {
+          await _sess.renameCurrent(name);
+          _toast('已重命名');
+        } catch (e) {
+          _toast('失败: $e');
+        }
+      case 'clone':
+        try {
+          await _sess.cloneSession();
+          _toast('已克隆为新会话');
+        } catch (e) {
+          _toast('失败: $e');
+        }
+      case 'export':
+        try {
+          if (_sessionId.isEmpty) {
+            _toast('当前会话还没有内容');
+            return;
+          }
+          final path = await _sess.exportHtml(_sessionId);
+          _toast('已导出：$path');
+        } catch (e) {
+          _toast('失败: $e');
+        }
+      case 'compact':
+        final ctrl = TextEditingController();
+        final instructions = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('立即压缩上下文', style: TextStyle(fontSize: 16)),
+            content: TextField(
+                controller: ctrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                    hintText: '自定义摘要指令（可留空），如：重点保留代码改动')),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('取消')),
+              FilledButton(
+                  onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+                  child: const Text('压缩')),
+            ],
+          ),
+        );
+        if (instructions == null) return;
+        _toast('压缩中…（会消耗一次模型调用）');
+        try {
+          final cmd = <String, dynamic>{'type': 'compact'};
+          if (instructions.isNotEmpty) {
+            cmd['customInstructions'] = instructions;
+          }
+          final r = await _svc.rpc(cmd, timeout: const Duration(seconds: 180));
+          final d = r['data'] as Map<String, dynamic>? ?? {};
+          final before = d['tokensBefore'];
+          final after = d['estimatedTokensAfter'];
+          _toast(before != null
+              ? '压缩完成：$before → ~$after tokens'
+              : '压缩完成');
+          await _refreshStats();
+        } catch (e) {
+          _toast('压缩失败: $e');
+        }
+    }
+  }
+
+  /// 长按用户消息分叉（ISSUE-012 / PRD #10）：
+  /// get_fork_messages 按文本匹配 entryId → 确认 → fork 切到新分支。
+  Future<void> _forkFromMessage(_Msg m) async {
+    if (!_svc.isRunning || _streaming) return;
+    final text = m.blocks.isEmpty ? '' : m.blocks.first.text;
+    List<Map<String, dynamic>> points;
+    try {
+      points = await _sess.forkPoints();
+    } catch (e) {
+      _toast('读取分叉点失败: $e');
+      return;
+    }
+    final matches = points.where((p) => p['text'] == text).toList();
+    if (matches.isEmpty) {
+      _toast('这条消息不可分叉（可能不在当前分支）');
+      return;
+    }
+    final entryId = matches.last['entryId'] as String;
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('从这里分叉？', style: TextStyle(fontSize: 16)),
+        content: Text(
+            '将以「${text.length > 40 ? '${text.substring(0, 40)}…' : text}」为起点创建新分支，当前分支保留。',
+            style: const TextStyle(fontSize: 13)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('分叉')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _sess.forkFrom(entryId);
+      _toast('已分叉到新会话');
+    } catch (e) {
+      _toast('分叉失败: $e');
+    }
   }
 
   void _scrollDown() {
@@ -371,6 +587,22 @@ class _ChatPageState extends State<ChatPage> {
           const SizedBox(width: 8),
           Text(_stats, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
           const Spacer(),
+          // 会话操作菜单（ISSUE-012）：重命名/克隆/导出/立即压缩
+          SizedBox(
+            width: 34,
+            height: 34,
+            child: PopupMenuButton<String>(
+              padding: EdgeInsets.zero,
+              icon: Icon(Icons.more_vert, size: 19, color: p.onSurfaceDim),
+              onSelected: _onMenu,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'rename', height: 42, child: Text('重命名会话', style: TextStyle(fontSize: 13.5))),
+                PopupMenuItem(value: 'clone', height: 42, child: Text('克隆会话', style: TextStyle(fontSize: 13.5))),
+                PopupMenuItem(value: 'export', height: 42, child: Text('导出 HTML', style: TextStyle(fontSize: 13.5))),
+                PopupMenuItem(value: 'compact', height: 42, child: Text('立即压缩上下文', style: TextStyle(fontSize: 13.5))),
+              ],
+            ),
+          ),
           // 仅 debug 构建提供自动化测试入口（release 不渲染）
           if (kDebugMode)
             IconButton(
@@ -398,10 +630,10 @@ class _ChatPageState extends State<ChatPage> {
             Expanded(
               child: TextField(
                 controller: _input,
-                enabled: !_streaming,
+                enabled: _svc.isRunning,
                 style: TextStyle(color: p.onSurface, fontSize: 14),
                 decoration: InputDecoration(
-                  hintText: _streaming ? '正在思考/执行中…（可点停止）' : '发送消息…',
+                  hintText: _streaming ? '引擎输出中…可直接再发（将询问介入/排队）' : '发送消息…',
                   hintStyle: TextStyle(color: p.onSurfaceDim, fontSize: 13),
                   filled: true,
                   fillColor: p.surfaceAlt,
@@ -412,17 +644,18 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
             const SizedBox(width: 10),
-            _streaming
-                ? IconButton.filled(
-                    icon: const Icon(Icons.stop),
-                    color: p.scaffold,
-                    onPressed: _stop,
-                  )
-                : IconButton.filled(
-                    icon: const Icon(Icons.send),
-                    color: p.scaffold,
-                    onPressed: _send,
-                  ),
+            if (_streaming)
+              IconButton.filled(
+                icon: const Icon(Icons.stop),
+                color: p.scaffold,
+                onPressed: _stop,
+              ),
+            if (_streaming) const SizedBox(width: 6),
+            IconButton.filled(
+              icon: const Icon(Icons.send),
+              color: p.scaffold,
+              onPressed: _send,
+            ),
           ]),
         ),
       ),
@@ -434,17 +667,21 @@ class _ChatPageState extends State<ChatPage> {
     if (m.role == 'user') {
       return Align(
         alignment: Alignment.centerRight,
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 520),
-          margin: const EdgeInsets.symmetric(vertical: 6),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: p.accentSoft,
-            borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(22), topRight: Radius.circular(22),
-                bottomLeft: Radius.circular(22), bottomRight: Radius.circular(4)),
+        child: GestureDetector(
+          // 长按分叉（ISSUE-012）：从这条用户消息创建新分支
+          onLongPress: () => _forkFromMessage(m),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 520),
+            margin: const EdgeInsets.symmetric(vertical: 6),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: p.accentSoft,
+              borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(22), topRight: Radius.circular(22),
+                  bottomLeft: Radius.circular(22), bottomRight: Radius.circular(4)),
+            ),
+            child: Text(m.blocks.first.text, style: TextStyle(fontSize: 14.5, color: p.onSurface, height: 1.6)),
           ),
-          child: Text(m.blocks.first.text, style: TextStyle(fontSize: 14.5, color: p.onSurface, height: 1.6)),
         ),
       );
     }

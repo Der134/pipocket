@@ -170,4 +170,18 @@ class SessionManager {
     await _syncSessionFile();
     sessionChanged.value++;
   }
+
+  /// 克隆当前分支到新会话（RPC clone 无参；ISSUE-012）。
+  Future<void> cloneSession() async {
+    await _svc.rpc({'type': 'clone'}, timeout: const Duration(seconds: 20));
+    await _syncSessionFile();
+    sessionChanged.value++;
+  }
+
+  /// 重命名当前会话（聊天页入口；set_session_name 作用于引擎当前会话）。
+  Future<void> renameCurrent(String name) async {
+    await _svc.rpc({'type': 'set_session_name', 'name': name},
+        timeout: const Duration(seconds: 10));
+    sessionChanged.value++;
+  }
 }
