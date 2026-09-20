@@ -103,6 +103,7 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     _sub = _svc.events.listen(_onEvent);
     _sess.sessionChanged.addListener(_onSessionChanged);
+    _svc.status.addListener(_onEngineRunningChanged);
     if (_svc.isRunning) _refreshState();
   }
 
@@ -110,9 +111,18 @@ class _ChatPageState extends State<ChatPage> {
     if (_svc.isRunning) _refreshState();
   }
 
+  /// ISSUE-024：引擎启停会改变「哪些供应商的模型可用」（凭证在启动时读入），
+  /// 所以引擎一变就作废模型列表缓存，避免换完供应商重启后列表还是旧的。
+  void _onEngineRunningChanged() {
+    if (!mounted) return;
+    setState(() => _models = const []);
+    if (_svc.isRunning) _refreshState();
+  }
+
   @override
   void dispose() {
     _sess.sessionChanged.removeListener(_onSessionChanged);
+    _svc.status.removeListener(_onEngineRunningChanged);
     _sub?.cancel();
     _input.dispose();
     _listCtrl.dispose();
@@ -130,6 +140,11 @@ class _ChatPageState extends State<ChatPage> {
         _modelUnknown = isUnknown;
         _thinking = (data['thinkingLevel'] ?? '—') as String;
         _sessionId = (data['sessionId'] ?? '') as String;
+        // ISSUE-024：模型列表必须随引擎重启失效。可用模型由「当前已配凭证的
+        // 供应商」决定，用户在引擎页新增/更换供应商并重启引擎后，旧缓存会让
+        // 新供应商的模型根本不出现在列表里 —— 看起来就像「录了 key 没用」。
+        // 这里每次状态刷新都作废缓存，由 _pickModel 按需重取。
+        _models = const [];
       });
       // ISSUE-022：unknown 时回读 settings.json 期望的模型，让用户知道
       // "本该用什么"而不是只看到 unknown。不阻塞主流程。
@@ -732,7 +747,7 @@ class _ChatPageState extends State<ChatPage> {
       ),
       Expanded(
         child: _msgs.isEmpty
-            ? Center(child: Text('引擎已就绪：deepseek-v4-flash · off\n输入问题开始对话。', textAlign: TextAlign.center, style: TextStyle(color: p.onSurfaceDim, fontSize: 13, height: 1.8)))
+            ? Center(child: Text('引擎已就绪：$_modelId · $_thinking\n输入问题开始对话。', textAlign: TextAlign.center, style: TextStyle(color: p.onSurfaceDim, fontSize: 13, height: 1.8)))
             : ListView.builder(
                 controller: _listCtrl,
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),

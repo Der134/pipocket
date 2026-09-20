@@ -74,6 +74,21 @@ ProviderSpec('moonshotai', 'Kimi 开放平台（Moonshot 国际站）', 'sk-…'
 **C. （已在此前 phase-19 完成，本次一并受益）** 错误不再静默丢弃 —— 401 现在会渲染成
 红色错误卡并给出「重新录入 Key 并重启引擎」的可执行指引，而不是显示成"没反应"。
 
+**D. 真机验证时新发现的连带缺陷：模型列表缓存不随引擎重启失效**
+
+现象：在引擎页把供应商从 `kimi-coding` 换成 `moonshotai-cn`、保存并重启引擎后，
+聊天页的模型列表**仍只有旧的 kimi-coding 四个模型**，新供应商的 10 个 kimi 模型
+一个都不出现 —— 用户会以为"换了供应商也没用"。
+
+根因（`chat_page.dart`）：`_models` 只在 `_pickModel()` 里当 `isEmpty` 时请求一次
+并永久缓存，全代码没有一处清空它。而 `get_available_models` 返回的是「**当前已配
+凭证的供应商**的模型」，凭证是引擎启动时读入的 —— 所以引擎一重启，这个列表就该作废。
+
+修复：
+- `_refreshState()` 内清空 `_models`（每次状态刷新都重取）
+- `initState` 中监听 `EngineService.status`，引擎启停即清空并重取
+  （`dispose` 里对应移除监听）
+
 ---
 
 ## 【验收标准】
@@ -82,6 +97,8 @@ ProviderSpec('moonshotai', 'Kimi 开放平台（Moonshot 国际站）', 'sk-…'
 - [x] 两家 `baseUrl` 与 pi 内置定义一致（实测 `get_state.model.baseUrl` 输出 `https://api.moonshot.cn/v1`）
 - [x] 假 key 实测能跑通 `set_model`，且 401 报错来自 `api.moonshot.cn`（证明路由正确）
 - [x] `kimi-coding` 条目带「不接受开放平台 key」显式警示
+- [x] 真机确认两家新供应商出现在下拉列表，且「订阅专用」标注与端点提示正确显示
+- [x] 换供应商并重启引擎后，模型列表会刷新（缓存失效修复）
 - [x] `dart analyze lib test` 零问题
 - [ ] 用户用真 key 走 `moonshotai-cn` + `kimi-k2.5` 实测对话成功（**待用户回归**）
 - [ ] release APK 重打并覆盖 `releases/`
@@ -122,3 +139,5 @@ ProviderSpec('moonshotai', 'Kimi 开放平台（Moonshot 国际站）', 'sk-…'
 
 ⚠️ 开放平台是**按量付费**，需确认账户有余额，否则会返回 `exceeded_current_quota_error`。
 ⚠️ 若你的 key 其实来自 `platform.kimi.ai`（国际站），请选「国际站」那条，两边 key 不通用。
+⚠️ **设备上残留了一把验证用的假 key**（`moonshotai-cn` → `sk-fake-local-test-024`），
+在「已配置」列表里点它的删除按钮即可移除，不影响其它凭证。
