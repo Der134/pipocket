@@ -22,6 +22,48 @@
    - 设置页 steeringMode / followUpMode 引擎在线时 RPC 即时生效
    - 模型 chip 显示真实模型名
 
+## 追加发现（2026-09-20 18:50）：错误被静默丢弃 —— 本 App 最严重的 bug
+
+用户报「kimi 无法对话、deepseek 可以」。查下来**不是 kimi 的问题，也不是 key 的问题**。
+
+### 根因
+
+用假 key 在本地 pi（同一份 pi.tgz）跑 RPC，实测到失败时 pi 发的是：
+
+```json
+{"type":"message_end","message":{"role":"assistant","content":[],
+ "stopReason":"error",
+ "errorMessage":"401 {\"error\":{\"message\":\"The API Key appears to be invalid...\"}}"}}
+```
+
+**`content` 是空数组，错误在 `errorMessage` 里。** 而 `_absorbMessage` 收尾是
+`if (msg.blocks.isNotEmpty) _msgs.add(msg)` —— content 空 → blocks 空 → **整条错误被丢弃**，
+UI 上什么都不显示。用户看到的就是"发出去了、没反应"。
+
+**这个 bug 与供应商无关**：任何供应商的 401/402/429/500/网络错误全都会被吞掉。
+deepseek 能用只是因为它没出错；kimi 第一条也回了（"Hi! What can I help you with today?"），
+第二条触发错误后被吞 → 表现成"无法对话"。
+
+### 修复（phase-19）
+
+- `message_end` 分支：检测 `errorMessage != null || stopReason == 'error'`，
+  构造 `error` 块而不是走 `_absorbMessage`（后者会丢空 content）。
+- `_friendlyError()`：把裸 HTTP 错误翻译成可执行的下一步（401→重录 Key 并重启引擎、
+  402→充值、429→稍后重试、5xx→换供应商、超时→查网络/Base URL）；
+  **原始错误文本一律附在末尾**，不吞掉。
+- 新增 `_ErrorCard` 渲染错误块。
+
+### 排除项（已实测，非问题）
+
+- kimi 端点 `https://api.kimi.com/coding` **可达且正常**（curl 假 key 返回规范的错误 JSON）。
+- pi 内置 `kimi-coding` 供应商定义完整（`models.generated.js` + `providers/kimi-coding.js`），
+  凭证解析走 `envApiKeyAuth`（`credential.key` 存在即直接用，不强制 env 变量名），
+  App 写的 `{"type":"api_key","key":"..."}` 格式**正确**。
+- `forceAdaptiveThinking`（kimi 模型的 compat 标记）只在开启 reasoning 时才生效，
+  与"思考档位 off"不冲突，不是原因。
+- `assets/engine/models-store.json` 只有 deepseek 条目，但它是**缓存**不是白名单，
+  pi 不从它过滤供应商（实测 `get_available_models` 能返回 kimi 模型）——不是原因。
+
 ## 验收标准
 
 - [x] 设置页可从剪贴板粘贴 key 并保存（「剪贴板」按钮；兼容纯 key / `export K=` / 带引号 / 裁剪空白，多行或空值给明确提示）

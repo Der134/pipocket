@@ -32,6 +32,34 @@ class _Msg {
   final List<_Blk> blocks = [];
   _Msg(this.role);
 }
+
+/// 错误卡（ISSUE-022）：pi 的请求失败原本被静默丢弃，这里明确渲染出来。
+class _ErrorCard extends StatelessWidget {
+  const _ErrorCard({required this.text});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: p.danger.withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.danger.withValues(alpha: .45)),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.error_outline, size: 18, color: p.danger),
+        const SizedBox(width: 9),
+        Expanded(
+          child: SelectableText(text,
+              style: TextStyle(fontSize: 13.5, height: 1.65, color: p.onSurface)),
+        ),
+      ]),
+    );
+  }
+}
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key});
   @override
@@ -238,8 +266,20 @@ class _ChatPageState extends State<ChatPage> {
         _curAssistant = null;
         final last = _msgs.isNotEmpty && _msgs.last.role == 'assistant' ? _msgs.last : null;
         if (last != null) _msgs.removeLast();
-        _absorbMessage(m);
+        // ISSUE-022：pi 请求失败时 content 是空数组，错误放在 errorMessage、
+        // stopReason=error 里。直接 _absorbMessage 会因 blocks 为空而整条丢弃
+        // ——用户看到的就是"发出去了、没反应"，这是本 App 最严重的静默失败。
+        final err = m?['errorMessage'] as String?;
+        final failed = err != null || m?['stopReason'] == 'error';
+        if (failed) {
+          final msg = _Msg('assistant');
+          msg.blocks.add(_Blk('error')..text = _friendlyError(err));
+          _msgs.add(msg);
+        } else {
+          _absorbMessage(m);
+        }
         if (mounted) setState(() {});
+        _scrollDown();
       }
     } else if (type == 'tool_execution_end') {
       for (final msg in _msgs.reversed) {
@@ -258,6 +298,36 @@ class _ChatPageState extends State<ChatPage> {
     } else if (type == 'agent_start') {
       setState(() => _streaming = true);
     }
+  }
+
+  /// 把 pi 的原始报错翻译成"下一步该做什么"，原始文本附在后面不吞掉。
+  ///
+  /// 为什么必须翻译：pi 返回的是裸 HTTP 错误（401/402/429…），直接甩给用户
+  /// 等于没信息；而这类错误的处理动作是固定的，可以明确指引。
+  /// 原始错误一律保留在末尾——它是排查依据，不能只留友好文案。
+  String _friendlyError(String? raw) {
+    final r = raw?.trim() ?? '';
+    if (r.isEmpty) return '请求失败，但 pi 未给出具体原因（stopReason=error）。';
+    String action;
+    if (r.contains('401') || r.contains('403') ||
+        r.contains('invalid_authentication') || r.contains('API Key') ||
+        r.contains('Unauthorized')) {
+      action = 'API Key 无效或已过期 → 到「引擎」页重新录入 Key，然后停止并重启引擎使其生效。';
+    } else if (r.contains('402') || r.contains('insufficient') ||
+        r.contains('balance') || r.contains('quota')) {
+      action = '账户余额不足或额度用尽 → 充值后重试。';
+    } else if (r.contains('429') || r.contains('rate') || r.contains('Rate')) {
+      action = '请求过于频繁被限流 → 稍等片刻再试。';
+    } else if (r.contains('500') || r.contains('502') ||
+        r.contains('503') || r.contains('overloaded')) {
+      action = '供应商服务端异常 → 稍后重试，或换一个供应商/模型。';
+    } else if (r.contains('timeout') || r.contains('ETIMEDOUT') ||
+        r.contains('ECONNREFUSED') || r.contains('ENOTFOUND')) {
+      action = '网络不可达或超时 → 检查网络；若用了自定义 Base URL，确认其可访问。';
+    } else {
+      action = '请求失败。';
+    }
+    return '$action\n\n原始错误：$r';
   }
 
   void _ensureAssistant() {
@@ -738,6 +808,7 @@ class _ChatPageState extends State<ChatPage> {
         for (final b in m.blocks)
           switch (b.kind) {
             'thinking' => ThinkingCard(text: b.text.trim()),
+            'error' => _ErrorCard(text: b.text),
             'tool' => ToolCallCard(
                 toolName: b.toolName.isEmpty ? 'tool' : b.toolName,
                 args: b.args.isEmpty ? '…' : b.args.replaceAll('\n', ' '),
