@@ -48,7 +48,23 @@
 | ISSUE-026 | 工作区（工作目录）与文件导入对话：能力查证 + 落地 | 目录选择器需加依赖；图片附件依赖 ISSUE-010 余项 | P1 |
 | ISSUE-027 | 返回到根页面会杀掉 pi 引擎进程（前台 Service 却仍常驻） | 无 | P1 |
 | ISSUE-028 | 聊天输入框「插入文件」：图片走 `prompt.images`、文本内联、大文件走 `bash cat` | 无（SAF 不需要权限、不加插件） | P1 |
+| ISSUE-029 | 聊天框 `/cd` 切换工作区（零模型调用）：种 session 文件 + `switch_session` | 待验证 trust.json / MANAGE_EXTERNAL_STORAGE | P1 |
 | ISSUE-010 余 | 附件（prompt.images base64）+ 命令面板（get_commands） | 无 | P1 |
+
+**ISSUE-029 的核心结论（2026-09-20 实测，`_scratch/probe-cd-switch.mjs`）**：
+
+- **pi 没有 `/cd` 命令**（内置斜杠命令 23 个，无 cd/cwd/directory）。终端里换工作区的做法是
+  `cd /path && pi` —— cwd 在**进程启动时**定死；**没有任何 RPC 命令能直接设 cwd**。
+- **但 `switch_session` 会采用目标 session 文件里记录的 cwd**，并据此重建 runtime。
+  实测：种一个 `cwd=X` 的最小 session 文件（只有头行 `{"type":"session","version":3,…,"cwd":X}`）
+  → `switch_session` → `success`，**新会话也落在 X 的 sessions 目录下**
+  （= 与"在 X 里新开一个 pi"完全等价）。目标目录不存在则报 `MissingSessionCwdError` 且不崩。
+- → **`/cd` 可以做到「不重启引擎 + 零模型调用」**：整个过程是本地文件 + 进程操作，
+  从不通过 prompt 告诉模型"换目录"。机制 2（重启引擎改 `workingDirectory`）作为兜底。
+- **⚠️ Android 拦路虎**：引擎做裸文件系统 I/O，**SAF 选出的 URI 不能当 cwd**。
+  要支持任意文件夹（如 `/sdcard/Documents`）必须声明 `MANAGE_EXTERNAL_STORAGE`；
+  否则只能用 `getExternalFilesDir()` 或私有目录。⇒ 引擎页那张写死的
+  `/storage/emulated/0/Documents` 卡片，**不补权限即便接线也不可用**。
 
 **ISSUE-028 的能力结论（2026-09-20 实测，见 ISSUE-026）**：
 
