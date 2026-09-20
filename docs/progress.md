@@ -27,6 +27,8 @@
 - （批次4）phase-12: 签名 release APK v1.0.0（54.8MB，keystore + Gradle 签名配置）+ ISSUE-016 文档交付
 - （批次4）phase-13: 全部供应商凭证录入（30+ 家 + baseUrl/参数）→ 真机验证 PASS
 - （批次4）phase-14: README 终稿（根 + app）→ **ISSUE-016 全部交付物完成**
+- （批次3）phase-15: ISSUE-013 设置页 42 项落地（12 分组）+ engine_args.json 启动参数机制 → 真机验证 PASS
+- （批次3）phase-16: ISSUE-012 会话操作全量（克隆/长按分叉/聊天页菜单/流式 steer-followUp 询问）→ 真机部分 PASS（fork/compact/steer 待用户 key 回归）
 
 ## 环境基线（批次1实测）
 
