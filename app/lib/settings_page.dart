@@ -28,6 +28,9 @@ class _SettingsPageState extends State<SettingsPage> {
   List<Map<String, dynamic>> _models = [];
   bool _loading = true;
 
+  /// ISSUE-023：CLI 操作的输出行（stdout+stderr 合并）。
+  List<String> _cliLog = [];
+
   static const _thinkingLevels = [
     'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
   ];
@@ -36,6 +39,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void initState() {
     super.initState();
     _reload();
+    _loadPiVersion(); // 「关于」里显示真实版本号（失败静默，不阻塞页面）
   }
 
   Future<void> _reload() async {
@@ -143,6 +147,165 @@ class _SettingsPageState extends State<SettingsPage> {
       padding: const EdgeInsets.only(top: 6),
       child: Text(text,
           style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim, height: 1.5)),
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // ISSUE-023：内嵌 node 执行 pi CLI（扩展/技能在线管理与版本号）
+  //
+  // 与聊天/RPC 通道共用同一份沙盒环境（EngineService.runCli 内部复用），
+  // 输出是纯文本，逐行流式回传。故意不做「成功/失败」的语义判断 ——
+  // pi 的原始 stderr 本身就是诊断依据，原样给用户看。
+  // ─────────────────────────────────────────────────────────────────────
+
+  String? _piVersion; // 「关于」里的真实版本号；null = 未探测到
+  String? _piVersionError; // 探测失败原因（ISSUE-023 真机踩坑后补：别再静默 null）
+
+  Future<void> _loadPiVersion() async {
+    final v = await _svc.piVersion();
+    if (mounted) {
+      setState(() {
+        _piVersion = v['version'];
+        _piVersionError = v['error'];
+      });
+    }
+  }
+
+  /// 跑一条 pi CLI 命令，结果流式刷到 [_cliLog]，跑完刷新版本号。
+  Future<void> _runCli(List<String> args) async {
+    if (_svc.cliRunning.value) return;
+    setState(() => _cliLog = []);
+    try {
+      await _svc.runCli(args, onLine: (line) {
+        if (!mounted) return;
+        setState(() => _cliLog = [..._svc.cliLog]);
+      });
+    } catch (e) {
+      // 资产未装 / 已有任务在跑 —— 把原因显示在面板里，不弹窗打断
+      if (mounted) setState(() => _cliLog = ['[失败] $e']);
+    }
+    if (mounted) await _loadPiVersion();
+  }
+
+  /// 弹输入框问安装目标（包名 / git URL / 本地路径都交给 pi 自己判断）。
+  Future<void> _cliInstall() async {
+    final ctrl = TextEditingController();
+    final target = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('安装扩展 / 技能包', style: TextStyle(fontSize: 16)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            // 实测（pi 0.85.1 `install --help`）：来源**必须带前缀**，
+            // 裸名字会被当成相对路径。所以提示里把五种合法写法列全。
+            hintText: 'npm:@foo/bar',
+            helperText: '合法写法：npm:@foo/bar ／ git:github.com/user/repo ／ '
+                'https://github.com/user/repo ／ ssh://git@github.com/user/repo ／ '
+                './local/path\n裸包名会被当成相对路径而报「Path does not exist」。',
+            helperMaxLines: 5,
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('安装')),
+        ],
+      ),
+    );
+    if (target == null || target.isEmpty) return;
+    await _runCli(['install', target]);
+  }
+
+  Future<void> _cliRemove() async {
+    final ctrl = TextEditingController();
+    final target = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('移除扩展 / 技能包', style: TextStyle(fontSize: 16)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: '已安装包名',
+            helperText: '可先点「列出已安装」查看确切名字',
+            helperMaxLines: 2,
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('移除')),
+        ],
+      ),
+    );
+    if (target == null || target.isEmpty) return;
+    await _runCli(['remove', target]);
+  }
+
+  /// CLI 操作区：三个按钮 + 流式输出面板。
+  Widget _cliPanel() {
+    final p = PaletteScope.of(context);
+    return ValueListenableBuilder<bool>(
+      valueListenable: _svc.cliRunning,
+      builder: (context, running, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(spacing: 8, runSpacing: 4, children: [
+            FilledButton.tonal(
+              onPressed: running ? null : _cliInstall,
+              child: const Text('安装'),
+            ),
+            FilledButton.tonal(
+              onPressed: running ? null : _cliRemove,
+              child: const Text('移除'),
+            ),
+            FilledButton.tonal(
+              onPressed: running ? null : () => _runCli(['list']),
+              child: const Text('列出已安装'),
+            ),
+            if (running)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: p.accent)),
+              ),
+          ]),
+          if (_cliLog.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(maxHeight: 260),
+              decoration: BoxDecoration(
+                color: p.scaffold,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: p.onSurfaceDim.withValues(alpha: .25)),
+              ),
+              padding: const EdgeInsets.all(10),
+              child: SingleChildScrollView(
+                reverse: true, // 流式输出：始终看到最新一行
+                child: SelectableText(
+                  _cliLog.join('\n'),
+                  style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11.5,
+                      height: 1.5,
+                      color: p.onSurface),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -519,8 +682,11 @@ class _SettingsPageState extends State<SettingsPage> {
           _valueRow('themes（主题文件路径）',
               '${((_s['themes'] as List?) ?? const []).length} 项',
               () => _editStringList('themes', 'themes（每行一条）')),
-          _note('在线安装 / 更新（pi install·update）需要内嵌 node 执行 CLI，'
-              '属下一阶段（桥接代理类），本版先在上方直接维护资源路径。'),
+          const Divider(height: 18),
+          _cliPanel(),
+          _note('上面三项按钮通过内嵌 node 执行 `pi install / remove / list`（ISSUE-023）。'
+              '安装来源支持 npm 包名、git 仓库与本地路径，由 pi 自行解析；'
+              '输出面板展示的是 pi 的原始 stdout/stderr，失败时原文即诊断依据。'),
         ]),
         _group('上下文与信任', [
           _switch(
@@ -633,13 +799,28 @@ class _SettingsPageState extends State<SettingsPage> {
             padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
-                  '关于：基于 MIT 开源项目 pi 构建，非官方客户端 · pi 0.85.1 · node 26.4.0（内嵌）',
+                  '关于：基于 MIT 开源项目 pi 构建，非官方客户端 · '
+                  'pi ${_piVersion ?? '探测中…'} · node 26.4.0（内嵌）',
                   style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
+              if (_piVersionError != null) ...[
+                const SizedBox(height: 4),
+                SelectableText(
+                    '版本探测失败：$_piVersionError',
+                    style: TextStyle(fontSize: 11.5, color: p.warn, height: 1.5)),
+              ],
               const SizedBox(height: 6),
               Text(
-                  '检查更新（pi update self / 扩展 / 模型目录）需要内嵌 node 执行 CLI，下一阶段提供；'
+                  '版本号由内嵌 node 执行 `pi --version` 实时读取（ISSUE-023）；'
                   'TUI 专属项（键位 / 全屏 / 编辑器 / 边距等）仅桌面终端生效，本页不提供（PRD §5-42）。',
                   style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim, height: 1.6)),
+              const SizedBox(height: 8),
+              Row(children: [
+                TextButton.icon(
+                  icon: Icon(Icons.refresh, size: 16, color: p.accent),
+                  label: Text('重新探测版本', style: TextStyle(color: p.accent)),
+                  onPressed: _loadPiVersion,
+                ),
+              ]),
             ]),
           ),
         ),

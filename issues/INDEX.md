@@ -42,9 +42,25 @@
 | 编号 | 标题 | 被什么阻塞 | 优先级 |
 |------|------|-----------|--------|
 | ISSUE-022 | 真实 key 在线回归（key 注入通道 + 首启引导 + unknown 模型显示 + 6 项在线回归） | **用户提供 API key**（第 4 项）；1~3 项无阻塞 | **P0** |
-| ISSUE-023 | 内嵌 Node 执行 pi CLI（扩展安装/列表/移除、pi 版本、llama.cpp） | 无 | P1 |
+| ISSUE-023 | 内嵌 Node 执行 pi CLI（扩展安装/列表/移除、pi 版本、llama.cpp） | 无 ✅ **真机 PASS（冷启动两轮）** | P1 |
 | ISSUE-024 | Kimi / Moonshot 供应商录入缺项与 401 归因（补 `moonshotai` + `moonshotai-cn`） | 无 ✅ **代码已修，待用户真 key 回归** | **P0** |
+| ISSUE-025 | 回答渲染改打字机 + 平滑跟随滚动（修「每行字快速上跳」） | 无 ✅ **真机 PASS（流式全流程）** | **P0** |
+| ISSUE-026 | 工作区（工作目录）与文件导入对话：能力查证 + 落地 | 目录选择器需加依赖；图片附件依赖 ISSUE-010 余项 | P1 |
+| ISSUE-027 | 返回到根页面会杀掉 pi 引擎进程（前台 Service 却仍常驻） | 无 | P1 |
 | ISSUE-010 余 | 附件（prompt.images base64）+ 命令面板（get_commands） | 无 | P1 |
+
+**ISSUE-026 查证结论（2026-09-20，依据 pi 官方文档 + 本地 0.85.1 实测）**：
+
+- **pi 没有「工作区」抽象**，等价物是**工作目录（cwd）**——会话按 working directory
+  分组存储在 `~/.pi/agent/sessions/`；没有任何 RPC 命令能设 cwd。
+  所以「新建/选择/导入文件夹作为工作区」= 换 cwd 重启引擎。
+- **导入文件**：CLI 支持 `@file`（`pi @a.md @b.ts "..."`，可多个）；RPC 的 `prompt`
+  **只支持 `images`（base64）**，没有通用 file attachment 字段。
+  pi 的设计是「agent 有 read/bash 工具、自己读工作目录」——所以文件导入是
+  **工作目录的副产品**，不是"上传"。
+- **发现的真实缺陷**：PiPocket 的 cwd 写死成 App 私有目录（`_cwd = support.path`），
+  引擎页「工作目录」卡片是硬编码假 UI，「信任该项目」开关不落盘不传参；
+  且 `--mode rpc` 属非交互模式，`defaultProjectTrust=ask` 的实际行为是**忽略项目级资源**。
 
 **关于「外部阻塞一个 API key」的修正（ISSUE-024）**：用户实际已有可用 key，卡点不在 key，
 而在**供应商目录缺项** —— App 里没有 `moonshotai` / `moonshotai-cn`，用户面对的唯一 Kimi

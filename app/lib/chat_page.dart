@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 
 import 'engine_service.dart';
 import 'session_manager.dart';
@@ -24,7 +25,23 @@ class _Blk {
   String? seconds;
   bool runningTool = false;
   bool isError = false;
+
+  /// 打字机效果用的「已显示字符数」（ISSUE-025）。
+  ///
+  /// - `-1` = 不做打字机，整段直接显示（历史消息、工具卡、错误卡、终稿）；
+  /// - `>= 0` = 流式中，逐帧从 0 揭示到 [text] 的长度。
+  ///
+  /// 为什么不直接改 [text]：pi 的 delta 到达是**成批的**（网络分片），
+  /// 一批可能几十上百字符。直接渲染就是"一大块突然出现 + 整屏跳一下"，
+  /// 观感就是用户说的"每行字快速上跳看不清"。把"已收到"和"已显示"分开，
+  /// 显示进度由动画帧控制，才能是连续的打字机效果。
+  int reveal = -1;
+
   _Blk(this.kind);
+
+  /// 实际渲染用的文本。
+  String get visible =>
+      reveal < 0 || reveal >= text.length ? text : text.substring(0, reveal);
 }
 
 class _Msg {
@@ -66,7 +83,8 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> {
+class _ChatPageState extends State<ChatPage>
+    with SingleTickerProviderStateMixin {
   final _svc = EngineService.instance;
   final _sess = SessionManager.instance;
   final _input = TextEditingController();
@@ -81,6 +99,24 @@ class _ChatPageState extends State<ChatPage> {
   String _stats = '';
   String _sessionId = '';
   _Msg? _curAssistant;
+
+  // ── ISSUE-025：打字机渲染 + 平滑跟随滚动 ───────────────────────────────
+  //
+  // 原来的做法是每个 pi 事件里 `setState` + `jumpTo(maxScrollExtent)`：
+  // delta 是成批到的，于是"一批文字突然出现 + 整屏瞬间跳"交替发生，
+  // 看起来就是每行字往上蹦、根本来不及读。
+  //
+  // 现在把 UI 更新从"事件驱动"改成"帧驱动"：事件只负责把内容塞进缓冲区，
+  // 一个 Ticker 每帧做两件事 —— 揭示几个字符 + 把滚动位置往底部推一小步。
+  // 于是文字是连续打出来的、滚动是平滑下滑的。
+
+  /// 逐帧驱动揭示与滚动；只在有活干时运行（见 [_maybeStopTicker]）。
+  Ticker? _ticker;
+
+  /// 是否自动跟随到底部。用户手动往上翻会自动置 false，翻回底部恢复。
+  bool _follow = true;
+
+  static const _followSlack = 80.0; // 离底部多少像素内仍算"在底部"
 
   /// ISSUE-022：pi 在无有效凭证时会把 model.id 报成 'unknown'。
   /// 直接甩 'unknown' 给用户等于没信息，这里换成可读的 chip 文案。
@@ -121,12 +157,90 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    _ticker?.dispose();
     _sess.sessionChanged.removeListener(_onSessionChanged);
     _svc.status.removeListener(_onEngineRunningChanged);
     _sub?.cancel();
     _input.dispose();
     _listCtrl.dispose();
     super.dispose();
+  }
+
+  // ── ISSUE-025：帧驱动引擎 ──────────────────────────────────────────────
+
+  void _startTicker() {
+    _ticker ??= createTicker(_onTick);
+    if (!_ticker!.isActive) _ticker!.start();
+  }
+
+  /// 每帧做两件事：推进打字机揭示进度、平滑跟随到底部。
+  void _onTick(Duration _) {
+    var revealed = false;
+    final a = _curAssistant;
+    if (a != null) {
+      for (final b in a.blocks) {
+        // 工具卡/已定稿的块不参与揭示
+        if (b.kind == 'tool' || b.reveal < 0) continue;
+        final target = b.text.length;
+        if (b.reveal >= target) continue;
+        b.reveal = (b.reveal + _revealStep(target - b.reveal)).clamp(0, target);
+        revealed = true;
+      }
+    }
+    if (revealed && mounted) setState(() {});
+
+    final scrolled = _followScroll();
+    if (!revealed && !scrolled && !_streaming) _ticker?.stop();
+  }
+
+  /// 每帧揭示多少字符（ISSUE-025）。
+  ///
+  /// 两条约束决定这个公式：
+  /// 1. **不能跳**：单帧推进要小到肉眼看不出"块"。下限 6 字符/帧（≈360 字符/秒）
+  ///    是"快速打印"的手感，再大人眼就会看到成块出现。
+  /// 2. **不能落后**：积压按 1/6 比例吃掉，所以追平耗时是 backlog 的**对数级**——
+  ///    实测 500 字符积压约 24 帧（0.4s）、10 万字符约 53 帧（0.9s）。
+  ///    也就是说无论网络一次性塞进来多少字，界面落后都不会超过 1 秒。
+  ///
+  /// 积压 ≤6 时当帧放完：少量积压加任何延迟都只会让"模型打字"变慢，
+  /// 没有任何观感收益。
+  ///
+  /// 节奏性质由 `_scratch/verify-reveal.dart` 断言（纯 dart，可回归）。
+  static int _revealStep(int backlog) {
+    if (backlog <= 6) return backlog;
+    final s = backlog ~/ 6;
+    return s < 6 ? 6 : s;
+  }
+
+  /// 返回是否真正滚动了（用于判断能否停表）。
+  bool _followScroll() {
+    if (!_follow || !_listCtrl.hasClients) return false;
+    final pos = _listCtrl.position;
+    final delta = pos.maxScrollExtent - pos.pixels;
+    if (delta.abs() < 0.5) return false;
+    // 每帧只走 28%：视觉上是平滑下滑，而不是瞬移
+    _listCtrl.jumpTo(pos.pixels + delta * 0.28);
+    return true;
+  }
+
+  /// 用户手动滚动 → 决定是否继续自动跟随。
+  ///
+  /// 判据用 `dragDetails != null` 区分"用户拖的"和"我们 jumpTo 的"，
+  /// 否则自动滚动会把自己判成用户操作、把跟随关掉。
+  bool _onScrollNotification(ScrollNotification n) {
+    final userDriven =
+        (n is ScrollUpdateNotification && n.dragDetails != null) ||
+            n is ScrollEndNotification;
+    if (!userDriven) return false;
+    final pos = n.metrics;
+    final near = (pos.maxScrollExtent - pos.pixels) < _followSlack;
+    if (near != _follow && mounted) {
+      setState(() => _follow = near);
+    } else {
+      _follow = near;
+    }
+    if (_follow) _startTicker();
+    return false;
   }
 
   Future<void> _refreshState() async {
@@ -249,35 +363,51 @@ class _ChatPageState extends State<ChatPage> {
       if (ev == null) return;
       _ensureAssistant();
       final idx = (ev['contentIndex'] as num?)?.toInt() ?? 0;
+      // 是否需要**当帧立刻**重绘。文本/思考的增量不置位 —— 它们交给 Ticker
+      // 逐帧揭示（ISSUE-025），这里 setState 反而会把打字机效果打成一块一块。
+      var structural = false;
       switch (ev['type']) {
         case 'thinking_start':
-          _blockAt(idx).kind = 'thinking';
+          final b = _blockAt(idx)..kind = 'thinking';
+          if (b.text.isEmpty) b.reveal = 0;
         case 'thinking_delta':
           _blockAt(idx).text += (ev['delta'] ?? '') as String;
         case 'text_start':
-          _blockAt(idx).kind = 'text';
+          final b = _blockAt(idx)..kind = 'text';
+          if (b.text.isEmpty) b.reveal = 0;
         case 'text_delta':
           _blockAt(idx).text += (ev['delta'] ?? '') as String;
         case 'toolcall_start':
+          // 工具卡不参与打字机：参数是 JSON，逐字蹦出来反而难读，整段给
           final b = _blockAt(idx)
             ..kind = 'tool'
             ..toolName = (ev['toolName'] ?? '') as String
-            ..runningTool = true;
+            ..runningTool = true
+            ..reveal = -1;
           b.text = '';
+          structural = true;
         case 'toolcall_delta':
           _blockAt(idx).args += (ev['delta'] ?? '') as String;
+          structural = true;
         case 'toolcall_end':
           final tc = (ev['toolCall'] as Map?)?.cast<String, dynamic>();
           _blockAt(idx)
             ..args = const JsonEncoder.withIndent('  ').convert(tc?['arguments'] ?? {})
-            ..toolName = (tc?['name'] ?? _blockAt(idx).toolName) as String;
+            ..toolName = (tc?['name'] ?? _blockAt(idx).toolName) as String
+            ..reveal = -1;
+          structural = true;
       }
-      if (mounted) setState(() {});
-      _scrollDown();
+      _startTicker(); // 有新内容 → 保证帧驱动在跑
+      if (structural && mounted) setState(() {});
     } else if (type == 'message_end') {
       final m = (e['message'] as Map?)?.cast<String, dynamic>();
       if (m?['role'] == 'assistant') {
         // message_end 为权威终稿：丢弃增量，直接吸收
+        // ISSUE-025：先把还没揭示完的字符直接放全 —— 终稿是权威内容，
+        // 不能因为动画还没跑完就少显示几个字。
+        for (final b in _curAssistant?.blocks ?? const <_Blk>[]) {
+          b.reveal = -1;
+        }
         _curAssistant = null;
         final last = _msgs.isNotEmpty && _msgs.last.role == 'assistant' ? _msgs.last : null;
         if (last != null) _msgs.removeLast();
@@ -312,6 +442,7 @@ class _ChatPageState extends State<ChatPage> {
       _refreshStats();
     } else if (type == 'agent_start') {
       setState(() => _streaming = true);
+      _startTicker();
     }
   }
 
@@ -355,7 +486,9 @@ class _ChatPageState extends State<ChatPage> {
   _Blk _blockAt(int index) {
     final a = _curAssistant!;
     while (a.blocks.length <= index) {
-      a.blocks.add(_Blk('text'));
+      // 新建块默认走打字机（reveal=0）；历史消息里被 _absorbMessage 建的块
+      // 才是整段显示（默认 -1）。两者靠构造函数默认值 + 这里覆盖区分。
+      a.blocks.add(_Blk('text')..reveal = 0);
     }
     return a.blocks[index];
   }
@@ -696,10 +829,14 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  /// 请求平滑滚到底部（ISSUE-025）。
+  ///
+  /// 不再在这里 `jumpTo` —— 原来的瞬移正是"每行字快速上跳"的成因：
+  /// 每批 delta 到达都整屏跳一次。这里只立起 follow 标志并唤醒帧驱动，
+  /// 真正的滚动交给 [_followScroll] 每帧推进一小步。
   void _scrollDown() {
-    if (_listCtrl.hasClients) {
-      _listCtrl.jumpTo(_listCtrl.position.maxScrollExtent + 120);
-    }
+    _follow = true;
+    _startTicker();
   }
 
   @override
@@ -748,11 +885,15 @@ class _ChatPageState extends State<ChatPage> {
       Expanded(
         child: _msgs.isEmpty
             ? Center(child: Text('引擎已就绪：$_modelId · $_thinking\n输入问题开始对话。', textAlign: TextAlign.center, style: TextStyle(color: p.onSurfaceDim, fontSize: 13, height: 1.8)))
-            : ListView.builder(
-                controller: _listCtrl,
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-                itemCount: _msgs.length,
-                itemBuilder: (context, i) => _render(context, _msgs[i]),
+            : NotificationListener<ScrollNotification>(
+                // ISSUE-025：用户往上翻就停止自动跟随，别跟用户抢滚动条
+                onNotification: _onScrollNotification,
+                child: ListView.builder(
+                  controller: _listCtrl,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                  itemCount: _msgs.length,
+                  itemBuilder: (context, i) => _render(context, _msgs[i]),
+                ),
               ),
       ),
       SafeArea(
@@ -776,6 +917,17 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
             const SizedBox(width: 10),
+            // ISSUE-025：手动翻上去后给一个明确的一键回底入口，
+            // 否则"自动跟随被关掉"看起来像卡住了。
+            if (!_follow && _msgs.isNotEmpty)
+              IconButton(
+                tooltip: '回到底部（恢复自动跟随）',
+                icon: Icon(Icons.arrow_downward, color: p.accent, size: 20),
+                onPressed: () {
+                  setState(() => _follow = true);
+                  _startTicker();
+                },
+              ),
             if (_streaming)
               IconButton.filled(
                 icon: const Icon(Icons.stop),
@@ -822,7 +974,7 @@ class _ChatPageState extends State<ChatPage> {
       children: [
         for (final b in m.blocks)
           switch (b.kind) {
-            'thinking' => ThinkingCard(text: b.text.trim()),
+            'thinking' => ThinkingCard(text: b.visible.trim()),
             'error' => _ErrorCard(text: b.text),
             'tool' => ToolCallCard(
                 toolName: b.toolName.isEmpty ? 'tool' : b.toolName,
@@ -830,9 +982,10 @@ class _ChatPageState extends State<ChatPage> {
                 output: b.output.isEmpty ? '（运行中）' : b.output,
                 running: b.runningTool,
               ),
+            // ISSUE-025：正文用 visible —— 打字机揭示到哪就渲染到哪
             _ => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: SelectableText(b.text, style: TextStyle(fontSize: 15, height: 1.75, color: p.onSurface)),
+                child: SelectableText(b.visible, style: TextStyle(fontSize: 15, height: 1.75, color: p.onSurface)),
               ),
           },
         const SizedBox(height: 8),

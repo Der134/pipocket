@@ -236,4 +236,191 @@ class EngineService {
       await _fgChannel.invokeMethod<bool>('stopForeground');
     } catch (_) {}
   }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // ISSUE-023：一次性 CLI 执行通道
+  //
+  // 与上面的 RPC 通道**刻意分开**：RPC 是常驻的 `--mode rpc` 长进程，走 JSONL；
+  // 而 `pi install/list/...` 这类命令是「跑完就退」的一次性进程，输出是给人看的
+  // 纯文本，没有 JSON 帧。混用会互相污染帧解析，所以另开一条路径。
+  //
+  // 复用点：node 二进制（nativeLibraryDir/libnode.so）与沙盒环境变量
+  // （LD_LIBRARY_PATH / OPENSSL_CONF / PI_CODING_AGENT_DIR）与 RPC 通道同源，
+  // 保证 CLI 与引擎看到完全相同的 home 与配置。
+  // ─────────────────────────────────────────────────────────────────────
+
+  /// 最近一次 CLI 执行的输出（stdout+stderr 合并，已按行切分，stderr 行带
+  /// `[stderr]` 前缀）。每次 [runCli] 开头清空。
+  final List<String> _cliLog = [];
+  List<String> get cliLog => List.unmodifiable(_cliLog);
+
+  /// 是否有 CLI 任务在执行（UI 用它置灰按钮 + 转圈）。
+  final ValueNotifier<bool> cliRunning = ValueNotifier(false);
+
+  /// 解析出 CLI 执行所需的路径与环境（不启动进程，供 UI 预检）。
+  /// 抛 [RpcException] 表示资产未安装。
+  ///
+  /// ISSUE-023 真机教训：这个函数里每一步都可能因为**空字符串路径**而失败，
+  /// 而失败信息（`Directory.createSync` 的 `Read-only file system, errno = 30`）
+  /// 跟真实病因毫无关系 —— 空串拼成 `/xxx`，Dart 去碰只读根目录。
+  /// 所以这里全程记 trace，**任何异常都把现场路径一起抛出来**，一次定位。
+  Future<({String node, String cli, Map<String, String> env, String cwd})>
+      _cliContext() async {
+    final trace = <String>[];
+    try {
+      final support = await EngineSetup.supportDir();
+      final supportPath = support.path;
+      trace.add('support="$supportPath"');
+      if (supportPath.isEmpty) {
+        throw const RpcException('supportDir 返回空路径');
+      }
+
+      // 优先复用引擎已解析好的 node 路径（start() 成功时缓存），
+      // 拿不到才去问原生通道；通道偶发未就绪就退避重试一次。
+      String nativeDir = _nodeBin == null ? '' : File(_nodeBin!).parent.path;
+      trace.add('cacheDir="$nativeDir"');
+      if (nativeDir.isEmpty) {
+        nativeDir = await _nativeLibDir();
+        trace.add('channel1="$nativeDir"');
+      }
+      if (nativeDir.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        nativeDir = await _nativeLibDir();
+        trace.add('channel2="$nativeDir"');
+      }
+      if (nativeDir.isEmpty) {
+        throw const RpcException('拿不到 nativeLibraryDir（原生通道未就绪），请重试一次');
+      }
+
+      final nodeBin = File('$nativeDir/libnode.so');
+      if (!nodeBin.existsSync()) {
+        throw RpcException('找不到 node 二进制：$nativeDir/libnode.so');
+      }
+      final cli = await EngineSetup.piCli();
+      trace.add('cli="$cli"');
+      if (!cli.existsSync()) {
+        throw const RpcException('引擎资产尚未安装：请先到「引擎」页安装引擎资产');
+      }
+
+      final home = '$supportPath/pihome';
+      trace.add('home="$home"');
+      Directory(home).createSync(recursive: true);
+
+      return (
+        node: nodeBin.path,
+        cli: cli.path,
+        env: {
+          ...Platform.environment,
+          'LD_LIBRARY_PATH': '$supportPath/node_libs',
+          'OPENSSL_CONF': '/dev/null',
+          'HOME': supportPath,
+          'PI_CODING_AGENT_DIR': home,
+        },
+        cwd: supportPath,
+      );
+    } catch (e) {
+      // 把 trace 一起抛出去：这是排查这类"路径拼接"问题的唯一有效线索。
+      // 原始信息放在末尾，不吞掉。
+      throw RpcException('[cliContext] ${trace.join(' · ')} → $e');
+    }
+  }
+
+  /// 沙盒内一次性执行 pi CLI，输出逐行流入 [cliLog]。
+  ///
+  /// [args] 直接拼在 cli.js 后面（如 `['install', 'pi-xxx']`）。
+  /// [onLine] 每来一行回调一次（UI 可用它做流式刷新）。
+  /// 超时或非零退出码**都不抛异常** —— 把 exitCode 交给调用方判断，
+  /// 因为 pi 的报错信息本身就是诊断依据，必须原样展示给用户。
+  Future<int> runCli(
+    List<String> args, {
+    Duration timeout = const Duration(minutes: 3),
+    void Function(String line)? onLine,
+    String? workdir,
+  }) async {
+    if (cliRunning.value) throw const RpcException('已有 CLI 任务在执行，请等待完成');
+    final ctx = await _cliContext();
+
+    _cliLog.clear();
+    cliRunning.value = true;
+    final started = DateTime.now();
+    _appendCli('> pi ${args.join(' ')}', onLine);
+
+    Process? p;
+    var timedOut = false;
+    try {
+      p = await Process.start(
+        ctx.node,
+        [ctx.cli, ...args],
+        workingDirectory: workdir ?? ctx.cwd,
+        environment: ctx.env,
+      );
+      // 两个流都按行读取；stderr 加前缀以便与 stdout 区分
+      final futures = <Future<void>>[
+        p.stdout
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .transform(const LineSplitter())
+            .forEach((l) => _appendCli(l, onLine)),
+        p.stderr
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .transform(const LineSplitter())
+            .forEach((l) => _appendCli('[stderr] $l', onLine)),
+      ];
+      final code = await p.exitCode.timeout(timeout, onTimeout: () {
+        timedOut = true;
+        p!.kill();
+        return -1;
+      });
+      // 等读出流收尾（进程已退，很快）
+      await Future.wait(futures).timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => <void>[],
+      );
+      final secs = DateTime.now().difference(started).inSeconds;
+      _appendCli(
+        timedOut ? '⚠ 超时已终止（${timeout.inSeconds}s）' : '（退出码 $code，耗时 ${secs}s）',
+        onLine,
+      );
+      return code;
+    } catch (e) {
+      _appendCli('[失败] $e', onLine);
+      return -1;
+    } finally {
+      cliRunning.value = false;
+    }
+  }
+
+  void _appendCli(String line, void Function(String)? onLine) {
+    _cliLog.add(line);
+    onLine?.call(line);
+  }
+
+  /// 便利封装：取 pi 版本号（ISSUE-023 验收项「关于」页显示真实版本）。
+  ///
+  /// 返回 `(version, error)` 两个键：成功时 version 为版本串、error 为 null；
+  /// 失败时 version 为 null、error 给出**可读原因**。
+  ///
+  /// 为什么不像以前那样失败就返回 null：真机上这条通道踩过一次坑 ——
+  /// 原生通道未就绪导致 `nativeLibraryDir` 为空串，UI 只显示「探测中…」，
+  /// 完全看不出病因。宁可把原因透出来，也不要一个静默的 null。
+  Future<Map<String, String?>> piVersion() async {
+    try {
+      final ctx = await _cliContext();
+      final r = await Process.run(
+        ctx.node,
+        [ctx.cli, '--version'],
+        workingDirectory: ctx.cwd,
+        environment: ctx.env,
+      ).timeout(const Duration(seconds: 20));
+      final out = '${r.stdout}'.trim();
+      if (r.exitCode != 0 || out.isEmpty) {
+        final err = '${r.stderr}'.trim();
+        return {'version': null, 'error': '退出码 ${r.exitCode}${err.isEmpty ? '' : ' · $err'}'};
+      }
+      return {'version': out.split('\n').first.trim(), 'error': null};
+    } on RpcException catch (e) {
+      return {'version': null, 'error': e.message};
+    } catch (e) {
+      return {'version': null, 'error': '$e'};
+    }
+  }
 }
