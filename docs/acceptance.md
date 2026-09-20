@@ -38,7 +38,7 @@
 | EngineService 去 God Object | ✅ PASS | phase-11 拆出 SessionManager / SettingsManager |
 | 前台 Service 保活（切后台不中断引擎） | ✅ PASS（真机回归） | phase-11 真机实测：引擎启动后 `isForeground=true`（specialUse，持续静默通知 channel=pipocket_engine_channel），pi 子进程正常拉起 |
 | debug APK 构建（含 phase-11 改动） | ✅ PASS | 09-20 14:00，147.7MB，已装真机并验证 |
-| 签名 release APK | ✅ PASS | phase-12：`releases/pipocket-v1.0.0-arm64-release.apk` 54.8MB，自签名 CN=PiPocket，apksigner 验签 + zipalign 通过 |
+| 签名 release APK | ✅ PASS | phase-12：`releases/pipocket-v1.0.0-arm64-release.apk` 54.8MB，自签名 CN=PiPocket，apksigner 验签 + zipalign + 真机回归全通过 |
 
 ## 4. 构建与安装记录
 
@@ -46,7 +46,8 @@
 |------|------|------|
 | 09-20 03:46 | debug APK（phase-10 后） | ✅ 147.7MB，已装真机 |
 | 09-20 14:00 | debug APK（phase-11 后） | ✅ 147.7MB，安装 Success；启动无崩溃；引擎运行中（node 26.4.0 · pi 0.85.1）；前台 Service `isForeground=true` |
-| 09-20 14:38 | release APK v1.0.0（phase-12，签名） | ✅ 54.8MB，apksigner 验签通过（SHA-256 `450abf95…10b556`），zipalign 通过；真机安装验证待做（与 debug 签名不同，需先卸载 debug，会清空 App 数据） |
+| 09-20 14:38 | release APK v1.0.0（phase-12，签名） | ✅ 54.8MB，apksigner 验签通过（SHA-256 `450abf95…10b556`），zipalign 通过 |
+| 09-20 15:05 | release 真机回归（卸载 debug 换装 release） | ✅ 安装 Success；启动无崩溃；资产安装+自检完成；引擎运行中（pi 子进程 pid 10333）；前台 Service `isForeground=true`（channel=pipocket_engine_channel） |
 
 ## 5. 已知限制（实话实说）
 
