@@ -45,6 +45,22 @@ class EngineService {
   bool get isRunning => status.value == EngineStatus.running;
   Stream<Map<String, dynamic>> get events => _events.stream;
 
+  /// ISSUE-022：资产是否已安装（引擎页据此决定「启动引擎」是否可点）。
+  /// 结果缓存在 assetsReady，供 build 同步读取，避免每帧都碰磁盘。
+  final ValueNotifier<bool?> assetsReady = ValueNotifier(null);
+
+  /// 刷新资产状态并写入 assetsReady（null = 尚未探测）。
+  Future<bool> refreshAssetsReady() async {
+    try {
+      final s = await EngineSetup.assetsStatus();
+      assetsReady.value = s.installed;
+      return s.installed;
+    } catch (_) {
+      assetsReady.value = false;
+      return false;
+    }
+  }
+
   /// 前台 Service 控制通道：防止 HyperOS 3.0 后台杀进程。
   /// 为什么用 MethodChannel 而不是 dart:io：前台 Service 是 Android 系统级概念，
   /// 必须通过原生 API 创建，Dart 侧只能通过 MethodChannel 触发。
@@ -66,7 +82,8 @@ class EngineService {
       final nodeBin = File('$nativeDir/libnode.so');
       _cliPath = (await EngineSetup.piCli()).path;
       if (!nodeBin.existsSync() || !File(_cliPath!).existsSync()) {
-        throw const RpcException('引擎未安装：请先在引擎页完成资产安装');
+        // ISSUE-022：这句文案要能被用户直接执行，不能只说"请先安装"。
+        throw const RpcException('引擎资产尚未安装：请先点下方「安装引擎资产」，完成后本按钮即可启动');
       }
       _nodeBin = nodeBin.path;
       Directory(_home!).createSync(recursive: true);

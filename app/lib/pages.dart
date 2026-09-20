@@ -17,37 +17,76 @@ class ConnectPage extends StatefulWidget {
 
 class _ConnectPageState extends State<ConnectPage> {
   final _svc = EngineService.instance;
+  bool _installing = false;
+  String _installMsg = '';
 
   @override
   void initState() {
     super.initState();
     _svc.status.addListener(_onStatus);
+    _svc.assetsReady.addListener(_onStatus);
+    _svc.refreshAssetsReady(); // ISSUE-022：进入页面即探测资产状态
   }
 
   @override
   void dispose() {
     _svc.status.removeListener(_onStatus);
+    _svc.assetsReady.removeListener(_onStatus);
     super.dispose();
   }
 
   void _onStatus() { if (mounted) setState(() {}); }
 
+  /// 引擎页内直接安装资产（ISSUE-022）：把原来埋在页面底部的自检卡动作
+  /// 提到主卡片，首启时用户不需要往下翻。
+  Future<void> _installAssets() async {
+    setState(() { _installing = true; _installMsg = '解压中…'; });
+    try {
+      await EngineSetup.extractPi(onProgress: (n) {
+        if (mounted) {
+          setState(() => _installMsg = n < 0 ? '已安装（跳过）' : '已解压 $n 个文件…');
+        }
+      });
+      await _svc.refreshAssetsReady();
+      // shellPath 需要 nativeLibraryDir，资产装好后顺手补齐
+      if (mounted) setState(() => _installMsg = '安装完成，可以启动引擎了');
+    } catch (e) {
+      if (mounted) setState(() => _installMsg = '失败: $e');
+    } finally {
+      if (mounted) setState(() => _installing = false);
+    }
+  }
+
+  Future<void> _startEngine() async {
+    try {
+      await _svc.start();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('启动失败：$e')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = PaletteScope.of(context);
     final status = _svc.status.value;
+    final ready = _svc.assetsReady.value;
     final statusText = switch (status) {
       EngineStatus.running => '引擎运行中',
       EngineStatus.starting => '启动中…',
       EngineStatus.crashed => '引擎异常',
-      EngineStatus.stopped => '引擎已停止',
+      EngineStatus.stopped => ready == false ? '引擎未就绪' : '引擎已停止',
     };
     final dotColor = switch (status) {
       EngineStatus.running => const Color(0xFF3FB950),
       EngineStatus.starting => const Color(0xFFE3B341),
-      EngineStatus.stopped => p.onSurfaceDim,
+      EngineStatus.stopped => ready == false ? p.warn : p.onSurfaceDim,
       EngineStatus.crashed => p.danger,
     };
+    final busy = status == EngineStatus.running || status == EngineStatus.starting;
+    // ISSUE-022：资产未装时「启动引擎」置灰，并把「安装引擎资产」摆到同一条线上
+    final canStart = ready == true || busy;
     return ListView(
       padding: const EdgeInsets.all(22),
       children: [
@@ -66,16 +105,46 @@ class _ConnectPageState extends State<ConnectPage> {
               Text('完全独立运行：引擎内嵌于本 APK，无需电脑与 Termux。'
                     '默认模型 deepseek-v4-flash · 思考档位 off（随资产下发，可在设置中修改）。',
                   style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
+              // ISSUE-022 首启引导：未装资产时给出明确下一步，消灭"点了没反应"
+              if (ready == false && !busy) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.warn.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(p.radius),
+                  ),
+                  child: Row(children: [
+                    Icon(Icons.info_outline, size: 17, color: p.warn),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('首次使用需先安装引擎资产（约 60MB，从 APK 内解压，不联网）。',
+                        style: TextStyle(fontSize: 12, color: p.onSurface, height: 1.5))),
+                  ]),
+                ),
+              ],
+              if (_installMsg.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(_installMsg, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+              ],
               const SizedBox(height: 10),
               Row(children: [
                 if (_svc.lastError.value != null)
                   Expanded(child: Text('错误：${_svc.lastError.value}', style: TextStyle(fontSize: 11.5, color: p.danger))),
                 const Spacer(),
+                if (ready == false && !busy)
+                  OutlinedButton.icon(
+                    icon: Icon(Icons.download_outlined, size: 18, color: p.accent),
+                    label: Text(_installing ? '安装中…' : '安装引擎资产',
+                        style: TextStyle(color: p.accent)),
+                    onPressed: _installing ? null : _installAssets,
+                  ),
+                if (ready == false && !busy) const SizedBox(width: 8),
                 OutlinedButton(
-                  onPressed: status == EngineStatus.running || status == EngineStatus.starting
-                      ? () => _svc.stop()
-                      : () => _svc.start(),
-                  child: Text(status == EngineStatus.running || status == EngineStatus.starting ? '停止' : '启动引擎'),
+                  onPressed: !canStart
+                      ? null
+                      : (busy ? () => _svc.stop() : _startEngine),
+                  child: Text(busy ? '停止' : '启动引擎'),
                 ),
               ]),
             ]),

@@ -4,7 +4,9 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import 'engine_service.dart';
 import 'providers.dart';
 import 'settings_manager.dart';
 import 'theme.dart';
@@ -64,6 +66,37 @@ class _ProviderKeyCardState extends State<ProviderKeyCard> {
     });
   }
 
+  /// ISSUE-022：从剪贴板导入 key。
+  /// 为什么需要：key 通常存在电脑/手机上，在平板上手打 40+ 位容易出错；
+  /// 剪贴板是唯一不需要额外权限、也不用手打的通道。
+  Future<void> _pasteFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final raw = data?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (raw.isEmpty) {
+      _snack('剪贴板里没有文本');
+      return;
+    }
+    // 常见情形：粘贴的是 "export XXX_API_KEY=sk-xxx" 或带引号；剥掉包装只取值
+    var key = raw;
+    if (key.contains('=')) {
+      key = key.split('=').last.trim();
+    }
+    key = key.replaceAll(RegExp(r'''^["']|["']$'''), '').trim();
+    if (key.isEmpty || key.contains('\n')) {
+      _snack('剪贴板内容不像一个 API Key，请检查后重试');
+      return;
+    }
+    setState(() => _keyCtrl.text = key);
+    _snack('已从剪贴板导入（${key.length} 字符），确认后点保存');
+  }
+
+  void _snack(String msg) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
   Future<void> _save() async {
     final key = _keyCtrl.text.trim();
     if (key.isEmpty) return;
@@ -77,8 +110,14 @@ class _ProviderKeyCardState extends State<ProviderKeyCard> {
       _keyCtrl.clear();
       await _reload();
       if (mounted) {
+        // pi 只在启动时读 auth.json/models.json → 引擎在跑时必须提醒重启
+        final needRestart = EngineService.instance.isRunning;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('${_selected.name} 凭证已保存到本机私有目录')));
+          content: Text(needRestart
+              ? '${_selected.name} 凭证已保存 —— 请到引擎页「停止」再「启动引擎」使其生效'
+              : '${_selected.name} 凭证已保存到本机私有目录'),
+          duration: Duration(seconds: needRestart ? 6 : 4),
+        ));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -133,13 +172,26 @@ class _ProviderKeyCardState extends State<ProviderKeyCard> {
             onChanged: _select,
           ),
           const SizedBox(height: 8),
-          // key 输入
-          TextField(
-            controller: _keyCtrl,
-            obscureText: true,
-            style: TextStyle(fontSize: 14, color: p.onSurface),
-            decoration: _deco('粘贴 ${_selected.name} API Key（${_selected.keyHint}）', p),
-          ),
+          // key 输入（ISSUE-022：支持从剪贴板一键导入，免手打）
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: TextField(
+                controller: _keyCtrl,
+                obscureText: true,
+                style: TextStyle(fontSize: 14, color: p.onSurface),
+                decoration: _deco('粘贴 ${_selected.name} API Key（${_selected.keyHint}）', p),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: OutlinedButton.icon(
+                icon: Icon(Icons.content_paste_go, size: 17, color: p.accent),
+                label: Text('剪贴板', style: TextStyle(fontSize: 12.5, color: p.accent)),
+                onPressed: _pasteFromClipboard,
+              ),
+            ),
+          ]),
           if (_selected.note != null) ...[
             const SizedBox(height: 6),
             Text(_selected.note!,

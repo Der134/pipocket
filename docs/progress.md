@@ -31,15 +31,16 @@
 - （批次3）phase-16: ISSUE-012 会话操作全量（克隆/长按分叉/聊天页菜单/流式 steer-followUp 询问）→ 真机部分 PASS（fork/compact/steer 待用户 key 回归）
 - （批次3）phase-17: release APK 重打追平 phase-16 + 清理沙盒残留文档（install2.md / install.md 还原）
   + ISSUE-022/023 规格 → 真机覆盖安装 PASS（数据保留）
+- （批次3）phase-18: ISSUE-022 第 1~3 项——key 剪贴板导入 + 首启引导状态机 + unknown 模型显示回退
+  → 真机逐项验证 PASS（`pm clear` 模拟全新安装走完引导全流程）
 
-## 交付物同步状态（phase-17）
+## 交付物同步状态（phase-18）
 
-- `releases/pipocket-v1.0.0-arm64-release.apk`：**18:11 重打，已含 phase-13/15/16 全部改动**
-  （此前为 14:38 的 phase-12 版本，落后 3 个 phase）。
-  签名 SHA-256 `450abf95a807d7e4d39fe6dc8dec8f37c60b7fe5402c2891c0df6c6f4310b556`（未变），
-  zipalign 校验通过。旧版留存为 `*.phase12.bak`（已 gitignore，非交付物）。
-- 真机 Xiaomi Pad 7S Pro（`02888C1205441540`）覆盖安装新包，versionName 1.0.0，
-  `lastUpdateTime=18:11:59`，同签名覆盖 → App 数据保留（供应商凭证仍为"未配置"，即 key 确实未录入）。
+- `releases/pipocket-v1.0.0-arm64-release.apk`：**18:24 重打，含 phase-13/15/16/18 全部改动**
+  （54.9MB）。签名 SHA-256 `450abf95…10b556` 未变，同签名覆盖升级。
+- 真机 Xiaomi Pad 7S Pro（`02888C1205441540`）已安装，引擎可启动（`pi` 子进程 PPID=App 主进程）。
+- **注意：验证首启引导时执行过 `pm clear`**，设备上 App 数据（含凭证）已清空，
+  当前引擎资产已重新安装完毕。
 
 ## 环境基线（批次1实测）
 

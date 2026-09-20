@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 
 import 'engine_service.dart';
 import 'session_manager.dart';
+import 'settings_manager.dart';
 import 'widgets.dart';
 
 /// 一条渲染块（与 pi 的 content 块一一对应）
@@ -53,6 +54,18 @@ class _ChatPageState extends State<ChatPage> {
   String _sessionId = '';
   _Msg? _curAssistant;
 
+  /// ISSUE-022：pi 在无有效凭证时会把 model.id 报成 'unknown'。
+  /// 直接甩 'unknown' 给用户等于没信息，这里换成可读的 chip 文案。
+  /// 保留 _modelId 原值，供模型选择列表比对 check 标记。
+  bool _modelUnknown = false;
+  String _modelFallback = '';
+
+  String get _modelChipLabel {
+    if (!_modelUnknown) return '$_modelId ▾';
+    if (_modelFallback.isNotEmpty) return '$_modelFallback（未生效）▾';
+    return '未配置模型 ▾';
+  }
+
   /// 用户消息回显抑制（ISSUE-012）：本地已渲染的消息在 message_start 回显时跳过；
   /// 流式中 steer/followUp 排队的消息则在回显时正式吸收进列表。
   final List<Map<String, String>> _pendingUserEcho = [];
@@ -82,11 +95,29 @@ class _ChatPageState extends State<ChatPage> {
     try {
       final st = await _svc.rpc({'type': 'get_state'}, timeout: const Duration(seconds: 8));
       final data = st['data'] as Map<String, dynamic>? ?? {};
+      final rawModel = (data['model']?['id'] ?? '—') as String;
+      final isUnknown = rawModel.isEmpty || rawModel == 'unknown' || rawModel == '—';
       setState(() {
-        _modelId = (data['model']?['id'] ?? '—') as String;
+        _modelId = rawModel;
+        _modelUnknown = isUnknown;
         _thinking = (data['thinkingLevel'] ?? '—') as String;
         _sessionId = (data['sessionId'] ?? '') as String;
       });
+      // ISSUE-022：unknown 时回读 settings.json 期望的模型，让用户知道
+      // "本该用什么"而不是只看到 unknown。不阻塞主流程。
+      if (isUnknown) {
+        try {
+          final s = await SettingsManager.instance.readSettings();
+          final prov = s['defaultProvider'] as String?;
+          final model = s['defaultModel'] as String?;
+          final label = (model == null || model.isEmpty)
+              ? ''
+              : (prov == null || prov.isEmpty ? model : '$prov/$model');
+          if (mounted) setState(() => _modelFallback = label);
+        } catch (_) {}
+      } else if (_modelFallback.isNotEmpty) {
+        if (mounted) setState(() => _modelFallback = '');
+      }
       final hist = await _svc.rpc({'type': 'get_entries'}, timeout: const Duration(seconds: 15));
       final entries = (hist['data']?['entries'] as List?) ?? const [];
       _msgs.clear();
@@ -265,6 +296,18 @@ class _ChatPageState extends State<ChatPage> {
       builder: (ctx) => SafeArea(
         child: ListView(shrinkWrap: true, children: [
           const Padding(padding: EdgeInsets.all(12), child: Text('选择模型')),
+          // ISSUE-022：无有效凭证时 pi 不给可用模型列表，这里要说明白原因
+          if (models.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              child: Text(
+                _modelUnknown
+                    ? 'pi 未返回可用模型——通常是因为还没有有效凭证。\n'
+                      '请到「引擎」页录入 API Key，然后停止并重新启动引擎。'
+                    : '没有取到模型列表，请确认引擎正在运行。',
+                style: TextStyle(fontSize: 12.5, height: 1.7, color: PaletteScope.of(ctx).onSurfaceDim),
+              ),
+            ),
           for (final m in models)
             ListTile(
               dense: true,
@@ -581,7 +624,11 @@ class _ChatPageState extends State<ChatPage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
         child: Row(children: [
-          ModelChip(label: '$_modelId ▾', selected: true, onTap: _pickModel),
+          ModelChip(
+            label: _modelChipLabel,
+            selected: !_modelUnknown,
+            onTap: _pickModel,
+          ),
           const SizedBox(width: 8),
           ModelChip(label: '思考:$_thinking ▾', onTap: _pickThinking),
           const SizedBox(width: 8),

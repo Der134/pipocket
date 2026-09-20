@@ -9,6 +9,23 @@ import 'package:archive/archive.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
+/// ISSUE-022：引擎资产安装状态（引擎页首启引导用）。
+class EngineAssetsStatus {
+  const EngineAssetsStatus({
+    required this.installed,
+    required this.cliExists,
+    required this.markerExists,
+  });
+
+  /// 资产齐备（marker + cli.js 都在），可以直接启动引擎。
+  final bool installed;
+  final bool cliExists;
+  final bool markerExists;
+
+  /// 半成品：有 marker 但 cli.js 丢了（解压中断/被清理），需重装。
+  bool get partial => markerExists && !cliExists;
+}
+
 class EngineSetup {
   static const _tgzAsset = 'assets/engine/pi.tgz';
 
@@ -27,6 +44,23 @@ class EngineSetup {
       Directory('${(await supportDir()).path}/pihome');
   static Future<File> piCli() async =>
       File('${(await supportDir()).path}/pi-apk/dist/bundle/cli.js');
+
+  /// ISSUE-022：资产安装状态查询（引擎页首启引导用）。
+  ///
+  /// 为什么需要：全新安装后直接点「启动引擎」会抛「引擎未安装」异常，
+  /// 但按钮本来就能点，用户看到的是"点了没反应"——必须在按钮层面就拦住。
+  /// 判定同时看 marker 与 cli.js，两者都在才算装好（防解压中断留下半成品）。
+  static Future<EngineAssetsStatus> assetsStatus() async {
+    final support = await supportDir();
+    final marker = File('${support.path}/pi-apk/.installed');
+    final cli = File('${support.path}/pi-apk/dist/bundle/cli.js');
+    final installed = marker.existsSync() && cli.existsSync();
+    return EngineAssetsStatus(
+      installed: installed,
+      cliExists: cli.existsSync(),
+      markerExists: marker.existsSync(),
+    );
+  }
 
   /// 解压 assets/engine 的 so 到私有目录 node_libs（幂等：存在即跳过）。
   static Future<Directory> ensureLibs({void Function(String name)? onExtract}) async {
