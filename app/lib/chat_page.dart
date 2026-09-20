@@ -10,10 +10,14 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 
+import 'dir_picker.dart';
 import 'engine_service.dart';
+import 'local_commands.dart';
 import 'session_manager.dart';
 import 'settings_manager.dart';
+import 'theme.dart';
 import 'widgets.dart';
+import 'workspace_manager.dart';
 
 /// 一条渲染块（与 pi 的 content 块一一对应）
 class _Blk {
@@ -45,9 +49,36 @@ class _Blk {
 }
 
 class _Msg {
-  final String role; // user | assistant
+  final String role; // user | assistant | system（system = App 本地命令回显）
   final List<_Blk> blocks = [];
   _Msg(this.role);
+}
+
+/// 本地命令回显（ISSUE-029 阶段 2）。故意做得比用户/助手消息弱：
+/// 居中小字 + 淡背景 —— 它是 App 的提示，不是对话内容。
+class _SystemNote extends StatelessWidget {
+  const _SystemNote({required this.text});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        constraints: const BoxConstraints(maxWidth: 560),
+        decoration: BoxDecoration(
+          color: p.surfaceAlt,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: SelectableText(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12.5, height: 1.6, color: p.onSurfaceDim),
+        ),
+      ),
+    );
+  }
 }
 
 /// 错误卡（ISSUE-022）：pi 的请求失败原本被静默丢弃，这里明确渲染出来。
@@ -92,6 +123,29 @@ class _ChatPageState extends State<ChatPage>
   StreamSubscription<Map<String, dynamic>>? _sub;
 
   final List<_Msg> _msgs = [];
+
+  /// 本地命令回显（ISSUE-029 阶段 2）。**独立于 [_msgs]**：
+  /// `_msgs` 只装引擎来的消息（会被 `_refreshState` 整体重建），
+  /// 这两者在渲染时拼接（见 [build] 里的 `items`）。
+  ///
+  /// 为什么不把 note 直接塞进 `_msgs` 就完事：`_refreshState` 会 `clear()` 再重建，
+  /// 刚看到的"已进入工作区 X"会被刷没。而如果只在 `_refreshState` 里补回，
+  /// 又会出现"引擎没跑、没走 refresh 路径时提示根本不显示"的反例 —— 真机上各踩过一次。
+  /// 分开存、渲染时拼，两个问题一起消失。上限 [_noticesMax] 条，避免无限增长。
+  final List<_Msg> _notices = [];
+  static const _noticesMax = 12;
+
+  /// 渲染用的消息序列 = 引擎消息 + 本地命令回显。
+  List<_Msg> get _items => [..._msgs, ..._notices];
+
+  /// `/` 命令模式的补全提示（可发现性：不提示用户不会知道有这些命令）。
+  String _cmdQuery = '';
+  /// 是否处于 `/` 命令态。
+  ///
+  /// 为什么不用 `_cmdQuery.isNotEmpty` 一个变量判断：用户从空串打到 `/` 时，
+  /// query 前后都是空串 —— 靠它比较会**认为界面没变化而不重建**，
+  /// 补全条就永远不出现（真机上实测踩到）。
+  bool _cmdMode = false;
   bool _streaming = false;
   String _modelId = '…';
   String _thinking = '…';
@@ -140,6 +194,7 @@ class _ChatPageState extends State<ChatPage>
     _sub = _svc.events.listen(_onEvent);
     _sess.sessionChanged.addListener(_onSessionChanged);
     _svc.status.addListener(_onEngineRunningChanged);
+    _input.addListener(_onInputChanged); // ISSUE-029：/ 命令补全提示
     if (_svc.isRunning) _refreshState();
   }
 
@@ -160,6 +215,7 @@ class _ChatPageState extends State<ChatPage>
     _ticker?.dispose();
     _sess.sessionChanged.removeListener(_onSessionChanged);
     _svc.status.removeListener(_onEngineRunningChanged);
+    _input.removeListener(_onInputChanged);
     _sub?.cancel();
     _input.dispose();
     _listCtrl.dispose();
@@ -608,9 +664,129 @@ class _ChatPageState extends State<ChatPage>
     }
   }
 
+  // ── ISSUE-029 阶段 2：本地命令（零模型调用）──────────────────────────
+  //
+  // 约定见 local_commands.dart：`/` 开头的输入**永不发给模型**。
+  // 这是"命令不花钱"的实现保证 —— 不是"省钱"，是根本没有这条代码路径。
+
+  /// 往对话流末尾插一条本地提示（不参与 `_refreshState` 清理）。
+  void _note(String text) {
+    _notices.add(_Msg('system')..blocks.add(_Blk('text')..text = text));
+    while (_notices.length > _noticesMax) {
+      _notices.removeAt(0);
+    }
+    if (mounted) setState(() {});
+    _scrollDown();
+  }
+
+  /// 处理本地命令。返回 true 表示已接管（调用方**必须直接 return**，不要走 RPC）。
+  Future<bool> _handleLocalCommand(ParsedCommand cmd) async {
+    switch (cmd.name) {
+      case 'help':
+        _note(helpText());
+        return true;
+
+      case 'pwd':
+        final cur = await WorkspaceManager.instance.currentPath() ??
+            await WorkspaceManager.instance.defaultPath();
+        _note('当前工作区：$cur\n'
+            '（引擎${_svc.isRunning ? '正在运行' : '未运行'}；'
+            '会话按目录分组保存，工具的相对路径也以它为准。）');
+        return true;
+
+      case 'ws':
+        final list = await WorkspaceManager.instance.recentPaths();
+        if (list.isEmpty) {
+          _note('还没有用过其他工作区。用 `/cd <目录>` 或 `/cd` 选一个。');
+        } else {
+          _note('最近的工作区：\n${list.map((e) => '  • $e').join('\n')}\n\n'
+              '用 `/cd <上面的某个目录>` 进去。');
+        }
+        return true;
+
+      case 'cd':
+        return _cmdCd(cmd.arg);
+
+      case '':
+        _note('单独一个 `/` 想做什么？下面是可用的本地命令：\n\n${helpText()}');
+        return true;
+
+      default:
+        // 关键：未知命令**不发模型**。发了既没效果又花钱，是最坏的一种"静默失败"。
+        final near = commandsMatching(cmd.name);
+        _note('未知命令 `/${cmd.name}`。\n'
+            '${near.isEmpty ? '' : '你是不是想用：${near.map((c) => '/${c.name}').join('、')}？\n'}'
+            '\n${helpText()}');
+        return true;
+    }
+  }
+
+  Future<bool> _cmdCd(String arg) async {
+    // 流式输出中不能切：switch_session 会把 engine 的 runtime 整个换掉，
+    // 正在流的那一轮就断了。宁可拒绝并说明，也不要让用户看到半截回答。
+    if (_streaming) {
+      _note('引擎正在输出，暂时不能切换工作区。\n'
+          '先点停止（或等这一轮结束）再 `/cd`。');
+      return true;
+    }
+    final ws = WorkspaceManager.instance;
+    String target;
+    if (arg.isEmpty) {
+      // 无参数 → 打开目录选择器（GUI 与命令共用一个入口）
+      final cur = await ws.currentPath() ?? await ws.defaultPath();
+      if (!mounted) return true;
+      final picked = await pickDirectory(context, initial: cur);
+      if (picked == null) {
+        _note('已取消，工作区未改变。');
+        return true;
+      }
+      target = picked;
+    } else {
+      final cur = await ws.currentPath() ?? await ws.defaultPath();
+      target = resolveToAbsolute(arg, cur);
+    }
+
+    _note('正在进入工作区：$target');
+    final r = await _sess.enterWorkspace(target);
+    // 成功时 enterWorkspace 会触发 sessionChanged → 本页 _refreshState 重建消息列表
+    _note(r.ok
+        ? '✔ ${r.message}\n当前工作区：$target'
+        : '✘ 没能进入该工作区：${r.message}');
+    return true;
+  }
+
+  /// 输入框内容变化：只维护 `/` 命令补全提示，避免每键都重建整页。
+  void _onInputChanged() {
+    final raw = _input.text;
+    final inCmd = raw.startsWith('/') && !raw.contains(' ');
+    final q = inCmd ? raw.substring(1).toLowerCase() : '';
+    if (inCmd != _cmdMode || q != _cmdQuery) {
+      if (mounted) {
+        setState(() {
+          _cmdMode = inCmd;
+          _cmdQuery = q;
+        });
+      }
+    }
+  }
+
   Future<void> _send() async {
-    final text = _input.text.trim();
-    if (text.isEmpty || !_svc.isRunning) return;
+    final rawInput = _input.text;
+    final text = rawInput.trim();
+    if (text.isEmpty) return;
+
+    // ISSUE-029 阶段 2：`/` 开头 = 跟 App 说话，不是跟模型说话 → 本地处理，
+    // **绝不落到下面的 rpc(prompt)**。留一个转义：行首多一个空格则当普通文本发。
+    if (text.startsWith('/') && !rawInput.startsWith(' ') && !rawInput.startsWith('\t')) {
+      final cmd = parseLocalCommand(text);
+      if (cmd != null) {
+        _input.clear();
+        await _handleLocalCommand(cmd);
+        return; // ← 零 token
+      }
+    }
+
+    if (!_svc.isRunning) return;
     if (_streaming) {
       await _sendDuringStream(text);
       return;
@@ -883,7 +1059,7 @@ class _ChatPageState extends State<ChatPage>
         ]),
       ),
       Expanded(
-        child: _msgs.isEmpty
+        child: _items.isEmpty
             ? Center(child: Text('引擎已就绪：$_modelId · $_thinking\n输入问题开始对话。', textAlign: TextAlign.center, style: TextStyle(color: p.onSurfaceDim, fontSize: 13, height: 1.8)))
             : NotificationListener<ScrollNotification>(
                 // ISSUE-025：用户往上翻就停止自动跟随，别跟用户抢滚动条
@@ -891,63 +1067,101 @@ class _ChatPageState extends State<ChatPage>
                 child: ListView.builder(
                   controller: _listCtrl,
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-                  itemCount: _msgs.length,
-                  itemBuilder: (context, i) => _render(context, _msgs[i]),
+                  itemCount: _items.length,
+                  itemBuilder: (context, i) => _render(context, _items[i]),
                 ),
               ),
       ),
       SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
-          child: Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _input,
-                enabled: _svc.isRunning,
-                style: TextStyle(color: p.onSurface, fontSize: 14),
-                decoration: InputDecoration(
-                  hintText: _streaming ? '引擎输出中…可直接再发（将询问介入/排队）' : '发送消息…',
-                  hintStyle: TextStyle(color: p.onSurfaceDim, fontSize: 13),
-                  filled: true,
-                  fillColor: p.surfaceAlt,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            // ISSUE-029 阶段 2：`/` 命令补全提示。
+            // 打字命令的最大弱点是"不提示就没人知道有命令"，这条就是补它的。
+            if (_cmdMode) _cmdHint(p),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  enabled: true, // 本地命令（/cd）在引擎没跑时也要能用
+                  style: TextStyle(color: p.onSurface, fontSize: 14),
+                  decoration: InputDecoration(
+                    hintText: _streaming ? '引擎输出中…可直接再发（将询问介入/排队）' : '发送消息…（/ 开头是本地命令，不花钱）',
+                    hintStyle: TextStyle(color: p.onSurfaceDim, fontSize: 13),
+                    filled: true,
+                    fillColor: p.surfaceAlt,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
+                  ),
+                  onSubmitted: (_) => _send(),
                 ),
-                onSubmitted: (_) => _send(),
               ),
-            ),
-            const SizedBox(width: 10),
-            // ISSUE-025：手动翻上去后给一个明确的一键回底入口，
-            // 否则"自动跟随被关掉"看起来像卡住了。
-            if (!_follow && _msgs.isNotEmpty)
-              IconButton(
-                tooltip: '回到底部（恢复自动跟随）',
-                icon: Icon(Icons.arrow_downward, color: p.accent, size: 20),
-                onPressed: () {
-                  setState(() => _follow = true);
-                  _startTicker();
-                },
-              ),
-            if (_streaming)
+              const SizedBox(width: 10),
+              // ISSUE-025：手动翻上去后给一个明确的一键回底入口，
+              // 否则"自动跟随被关掉"看起来像卡住了。
+              if (!_follow && _items.isNotEmpty)
+                IconButton(
+                  tooltip: '回到底部（恢复自动跟随）',
+                  icon: Icon(Icons.arrow_downward, color: p.accent, size: 20),
+                  onPressed: () {
+                    setState(() => _follow = true);
+                    _startTicker();
+                  },
+                ),
+              if (_streaming)
+                IconButton.filled(
+                  icon: const Icon(Icons.stop),
+                  color: p.scaffold,
+                  onPressed: _stop,
+                ),
+              if (_streaming) const SizedBox(width: 6),
               IconButton.filled(
-                icon: const Icon(Icons.stop),
+                icon: const Icon(Icons.send),
                 color: p.scaffold,
-                onPressed: _stop,
+                onPressed: _send,
               ),
-            if (_streaming) const SizedBox(width: 6),
-            IconButton.filled(
-              icon: const Icon(Icons.send),
-              color: p.scaffold,
-              onPressed: _send,
-            ),
+            ]),
           ]),
         ),
       ),
     ]);
   }
 
+  /// `/` 命令补全条：横向列出匹配的本地命令，点一下补全。
+  Widget _cmdHint(Palette p) {
+    final matches = commandsMatching(_cmdQuery);
+    if (matches.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: SizedBox(
+        height: 34,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            for (final c in matches)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ActionChip(
+                  label: Text('/${c.name}${c.args.isEmpty ? '' : ' ${c.args}'}',
+                      style: const TextStyle(fontSize: 12)),
+                  onPressed: () {
+                    _input.text = '/${c.name}${c.args.isEmpty ? '' : ' '}';
+                    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _render(BuildContext context, _Msg m) {
     final p = PaletteScope.of(context);
+    // ISSUE-029：本地命令回显（App 自己的提示，不是对话内容）
+    if (m.role == 'system') {
+      return _SystemNote(text: m.blocks.first.text);
+    }
     if (m.role == 'user') {
       return Align(
         alignment: Alignment.centerRight,
