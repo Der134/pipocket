@@ -39,12 +39,21 @@
 - （批次3）phase-21: **ISSUE-024**——Kimi/Moonshot 401 归因（非 App bug，是供应商目录缺项）：
   补入 `moonshotai-cn`（api.moonshot.cn/v1）与 `moonshotai`（api.moonshot.ai/v1）
   + `kimi-coding` 加「订阅专用、不接受开放平台 key」显式警示 → 假 key 实测路由正确
+- （批次3）phase-22: ISSUE-024 收尾——模型列表缓存随引擎重启失效修复（换供应商后模型
+  不出现）+ 聊天页空态文案写死 `deepseek-v4-flash` 改动态 → 真机全流程 PASS
 
-## 交付物同步状态（phase-21）
+## 交付物同步状态（phase-22）
 
-- `releases/pipocket-v1.0.0-arm64-release.apk`：**含 phase-13/15/16/18/19/20/21 全部改动**。
+- `releases/pipocket-v1.0.0-arm64-release.apk`：**含 phase-13/15/16/18/19/20/21/22 全部改动**。
   签名 SHA-256 `450abf95…10b556` 未变，同签名覆盖升级。
 - 真机 Xiaomi Pad 7S Pro（`02888C1205441540`）已安装，引擎可启动（`pi` 子进程 PPID=App 主进程）。
+- ⚠️ 验证用的假 key 已删除，设备凭证为 `deepseek` + `kimi-coding` 两项。
+
+## 已知环境坑（构建）
+
+- 镜像构建目录 `F:\workspace\pipocket-rel-build\` **根下必须有 `releases/pipocket-release.keystore`**：
+  `signingConfig` 走 `rootProject.file()` 解析，而 robocopy 只同步 `app/` 子树 ——
+  缺了会 `validateSigningRelease` 失败，白跑 6 分钟。重打前先确认该文件存在。
 - **注意：验证首启引导时执行过 `pm clear`**，设备上 App 数据（含凭证）已清空，
   当前引擎资产已重新安装完毕。
 

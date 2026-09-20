@@ -54,5 +54,5 @@
 ISSUE-012 的 fork/compact/steer 与 ISSUE-013 的 steering/followUp RPC 共 6 个验收项，
 在用户换到 `moonshotai-cn` 恢复对话后即可一并执行。
 
-未编号的收尾项（非阻塞）：工作区 `docs/install.md` 旧版 + `docs/install2.md` 占位需清理
-（`git checkout -- docs/install.md`）；`releases/*.apk` 未随代码更新（phase-16 后无新 release）。
+未编号的收尾项（非阻塞）：`docs/install.md` 旧版与 `docs/install2.md` 占位清理**已完成**
+（phase-17）。`releases/*.apk` 已随每个 phase 重打（最新含 phase-22）。
