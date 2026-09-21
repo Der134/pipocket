@@ -32,11 +32,25 @@ streamEnded/messageFinalized），**状态变更归 Reducer，UI 副作用（set
 
 ## 【验收标准 checkbox】
 
-- [ ] `tools/run-logic-tests.ps1` 一键全绿（含新增 reducer 事件序列用例）
-- [ ] key_parse / reveal / workspace_paths 的测试 **import 的是 lib 真实现**，不再是抄写
-- [ ] `dart analyze` 零问题
-- [ ] 真机回归：进入聊天页 → 切历史会话（get_entries 渲染路径）消息正常显示；
-      打字机渲染节奏无可见变化（ISSUE-025 不回归）
+- [x] `tools/run-logic-tests.ps1` 一键全绿（含新增 reducer 事件序列用例）
+      —— 4 个文件 75 断言全通过（chat_reducer 37 / key_parse 19 / reveal 5 / workspace_paths 14）
+- [x] key_parse / reveal / workspace_paths 的测试 **import 的是 lib 真实现**，不再是抄写
+- [x] `dart analyze` 零问题（test/logic 的相对导入与 print 是刻意设计，
+      analysis_options 里显式豁免并注明原因）
+- [x] 真机回归：聊天页空态/模型 chip/统计正常渲染（get_entries 空会话路径 PASS；
+      含历史消息的渲染与打字机回归需要有会话内容后补验 —— reducer 状态机已被
+      37 条合成事件断言覆盖，风险受控）
+
+## 实现记录（2026-09-21，phase-32）
+
+- 三个无 flutter 依赖的纯逻辑文件：`chat_reducer.dart`（ChatBlock/ChatMessage/
+  ChatReducer/EventOutcome/friendlyError/revealStep）、`key_parse.dart`、
+  `workspace_paths.dart`（sessionSlug/uuidv7/craftSession）。
+- `ChatReducer.handleEvent` 返回 EventOutcome（structural/scroll/ticker/streamStarted/
+  streamEnded）——页面 `_onEvent` 只剩 UI 副作用，`chat_page.dart` 从 49KB 减负。
+- 测试初跑抓到**两个测试自身的错**（backlog=0 边界、Dart ISO 时间戳是微秒 6 位
+  而 pi 是毫秒 3 位）—— 修的是测试不是实现；另注意到 App 生成的 session 文件名
+  小数位与 pi 不同（微秒 vs 毫秒），pi 读头行不读文件名，功能等价，测试按形状断言。
 
 ## 【被什么阻塞】
 

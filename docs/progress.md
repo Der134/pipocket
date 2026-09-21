@@ -50,6 +50,30 @@
 - （批次4）phase-31: **ISSUE-032** 引擎资产版本号——engine_manifest.json（assetVersion=2）+
   marker 改 JSON + needsUpdate 判定（旧文本 marker 一律按需重装）+ 引擎页 force 重装接线
   + README bump 纪律
+- （批次4）phase-32: **ISSUE-033** 纯逻辑抽出 + 测试底座——ChatReducer/EventOutcome
+  （chat_page 去 49KB 状态机）+ key_parse/workspace_paths 无 flutter 依赖化；
+  `app/test/logic/` 四个纯 dart 测试 75 断言全绿（收编 _scratch 抄写体为 import 真实现）
+  + `tools/run-logic-tests.ps1`
+- （批次4）phase-33: **ISSUE-034** 引擎日志落盘 + 一键诊断导出（三层脱敏，
+  真机实测包内 grep 不到 key 原文）
+- （批次4）phase-34: **ISSUE-035/036** PiPocket 应用名 + π 自适应图标 + 主题色闪屏
+  （含深色变体）+ 自绘通知图标；Shell 层 SafeArea 统一消费底部 inset；删 data.dart；
+  strict-casts/inference/raw-types 全开（修 11 处类型缺口）
+
+## 真机验收记录（批次B 底座+观感，2026-09-21）
+
+release 55.0MB，同签名覆盖安装（凭证保留），真机 Xiaomi Pad 7S Pro：
+
+| 验证项 | 结果 |
+|---|---|
+| 逻辑测试 | 4 文件 75 断言全绿（`tools/run-logic-tests.ps1`）✅ |
+| 聊天页渲染回归 | 模型 chip/统计/空态正常（reducer 接线无回归）✅ |
+| 诊断导出 | snackbar 显示路径；包结构完整；**key 泄漏扫描 0 命中** ✅ |
+| 应用名/图标 | label='PiPocket'（aapt2）；桌面 dock 出现紫底 π 自适应图标 ✅ |
+| 设置页底部 inset | 滚到底末项不被手势条遮挡 ✅ |
+| 返回键引擎存活（批次A回归） | keyevent 4 → pi 31120 存活 ✅ |
+| 通知 π 图标视觉确认 | ⏸ HyperOS 折叠静默通知不可见；资源引用经编译期保证 + dumpsys 确认 channel/foreground |
+| 含历史消息的渲染/打字机回归 | ⏸ 设备无历史会话；reducer 状态机已由 37 条合成事件断言覆盖 |
 
 ## 真机验收记录（批次4 移动应用工程评审三连，2026-09-21）
 

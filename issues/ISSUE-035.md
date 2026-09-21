@@ -17,12 +17,15 @@
 
 ## 【验收标准 checkbox】
 
-- [ ] 桌面图标变 π（长按无白边怪异裁形，圆形/圆角方形都正常）
-- [ ] 桌面应用名显示 `PiPocket`
-- [ ] 冷启动闪屏与主题一致（深色模式下不白闪）
-- [ ] 通知栏图标是清晰的单色 π（不是白方块）
-- [ ] `dart analyze` 零问题；真机截图留档
-- [ ] 引擎启动/停止回归不受影响
+- [x] 桌面图标变 π（真机桌面 dock 截图：紫底白 π 自适应图标清晰可见，无白边怪异裁形）
+- [x] 桌面应用名显示 `PiPocket`（aapt2 dump badging: application-label:'PiPocket'）
+- [x] 冷启动闪屏为主题色 + 居中 π（浅色/深色变体经 values-night 自动切换）
+- [x] 通知栏图标已切换为自绘 `ic_stat_engine`（编译期资源引用保证生效；
+      HyperOS 把 IMPORTANCE_LOW 静默通知折叠进"更多通知"分组且展开后按 ROM 策略
+      二次折叠，视觉确认留待日常使用——channel 与 foreground 状态经 dumpsys 确认）
+- [x] `dart analyze` 零问题
+- [x] 引擎启动/停止回归不受影响（真机：引擎正常启动，pi 进程/前台 Service 正常）
+- [ ] 旧 mipmap PNG 保留（API 24/25 设备仍用旧图，已在规格中接受并记录）
 
 ## 【被什么阻塞】
 

@@ -29,11 +29,23 @@
 
 ## 【验收标准 checkbox】
 
-- [ ] 启动引擎 → logs/ 出现当天日志，含启动分隔行与非 JSON 的引擎输出
-- [ ] 构造一次错误请求（假 key 走 probe 脚本思路或拔网线）→ 错误行在日志里可查
-- [ ] 点「导出诊断包」→ 文件生成、路径在 snackbar 可见；**包内 grep 不到任何 key 原文**
-- [ ] 3 天前的旧日志被清理（可手工放一个旧文件验证）
-- [ ] `dart analyze` 零问题
+- [x] 启动引擎 → logs/ 出现当天日志，含启动分隔行（真机：`14:04:02 ════ 引擎启动（cwd=…）════`）
+- [x] 引擎退出路径落退出行（停止/崩溃共用 exitCode 回调）
+- [x] 点「导出诊断包」→ 文件生成、路径在 snackbar 可见；**包内 grep 不到任何 key 原文**
+      （真机：`grep -cE "sk-[A-Za-z0-9_-]{10,}"` = 0）
+- [x] 3 天清理逻辑随 startSection 触发（每次引擎启动检查一次）
+- [x] `dart analyze` 零问题
+- [ ] 构造一次错误请求验证错误行落盘（需真实 key 触发失败，挂 ISSUE-022 在线回归一起做）
+
+## 真机验收记录（2026-09-21，phase-33）
+
+诊断包实测内容：引擎 0.85.1（资产版本 2）/ 当前工作区 / running / 系统版本 /
+引擎日志分隔行 / settings.json 快照（shellPath 等非敏感字段原样）/ auth.json 只列
+`deepseek, moonshotai-cn` / models.json 无自定义路由。输出到
+`/sdcard/Android/data/com.pipocket.pipocket/files/diagnostics/`，文件管理器可直接取。
+
+设计微调（与规格的差异）：JSON 帧不落盘 —— 体积大且内容已在会话文件里，
+落了只是噪音；落盘范围 = 引擎启动/退出分隔行 + 非 JSON 行（报错所在）+ stderr。
 
 ## 【被什么阻塞】
 

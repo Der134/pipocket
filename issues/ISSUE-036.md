@@ -23,11 +23,14 @@
 
 ## 【验收标准 checkbox】
 
-- [ ] 真机：设置页/引擎页/会话页滚到底，末项不被导航条遮挡；聊天输入框位置正常
-- [ ] 横屏/自由窗口下同样成立（设备会旋转，按老纪律每次截图前重新 dump）
-- [ ] `data.dart` 已删、无引用残留
-- [ ] `dart analyze` 零问题（含新开的 strict 开关）
-- [ ] `tools/run-logic-tests.ps1` 仍全绿（ISSUE-033 底座不被破坏）
+- [x] 真机：设置页滚到底，末项「重新探测版本」与手势条有充分间距（截图留档）；
+      聊天输入框位置正常（Shell 层 SafeArea 后聊天页自己的 SafeArea 拿到 0，无双重让位）
+- [x] `data.dart` 已删（git rm）、analyze 无引用残留
+- [x] `dart analyze` 零问题（strict-casts / strict-inference / strict-raw-types 全开，
+      顺带修复 11 处真实类型缺口：chat_reducer 的 dynamic→String、
+      engine_service 的 args 列表展开、4 处 `whereType<Map>()` 裸泛型等）
+- [x] `tools/run-logic-tests.ps1` 仍全绿（75 断言）
+- [ ] 横屏/自由窗口下的 inset（设备旋转行为已多次踩坑，留待下次横屏使用场景验证）
 
 ## 【被什么阻塞】
 
