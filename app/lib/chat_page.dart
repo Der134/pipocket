@@ -771,6 +771,24 @@ class _ChatPageState extends State<ChatPage>
       return;
     }
     switch (action) {
+      case 'copyLast':
+        // ISSUE-037：一键复制最后一条有正文的回复。
+        // 为什么不放在"长按正文"上：正文是 SelectableText，长按会被系统的
+        // 文本选择菜单消费（真机实测），App 层手势抢不到 —— 菜单入口无冲突。
+        ChatMessage? last;
+        for (final m in _reducer.msgs.reversed) {
+          if (m.role == 'assistant' &&
+              m.blocks.any((b) => b.kind == 'text' || b.kind == 'error')) {
+            last = m;
+            break;
+          }
+        }
+        if (last == null) {
+          _toast('还没有可复制的回复');
+        } else {
+          await _copyMessage(last);
+        }
+        return;
       case 'rename':
         final ctrl = TextEditingController();
         final name = await showDialog<String>(
@@ -936,6 +954,7 @@ class _ChatPageState extends State<ChatPage>
               icon: Icon(Icons.more_vert, size: 19, color: p.onSurfaceDim),
               onSelected: _onMenu,
               itemBuilder: (_) => const [
+                PopupMenuItem(value: 'copyLast', height: 42, child: Text('复制最后回复', style: TextStyle(fontSize: 13.5))),
                 PopupMenuItem(value: 'rename', height: 42, child: Text('重命名会话', style: TextStyle(fontSize: 13.5))),
                 PopupMenuItem(value: 'clone', height: 42, child: Text('克隆会话', style: TextStyle(fontSize: 13.5))),
                 PopupMenuItem(value: 'export', height: 42, child: Text('导出 HTML', style: TextStyle(fontSize: 13.5))),
