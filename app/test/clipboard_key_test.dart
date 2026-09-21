@@ -6,7 +6,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pipocket/provider_card.dart';
+import 'package:pipocket/key_parse.dart';
 
 void main() {
   group('parsePastedKey 保守性（回归：不许改坏含等号的 key）', () {

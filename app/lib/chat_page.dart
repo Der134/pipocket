@@ -4,12 +4,12 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 
+import 'chat_reducer.dart';
 import 'dir_picker.dart';
 import 'engine_service.dart';
 import 'local_commands.dart';
@@ -18,41 +18,6 @@ import 'settings_manager.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'workspace_manager.dart';
-
-/// 一条渲染块（与 pi 的 content 块一一对应）
-class _Blk {
-  String kind; // text | thinking | tool
-  String text = '';
-  String toolName = '';
-  String args = '';
-  String output = '';
-  String? seconds;
-  bool runningTool = false;
-  bool isError = false;
-
-  /// 打字机效果用的「已显示字符数」（ISSUE-025）。
-  ///
-  /// - `-1` = 不做打字机，整段直接显示（历史消息、工具卡、错误卡、终稿）；
-  /// - `>= 0` = 流式中，逐帧从 0 揭示到 [text] 的长度。
-  ///
-  /// 为什么不直接改 [text]：pi 的 delta 到达是**成批的**（网络分片），
-  /// 一批可能几十上百字符。直接渲染就是"一大块突然出现 + 整屏跳一下"，
-  /// 观感就是用户说的"每行字快速上跳看不清"。把"已收到"和"已显示"分开，
-  /// 显示进度由动画帧控制，才能是连续的打字机效果。
-  int reveal = -1;
-
-  _Blk(this.kind);
-
-  /// 实际渲染用的文本。
-  String get visible =>
-      reveal < 0 || reveal >= text.length ? text : text.substring(0, reveal);
-}
-
-class _Msg {
-  final String role; // user | assistant | system（system = App 本地命令回显）
-  final List<_Blk> blocks = [];
-  _Msg(this.role);
-}
 
 /// 本地命令回显（ISSUE-029 阶段 2）。故意做得比用户/助手消息弱：
 /// 居中小字 + 淡背景 —— 它是 App 的提示，不是对话内容。
@@ -122,21 +87,22 @@ class _ChatPageState extends State<ChatPage>
   final _listCtrl = ScrollController();
   StreamSubscription<Map<String, dynamic>>? _sub;
 
-  final List<_Msg> _msgs = [];
+  /// 事件状态机（ISSUE-033）：消息/块的组装与错误翻译归它，UI 副作用留在本页。
+  final ChatReducer _reducer = ChatReducer();
 
-  /// 本地命令回显（ISSUE-029 阶段 2）。**独立于 [_msgs]**：
-  /// `_msgs` 只装引擎来的消息（会被 `_refreshState` 整体重建），
+  /// 本地命令回显（ISSUE-029 阶段 2）。**独立于 [_reducer.msgs]**：
+  /// 引擎消息会被 `_refreshState` 整体重建，
   /// 这两者在渲染时拼接（见 [build] 里的 `items`）。
   ///
-  /// 为什么不把 note 直接塞进 `_msgs` 就完事：`_refreshState` 会 `clear()` 再重建，
+  /// 为什么不把 note 直接塞进引擎消息列表就完事：`_refreshState` 会 `clear()` 再重建，
   /// 刚看到的"已进入工作区 X"会被刷没。而如果只在 `_refreshState` 里补回，
   /// 又会出现"引擎没跑、没走 refresh 路径时提示根本不显示"的反例 —— 真机上各踩过一次。
   /// 分开存、渲染时拼，两个问题一起消失。上限 [_noticesMax] 条，避免无限增长。
-  final List<_Msg> _notices = [];
+  final List<ChatMessage> _notices = [];
   static const _noticesMax = 12;
 
   /// 渲染用的消息序列 = 引擎消息 + 本地命令回显。
-  List<_Msg> get _items => [..._msgs, ..._notices];
+  List<ChatMessage> get _items => [..._reducer.msgs, ..._notices];
 
   /// `/` 命令模式的补全提示（可发现性：不提示用户不会知道有这些命令）。
   String _cmdQuery = '';
@@ -152,7 +118,6 @@ class _ChatPageState extends State<ChatPage>
   List<Map<String, dynamic>> _models = const [];
   String _stats = '';
   String _sessionId = '';
-  _Msg? _curAssistant;
 
   // ── ISSUE-025：打字机渲染 + 平滑跟随滚动 ───────────────────────────────
   //
@@ -184,9 +149,9 @@ class _ChatPageState extends State<ChatPage>
     return '未配置模型 ▾';
   }
 
-  /// 用户消息回显抑制（ISSUE-012）：本地已渲染的消息在 message_start 回显时跳过；
+  /// 用户消息回显抑制（ISSUE-012）在 [ChatReducer.pendingUserEcho] 里
+  /// （ISSUE-033 起随状态机走）：本地已渲染的消息在 message_start 回显时跳过；
   /// 流式中 steer/followUp 排队的消息则在回显时正式吸收进列表。
-  final List<Map<String, String>> _pendingUserEcho = [];
 
   @override
   void initState() {
@@ -232,14 +197,14 @@ class _ChatPageState extends State<ChatPage>
   /// 每帧做两件事：推进打字机揭示进度、平滑跟随到底部。
   void _onTick(Duration _) {
     var revealed = false;
-    final a = _curAssistant;
+    final a = _reducer.curAssistant;
     if (a != null) {
       for (final b in a.blocks) {
         // 工具卡/已定稿的块不参与揭示
         if (b.kind == 'tool' || b.reveal < 0) continue;
         final target = b.text.length;
         if (b.reveal >= target) continue;
-        b.reveal = (b.reveal + _revealStep(target - b.reveal)).clamp(0, target);
+        b.reveal = (b.reveal + revealStep(target - b.reveal)).clamp(0, target);
         revealed = true;
       }
     }
@@ -249,24 +214,10 @@ class _ChatPageState extends State<ChatPage>
     if (!revealed && !scrolled && !_streaming) _ticker?.stop();
   }
 
-  /// 每帧揭示多少字符（ISSUE-025）。
-  ///
-  /// 两条约束决定这个公式：
-  /// 1. **不能跳**：单帧推进要小到肉眼看不出"块"。下限 6 字符/帧（≈360 字符/秒）
-  ///    是"快速打印"的手感，再大人眼就会看到成块出现。
-  /// 2. **不能落后**：积压按 1/6 比例吃掉，所以追平耗时是 backlog 的**对数级**——
-  ///    实测 500 字符积压约 24 帧（0.4s）、10 万字符约 53 帧（0.9s）。
-  ///    也就是说无论网络一次性塞进来多少字，界面落后都不会超过 1 秒。
-  ///
-  /// 积压 ≤6 时当帧放完：少量积压加任何延迟都只会让"模型打字"变慢，
-  /// 没有任何观感收益。
-  ///
-  /// 节奏性质由 `_scratch/verify-reveal.dart` 断言（纯 dart，可回归）。
-  static int _revealStep(int backlog) {
-    if (backlog <= 6) return backlog;
-    final s = backlog ~/ 6;
-    return s < 6 ? 6 : s;
-  }
+  /// 逐帧揭示多少字符的公式移至 `chat_reducer.dart` 的 [revealStep]
+  /// （ISSUE-033，纯函数可测：`app/test/logic/reveal_test.dart` 断言节奏性质）。
+  /// 原实现里"不能跳（下限 6 字符/帧）+ 不能落后（对数级追平）"两条约束的
+  /// 推导也搬过去了，节奏性质由正式测试断言。
 
   /// 返回是否真正滚动了（用于判断能否停表）。
   bool _followScroll() {
@@ -333,9 +284,11 @@ class _ChatPageState extends State<ChatPage>
       }
       final hist = await _svc.rpc({'type': 'get_entries'}, timeout: const Duration(seconds: 15));
       final entries = (hist['data']?['entries'] as List?) ?? const [];
-      _msgs.clear();
+      _reducer.reset();
       for (final e in entries) {
-        if (e is Map && e['type'] == 'message') _absorbMessage((e['message'] as Map?)?.cast<String, dynamic>());
+        if (e is Map && e['type'] == 'message') {
+          _reducer.absorbMessage((e['message'] as Map?)?.cast<String, dynamic>());
+        }
       }
       await _refreshStats();
       if (mounted) setState(() {});
@@ -357,198 +310,22 @@ class _ChatPageState extends State<ChatPage>
     } catch (_) {}
   }
 
-  /// 把一条 pi message（get_entries 或 message_end）转换为渲染消息
-  void _absorbMessage(Map<String, dynamic>? m) {
-    if (m == null) return;
-    final role = m['role'] as String? ?? '';
-    final content = m['content'];
-    final msg = _Msg(role == 'user' ? 'user' : 'assistant');
-    if (role == 'toolResult') {
-      final b = _Blk('tool')
-        ..toolName = (m['toolName'] as String?) ?? 'tool'
-        ..isError = (m['isError'] as bool?) ?? false
-        ..output = _contentText(content);
-      msg.blocks.add(b);
-    } else if (content is String) {
-      msg.blocks.add(_Blk('text')..text = content);
-    } else if (content is List) {
-      for (final c in content) {
-        final cm = (c as Map).cast<String, dynamic>();
-        switch (cm['type']) {
-          case 'text':
-            msg.blocks.add(_Blk('text')..text = cm['text'] ?? '');
-          case 'thinking':
-            msg.blocks.add(_Blk('thinking')..text = cm['thinking'] ?? '');
-          case 'toolCall':
-            msg.blocks.add(_Blk('tool')
-              ..toolName = cm['name'] ?? ''
-              ..args = const JsonEncoder.withIndent('  ').convert(cm['arguments'] ?? {}));
-        }
-      }
-    }
-    if (msg.blocks.isNotEmpty) _msgs.add(msg);
-  }
-
-  String _contentText(dynamic content) {
-    if (content is List) {
-      return content.whereType<Map>().map((c) => c['text'] ?? '').join();
-    }
-    return content?.toString() ?? '';
-  }
-
+  /// 引擎事件 → UI。状态变更全部在 [ChatReducer.handleEvent] 里完成
+  /// （ISSUE-033，可被纯 dart 测试覆盖），本方法只负责 UI 副作用：
+  /// setState 时机、Ticker、滚动、统计刷新。
   void _onEvent(Map<String, dynamic> e) {
-    final type = e['type'] as String?;
-    if (type == 'message_start') {
-      // 用户消息回显（ISSUE-012）：本地已加的跳过；steer/followUp 排队的正式吸收
-      final m = (e['message'] as Map?)?.cast<String, dynamic>();
-      if (m?['role'] == 'user') {
-        final txt = _contentText(m?['content']);
-        final i = _pendingUserEcho.indexWhere((r) => r['text'] == txt);
-        if (i >= 0) {
-          final mode = _pendingUserEcho.removeAt(i)['mode'];
-          if (mode == 'local') return;
-        }
-        _absorbMessage(m);
-        if (mounted) setState(() {});
-        _scrollDown();
-      }
-      return;
+    final o = _reducer.handleEvent(e);
+    if (o.streamStarted) {
+      setState(() => _streaming = true);
     }
-    if (type == 'message_update') {
-      final ev = (e['assistantMessageEvent'] as Map?)?.cast<String, dynamic>();
-      if (ev == null) return;
-      _ensureAssistant();
-      final idx = (ev['contentIndex'] as num?)?.toInt() ?? 0;
-      // 是否需要**当帧立刻**重绘。文本/思考的增量不置位 —— 它们交给 Ticker
-      // 逐帧揭示（ISSUE-025），这里 setState 反而会把打字机效果打成一块一块。
-      var structural = false;
-      switch (ev['type']) {
-        case 'thinking_start':
-          final b = _blockAt(idx)..kind = 'thinking';
-          if (b.text.isEmpty) b.reveal = 0;
-        case 'thinking_delta':
-          _blockAt(idx).text += (ev['delta'] ?? '') as String;
-        case 'text_start':
-          final b = _blockAt(idx)..kind = 'text';
-          if (b.text.isEmpty) b.reveal = 0;
-        case 'text_delta':
-          _blockAt(idx).text += (ev['delta'] ?? '') as String;
-        case 'toolcall_start':
-          // 工具卡不参与打字机：参数是 JSON，逐字蹦出来反而难读，整段给
-          final b = _blockAt(idx)
-            ..kind = 'tool'
-            ..toolName = (ev['toolName'] ?? '') as String
-            ..runningTool = true
-            ..reveal = -1;
-          b.text = '';
-          structural = true;
-        case 'toolcall_delta':
-          _blockAt(idx).args += (ev['delta'] ?? '') as String;
-          structural = true;
-        case 'toolcall_end':
-          final tc = (ev['toolCall'] as Map?)?.cast<String, dynamic>();
-          _blockAt(idx)
-            ..args = const JsonEncoder.withIndent('  ').convert(tc?['arguments'] ?? {})
-            ..toolName = (tc?['name'] ?? _blockAt(idx).toolName) as String
-            ..reveal = -1;
-          structural = true;
-      }
-      _startTicker(); // 有新内容 → 保证帧驱动在跑
-      if (structural && mounted) setState(() {});
-    } else if (type == 'message_end') {
-      final m = (e['message'] as Map?)?.cast<String, dynamic>();
-      if (m?['role'] == 'assistant') {
-        // message_end 为权威终稿：丢弃增量，直接吸收
-        // ISSUE-025：先把还没揭示完的字符直接放全 —— 终稿是权威内容，
-        // 不能因为动画还没跑完就少显示几个字。
-        for (final b in _curAssistant?.blocks ?? const <_Blk>[]) {
-          b.reveal = -1;
-        }
-        _curAssistant = null;
-        final last = _msgs.isNotEmpty && _msgs.last.role == 'assistant' ? _msgs.last : null;
-        if (last != null) _msgs.removeLast();
-        // ISSUE-022：pi 请求失败时 content 是空数组，错误放在 errorMessage、
-        // stopReason=error 里。直接 _absorbMessage 会因 blocks 为空而整条丢弃
-        // ——用户看到的就是"发出去了、没反应"，这是本 App 最严重的静默失败。
-        final err = m?['errorMessage'] as String?;
-        final failed = err != null || m?['stopReason'] == 'error';
-        if (failed) {
-          final msg = _Msg('assistant');
-          msg.blocks.add(_Blk('error')..text = _friendlyError(err));
-          _msgs.add(msg);
-        } else {
-          _absorbMessage(m);
-        }
-        if (mounted) setState(() {});
-        _scrollDown();
-      }
-    } else if (type == 'tool_execution_end') {
-      for (final msg in _msgs.reversed) {
-        for (final b in msg.blocks) {
-          if (b.kind == 'tool' && b.toolName.isNotEmpty && b.output.isEmpty && b.runningTool) {
-            b.runningTool = false;
-            b.output = _contentText((e['result'] as Map?)?['content']);
-            b.isError = (e['isError'] as bool?) ?? false;
-          }
-        }
-      }
-      if (mounted) setState(() {});
-    } else if (type == 'agent_settled') {
+    if (o.streamEnded) {
       setState(() => _streaming = false);
       _refreshStats();
-    } else if (type == 'agent_start') {
-      setState(() => _streaming = true);
-      _startTicker();
     }
+    if (o.ticker) _startTicker();
+    if (o.structural && mounted) setState(() {});
+    if (o.scroll) _scrollDown();
   }
-
-  /// 把 pi 的原始报错翻译成"下一步该做什么"，原始文本附在后面不吞掉。
-  ///
-  /// 为什么必须翻译：pi 返回的是裸 HTTP 错误（401/402/429…），直接甩给用户
-  /// 等于没信息；而这类错误的处理动作是固定的，可以明确指引。
-  /// 原始错误一律保留在末尾——它是排查依据，不能只留友好文案。
-  String _friendlyError(String? raw) {
-    final r = raw?.trim() ?? '';
-    if (r.isEmpty) return '请求失败，但 pi 未给出具体原因（stopReason=error）。';
-    String action;
-    if (r.contains('401') || r.contains('403') ||
-        r.contains('invalid_authentication') || r.contains('API Key') ||
-        r.contains('Unauthorized')) {
-      action = 'API Key 无效或已过期 → 到「引擎」页重新录入 Key，然后停止并重启引擎使其生效。';
-    } else if (r.contains('402') || r.contains('insufficient') ||
-        r.contains('balance') || r.contains('quota')) {
-      action = '账户余额不足或额度用尽 → 充值后重试。';
-    } else if (r.contains('429') || r.contains('rate') || r.contains('Rate')) {
-      action = '请求过于频繁被限流 → 稍等片刻再试。';
-    } else if (r.contains('500') || r.contains('502') ||
-        r.contains('503') || r.contains('overloaded')) {
-      action = '供应商服务端异常 → 稍后重试，或换一个供应商/模型。';
-    } else if (r.contains('timeout') || r.contains('ETIMEDOUT') ||
-        r.contains('ECONNREFUSED') || r.contains('ENOTFOUND')) {
-      action = '网络不可达或超时 → 检查网络；若用了自定义 Base URL，确认其可访问。';
-    } else {
-      action = '请求失败。';
-    }
-    return '$action\n\n原始错误：$r';
-  }
-
-  void _ensureAssistant() {
-    if (_curAssistant == null) {
-      _curAssistant = _Msg('assistant');
-      _msgs.add(_curAssistant!);
-    }
-  }
-
-  _Blk _blockAt(int index) {
-    final a = _curAssistant!;
-    while (a.blocks.length <= index) {
-      // 新建块默认走打字机（reveal=0）；历史消息里被 _absorbMessage 建的块
-      // 才是整段显示（默认 -1）。两者靠构造函数默认值 + 这里覆盖区分。
-      a.blocks.add(_Blk('text')..reveal = 0);
-    }
-    return a.blocks[index];
-  }
-
 
   /// 模型选择：数据源 get_available_models，选择后 set_model 即时生效
   Future<void> _pickModel() async {
@@ -652,8 +429,8 @@ class _ChatPageState extends State<ChatPage>
   Future<void> _selfTest() async {
     const text = 'Use your bash tool to run: echo hello-pocket-99 then report its output.';
     setState(() {
-      final m = _Msg('user')..blocks.add(_Blk('text')..text = text);
-      _msgs.add(m);
+      final m = ChatMessage('user')..blocks.add(ChatBlock('text')..text = text);
+      _reducer.msgs.add(m);
       _streaming = true;
     });
     _scrollDown();
@@ -671,7 +448,7 @@ class _ChatPageState extends State<ChatPage>
 
   /// 往对话流末尾插一条本地提示（不参与 `_refreshState` 清理）。
   void _note(String text) {
-    _notices.add(_Msg('system')..blocks.add(_Blk('text')..text = text));
+    _notices.add(ChatMessage('system')..blocks.add(ChatBlock('text')..text = text));
     while (_notices.length > _noticesMax) {
       _notices.removeAt(0);
     }
@@ -792,10 +569,10 @@ class _ChatPageState extends State<ChatPage>
       return;
     }
     _input.clear();
-    _pendingUserEcho.add({'text': text, 'mode': 'local'});
+    _reducer.pendingUserEcho.add({'text': text, 'mode': 'local'});
     setState(() {
-      final m = _Msg('user')..blocks.add(_Blk('text')..text = text);
-      _msgs.add(m);
+      final m = ChatMessage('user')..blocks.add(ChatBlock('text')..text = text);
+      _reducer.msgs.add(m);
       _streaming = true;
     });
     _scrollDown();
@@ -838,7 +615,7 @@ class _ChatPageState extends State<ChatPage>
     );
     if (mode == null) return;
     _input.clear();
-    _pendingUserEcho.add({'text': text, 'mode': 'absorb'});
+    _reducer.pendingUserEcho.add({'text': text, 'mode': 'absorb'});
     try {
       await _svc.rpc(
           {'type': 'prompt', 'message': text, 'streamingBehavior': mode});
@@ -847,7 +624,7 @@ class _ChatPageState extends State<ChatPage>
             SnackBar(content: Text(mode == 'steer' ? '已排队（steer，尽快介入）' : '已排队（followUp，等本轮完成）')));
       }
     } catch (e) {
-      _pendingUserEcho.removeWhere((r) => r['text'] == text);
+      _reducer.pendingUserEcho.removeWhere((r) => r['text'] == text);
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('发送失败: $e')));
@@ -962,7 +739,7 @@ class _ChatPageState extends State<ChatPage>
 
   /// 长按用户消息分叉（ISSUE-012 / PRD #10）：
   /// get_fork_messages 按文本匹配 entryId → 确认 → fork 切到新分支。
-  Future<void> _forkFromMessage(_Msg m) async {
+  Future<void> _forkFromMessage(ChatMessage m) async {
     if (!_svc.isRunning || _streaming) return;
     final text = m.blocks.isEmpty ? '' : m.blocks.first.text;
     List<Map<String, dynamic>> points;
@@ -1156,7 +933,7 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
-  Widget _render(BuildContext context, _Msg m) {
+  Widget _render(BuildContext context, ChatMessage m) {
     final p = PaletteScope.of(context);
     // ISSUE-029：本地命令回显（App 自己的提示，不是对话内容）
     if (m.role == 'system') {

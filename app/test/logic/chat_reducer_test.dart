@@ -1,0 +1,244 @@
+// ISSUE-033 正式逻辑测试：ChatReducer 事件状态机（新增覆盖，此前完全没有）。
+//
+// 用合成的 pi 事件 JSON 序列断言完整链路：
+//   get_entries 历史 → 用户回显去重（local 跳过 / absorb 吸收）→ 流式增量组装
+//   （text/thinking/toolcall）→ message_end 权威终稿 → **errorMessage 错误块**
+//   （phase-19 那个"错误被静默丢弃"的回归）→ tool_execution_end 回填 → reset。
+//
+// 运行：dart run app/test/logic/chat_reducer_test.dart（或 tools/run-logic-tests.ps1）
+
+import 'dart:convert';
+import 'dart:io' show exit;
+
+import '../../lib/chat_reducer.dart';
+
+int failures = 0;
+void check(bool ok, String label, [String extra = '']) {
+  if (ok) {
+    print('  PASS  $label');
+  } else {
+    failures++;
+    print('  FAIL  $label $extra');
+  }
+}
+
+ChatMessage? lastOf(ChatReducer r) => r.msgs.isEmpty ? null : r.msgs.last;
+
+void main() {
+  // ── 1. 历史消息吸收（get_entries 路径）──────────────────────────────
+  {
+    final r = ChatReducer();
+    r.absorbMessage({
+      'role': 'user',
+      'content': '帮我看看这个报错',
+    });
+    r.absorbMessage({
+      'role': 'assistant',
+      'content': [
+        {'type': 'thinking', 'thinking': '先看堆栈…'},
+        {'type': 'text', 'text': '这是空指针。'},
+        {'type': 'toolCall', 'name': 'read', 'arguments': {'path': '/a.md'}},
+      ],
+    });
+    r.absorbMessage({
+      'role': 'toolResult',
+      'toolName': 'read',
+      'isError': false,
+      'content': [
+        {'type': 'text', 'text': '文件内容……'},
+      ],
+    });
+    check(r.msgs.length == 3, '历史三条全部吸收');
+    check(r.msgs[0].role == 'user' && r.msgs[0].blocks[0].kind == 'text', 'user 文本块');
+    final asst = r.msgs[1];
+    check(asst.blocks.length == 3 &&
+        asst.blocks[0].kind == 'thinking' &&
+        asst.blocks[1].text == '这是空指针。' &&
+        asst.blocks[2].toolName == 'read', 'assistant 思考/文本/工具三块');
+    check(asst.blocks[2].args.contains('"path"'), 'toolCall 参数为 JSON');
+    check(r.msgs[2].blocks[0].output == '文件内容……' && !r.msgs[2].blocks[0].runningTool,
+        'toolResult 落为工具块且带输出');
+    // 历史消息不做打字机
+    check(r.msgs[1].blocks[1].reveal == -1 && r.msgs[1].blocks[1].visible == '这是空指针。',
+        '历史块整段显示（reveal=-1）');
+  }
+
+  // ── 2. 用户回显去重（ISSUE-012）────────────────────────────────────
+  {
+    final r = ChatReducer();
+    // 本地已渲染（mode=local）→ message_start 回显时跳过
+    r.pendingUserEcho.add({'text': '你好', 'mode': 'local'});
+    r.msgs.add(ChatMessage('user')..blocks.add(ChatBlock('text')..text = '你好'));
+    final o1 = r.handleEvent({
+      'type': 'message_start',
+      'message': {'role': 'user', 'content': '你好'},
+    });
+    check(r.msgs.length == 1 && !o1.structural, 'local 回显被跳过，不产生 UI 副作用');
+    // steer/followUp 排队（mode=absorb）→ 回显时正式吸收
+    r.pendingUserEcho.add({'text': '再看看', 'mode': 'absorb'});
+    final o2 = r.handleEvent({
+      'type': 'message_start',
+      'message': {'role': 'user', 'content': '再看看'},
+    });
+    check(r.msgs.length == 2 && o2.structural && o2.scroll, 'absorb 回显被吸收并要求滚动');
+  }
+
+  // ── 3. 流式增量组装（ISSUE-025 路径）───────────────────────────────
+  {
+    final r = ChatReducer();
+    final o0 = r.handleEvent({'type': 'agent_start'});
+    check(o0.streamStarted && o0.ticker, 'agent_start → streamStarted + ticker');
+
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'text_start', 'contentIndex': 0},
+    });
+    final oDelta = r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'text_delta', 'contentIndex': 0, 'delta': '你好，'},
+    });
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'text_delta', 'contentIndex': 0, 'delta': '世界'},
+    });
+    final a = r.curAssistant!;
+    check(a.blocks[0].text == '你好，世界', 'text_delta 累积');
+    check(a.blocks[0].reveal == 0, '流式块从 0 开始揭示（打字机）');
+    check(!oDelta.structural, '纯文本增量不要求当帧 setState（交给 Ticker）');
+
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'thinking_start', 'contentIndex': 1},
+    });
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'thinking_delta', 'contentIndex': 1, 'delta': '想一下'},
+    });
+    check(a.blocks[1].kind == 'thinking' && a.blocks[1].text == '想一下', 'thinking 块组装');
+
+    final oTool = r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {
+        'type': 'toolcall_start', 'contentIndex': 2, 'toolName': 'bash',
+      },
+    });
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'toolcall_delta', 'contentIndex': 2, 'delta': '{"cmd"'},
+    });
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {
+        'type': 'toolcall_end', 'contentIndex': 2,
+        'toolCall': {'name': 'bash', 'arguments': {'cmd': 'ls'}},
+      },
+    });
+    check(a.blocks[2].kind == 'tool' && a.blocks[2].toolName == 'bash' && a.blocks[2].runningTool,
+        'toolcall_start 置 runningTool');
+    check(a.blocks[2].args == '{\n  "cmd": "ls"\n}', 'toolcall_end 用完整 arguments 覆盖');
+    check(oTool.structural, '工具卡出现要求当帧 setState（不参与打字机）');
+    check(a.blocks[2].reveal == -1, '工具卡不做打字机');
+  }
+
+  // ── 4. message_end 权威终稿 ─────────────────────────────────────────
+  {
+    final r = ChatReducer();
+    r.handleEvent({'type': 'agent_start'});
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'text_start', 'contentIndex': 0},
+    });
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'text_delta', 'contentIndex': 0, 'delta': '半截话…'},
+    });
+    final oEnd = r.handleEvent({
+      'type': 'message_end',
+      'message': {
+        'role': 'assistant',
+        'content': [
+          {'type': 'text', 'text': '完整终稿内容。'},
+        ],
+      },
+    });
+    check(r.msgs.length == 1 && r.msgs[0].blocks[0].text == '完整终稿内容。',
+        '终稿替换增量（组装中的块被丢弃）');
+    check(r.msgs[0].blocks[0].reveal == -1, '终稿 reveal 复位为整段显示');
+    check(oEnd.structural && oEnd.scroll, '终稿要求 setState + 滚动');
+    check(r.curAssistant == null, '终稿后无进行中的 assistant');
+  }
+
+  // ── 5. 错误路径（phase-19 最严重 bug 的回归）────────────────────────
+  {
+    final r = ChatReducer();
+    r.handleEvent({'type': 'agent_start'});
+    final o = r.handleEvent({
+      'type': 'message_end',
+      'message': {
+        'role': 'assistant',
+        'content': [],
+        'stopReason': 'error',
+        'errorMessage': '401 {"error":{"message":"The API Key appears to be invalid"}}',
+      },
+    });
+    check(o.structural, '错误也要求 setState（不能静默丢弃）');
+    check(r.msgs.length == 1 && r.msgs[0].blocks[0].kind == 'error',
+        'errorMessage/stopReason=error → 渲染 error 块');
+    final text = r.msgs[0].blocks[0].text;
+    check(text.contains('API Key 无效或已过期'), '友好归因：401 → 引导重录 key');
+    check(text.contains('原始错误') && text.contains('401'), '原始错误附末尾（不吞排查依据）');
+
+    // stopReason=error 但 errorMessage 为空：也要出错误块
+    final r2 = ChatReducer();
+    r2.handleEvent({
+      'type': 'message_end',
+      'message': {'role': 'assistant', 'content': [], 'stopReason': 'error'},
+    });
+    check(r2.msgs.length == 1 && r2.msgs[0].blocks[0].kind == 'error', '无 errorMessage 的失败同样不丢');
+  }
+
+  // ── 6. tool_execution_end 回填 + agent_settled ─────────────────────
+  {
+    final r = ChatReducer();
+    r.handleEvent({'type': 'agent_start'});
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'toolcall_start', 'contentIndex': 0, 'toolName': 'bash'},
+    });
+    r.handleEvent({
+      'type': 'tool_execution_end',
+      'isError': false,
+      'result': {'content': [
+        {'type': 'text', 'text': 'hello-pocket-99'},
+      ]},
+    });
+    check(r.msgs[0].blocks[0].output == 'hello-pocket-99', '工具输出回填到运行中的工具卡');
+    check(!r.msgs[0].blocks[0].runningTool, '回填后 runningTool=false');
+
+    final oSettled = r.handleEvent({'type': 'agent_settled'});
+    check(oSettled.streamEnded, 'agent_settled → streamEnded（页面刷新统计）');
+  }
+
+  // ── 7. reset ────────────────────────────────────────────────────────
+  {
+    final r = ChatReducer();
+    r.absorbMessage({'role': 'user', 'content': 'x'});
+    r.reset();
+    check(r.msgs.isEmpty && r.curAssistant == null, 'reset 清空消息与进行中状态');
+  }
+
+  // ── 8. friendlyError 映射表 ─────────────────────────────────────────
+  check(friendlyError(null).contains('未给出具体原因'), '空错误兜底文案');
+  check(friendlyError('').contains('未给出具体原因'), '空串兜底');
+  check(friendlyError('402 insufficient balance').contains('充值'), '402 → 充值指引');
+  check(friendlyError('429 rate limited').contains('限流'), '429 → 限流指引');
+  check(friendlyError('503 overloaded').contains('稍后重试'), '5xx → 服务端异常指引');
+  check(friendlyError('ETIMEDOUT').contains('网络不可达'), '网络错误 → 网络指引');
+  check(friendlyError('某种未知错误 XYZ').startsWith('请求失败。'), '未知错误也有兜底且不吞原文');
+
+  if (failures > 0) {
+    print('\nchat_reducer_test: $failures 项失败');
+    exit(1);
+  }
+  print('\nchat_reducer_test: 全部通过');
+}

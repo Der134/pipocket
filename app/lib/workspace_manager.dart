@@ -22,12 +22,12 @@
 library;
 
 import 'dart:io';
-import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'engine_setup.dart';
+import 'workspace_paths.dart' as wp;
 
 class Workspace {
   const Workspace(this.path, {this.recent = false});
@@ -91,15 +91,9 @@ class WorkspaceManager {
 
   // ── 路径计算（纯函数，便于离线验证）────────────────────────────────
 
-  /// 复刻 pi 的 `getDefaultSessionDirPath`：
-  /// `<agentDir>/sessions/--<cwd 去掉开头 /、把 / : \ 换成 ->--`
-  ///
-  /// 必须与 pi 一致，否则种出来的 session 文件会落在 pi 找不到的目录里
-  /// —— 那样切过去之后"新会话写在哪"就跟"会话列表扫哪"对不上了。
-  static String sessionSlug(String cwd) {
-    final stripped = cwd.replaceFirst(RegExp(r'^[/\\]'), '');
-    return '--${stripped.replaceAll(RegExp(r'[/\\:]'), '-')}--';
-  }
+  /// 复刻 pi 的 `getDefaultSessionDirPath` 的 slug（ISSUE-033 起实现移至
+  /// `workspace_paths.dart`，纯函数便于离线测试，本类只做委托）。
+  static String sessionSlug(String cwd) => wp.sessionSlug(cwd);
 
   /// 某个 cwd 对应的 sessions 子目录（绝对路径）。
   Future<Directory> sessionDirFor(String cwd) async {
@@ -138,22 +132,9 @@ class WorkspaceManager {
     return null; // null = 通过
   }
 
-  /// 造一个「空 session」文件的字节内容 + 文件名。
-  ///
-  /// 只有头行就够：pi 的 `SessionManager.open` 只读头行拿 cwd，
-  /// 空会话切过去之后再 `new_session` 就会落在新目录的 sessions 里。
-  /// 版本号必须等于 pi 的 `CURRENT_SESSION_VERSION`（0.85.1 = 3）。
-  static ({String name, String body}) craftSession({required String cwd}) {
-    final now = DateTime.now().toUtc();
-    final iso = now.toIso8601String();
-    final id = _uuidv7(now);
-    final stamp = iso.replaceAll(RegExp(r'[:.]'), '-');
-    return (
-      name: '${stamp}_$id.jsonl',
-      body: '{"type":"session","version":3,"id":"$id",'
-          '"timestamp":"$iso","cwd":${_jsonString(cwd)}}',
-    );
-  }
+  /// 造一个「空 session」文件（实现见 workspace_paths.dart 的 craftSession）。
+  static ({String name, String body}) craftSession({required String cwd}) =>
+      wp.craftSession(cwd: cwd);
 
   /// 在目标 cwd 对应的 sessions 目录里写一个空 session，返回其绝对路径。
   Future<String> seedSession(String cwd) async {
@@ -210,26 +191,5 @@ class WorkspaceManager {
   }
 
   // ── 小工具 ─────────────────────────────────────────────────────────
-
-  static String _jsonString(String s) {
-    final esc = s
-        .replaceAll(r'\', r'\\')
-        .replaceAll('"', r'\"')
-        .replaceAll('\n', r'\n')
-        .replaceAll('\r', r'\r')
-        .replaceAll('\t', r'\t');
-    return '"$esc"';
-  }
-
-  /// uuidv7 形状（48bit 毫秒时间戳 + 版本/variant 位）。
-  /// pi 只用正则 `^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$` 校验，
-  /// 但排序按时间戳，所以保持 v7 前缀更稳妥。
-  static String _uuidv7(DateTime t) {
-    final ms = t.millisecondsSinceEpoch.toRadixString(16).padLeft(12, '0');
-    final rnd = Random();
-    String hex(int n) =>
-        List.generate(n, (_) => rnd.nextInt(16).toRadixString(16)).join();
-    return '${ms.substring(0, 8)}-${ms.substring(8, 12)}-7${hex(3)}'
-        '-8${hex(3)}-${hex(12)}';
-  }
+  // jsonString / uuidv7 已移至 workspace_paths.dart（ISSUE-033，纯函数可测）。
 }
