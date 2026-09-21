@@ -41,6 +41,31 @@
   + `kimi-coding` 加「订阅专用、不接受开放平台 key」显式警示 → 假 key 实测路由正确
 - （批次3）phase-22: ISSUE-024 收尾——模型列表缓存随引擎重启失效修复（换供应商后模型
   不出现）+ 聊天页空态文案写死 `deepseek-v4-flash` 改动态 → 真机全流程 PASS
+- （批次4）phase-23~28: ISSUE-023/025/026/027/028/029（查证与落地，详见各 issue 与 git log）
+- （批次4）phase-29: **ISSUE-030** 引擎生命周期止血——Shell PopScope + `moveTaskToBack` 通道
+  （返回键退后台，不销毁 Activity）+ 引擎退出（含崩溃）时同步关闭前台 Service 通知
+- （批次4）phase-30: **ISSUE-031** 引擎自愈与回前台对账——崩溃指数退避自动重启（1/2/4s，
+  上限 3 次，仅非用户停止；计数只在用户显式启停时归零防 crash-loop）+ `WidgetsBindingObserver`
+  resumed 对账 + 引擎页展示重启次数
+- （批次4）phase-31: **ISSUE-032** 引擎资产版本号——engine_manifest.json（assetVersion=2）+
+  marker 改 JSON + needsUpdate 判定（旧文本 marker 一律按需重装）+ 引擎页 force 重装接线
+  + README bump 纪律
+
+## 真机验收记录（批次4 移动应用工程评审三连，2026-09-21）
+
+评审依据：`docs/app-improvement-plan-2026-09-21.md`（APK 解包统计 + 源码通读）。
+release 54.9MB，同签名覆盖安装（数据保留），真机 Xiaomi Pad 7S Pro：
+
+| 验证项 | 结果 |
+|---|---|
+| ISSUE-032 升级路径 | 旧文本 marker → 「引擎已更新，需重装资产」→ force 重装 → 可启动 ✅ |
+| 引擎启动 | pi pid=27237，PPID=App 主进程；isForeground=true ✅ |
+| ISSUE-030 返回键 | keyevent 4 → App 退后台（topResumed=Launcher），**pi 仍存活** ✅（ISSUE-027 症状消失） |
+| 回前台 | 状态仍「引擎运行中」（reconcile）✅ |
+| 停止路径 | pi 消失 + ServiceRecord 消失（通知同步）+ 6s 无自动重启 ✅ |
+| ISSUE-031 崩溃自愈 kill 模拟 | ⏸ adb shell 无权 kill 应用 uid，真机不可验；逻辑已实现，待 debug 构建/root 设备回归 |
+
+设备当前状态：引擎已停止，凭证保留（deepseek + moonshotai-cn），资产为最新版本（assetVersion=2）。
 
 ## 交付物同步状态（phase-22）
 

@@ -112,3 +112,27 @@ ISSUE-012 的 fork/compact/steer 与 ISSUE-013 的 steering/followUp RPC 共 6 �
 
 未编号的收尾项（非阻塞）：`docs/install.md` 旧版与 `docs/install2.md` 占位清理**已完成**
 （phase-17）。`releases/*.apk` 已随每个 phase 重打（最新含 phase-22）。
+
+## 批次4 候选（2026-09-21 移动应用工程评审产出，**待用户拍板，尚未写规格**）
+
+评审全文：`docs/app-improvement-plan-2026-09-21.md`（基线 git `78eec28`）。
+原则：**先让 App 可信（不死），再让工程可测（能改），最后补功能与观感。**
+
+批次 A「可信」（P0）—— **已完成（phase-29/30/31，真机验证见 docs/progress.md）**：
+
+| 编号 | 标题 | 被什么阻塞 |
+|------|------|-----------|
+| ISSUE-030 | 引擎生命周期止血：返回键改 `moveTaskToBack` + 前台 Service 与引擎真实状态绑定（关掉 ISSUE-027） | 无 ✅ **真机 PASS** |
+| ISSUE-031 | 引擎自愈与回前台对账：`WidgetsBindingObserver` + 崩溃指数退避重启 + `resumed` 时 `get_state` | 030 ✅ **大部分 PASS**（kill 模拟崩溃真机不可验，待回归） |
+| ISSUE-032 | 引擎资产版本号机制：marker 写 JSON（assetVersion/piVersion）+ `needsUpdate` 状态 + 一键重装 | 无 ✅ **真机 PASS（含旧 marker 升级路径）** |
+
+批次 B「底座 + 观感」（P1）：`EventHandler`/`chat_reducer` 抽出 + 收编 3 个 verify 脚本成正式测试、
+拆 `chat_page.dart`、引擎日志落盘 + 诊断导出（含 key 脱敏）、应用名/图标/自适应图标/闪屏/通知图标、
+edge-to-edge 逐页确认、删 `data.dart` 死代码、收紧 lint。
+
+批次 C「功能缺口」（P1/P2）：ISSUE-028 文件插入、复制消息/重新生成、
+长会话渲染优化（`_items` 每帧新建 + itemBuilder 无 key）、一键连通性自检（可关闭 ISSUE-022 剩余回归）、
+会话搜索、无障碍 Semantics。
+
+**明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
+引入第三方插件（项目风格是自写 MethodChannel）、多会话并行（pi 单 runtime 不支持）。

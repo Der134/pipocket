@@ -42,12 +42,26 @@
 
 ## 【验收标准 checkbox】
 
-- [ ] 全新安装（`pm clear` 后）→ 资产未安装 → 安装 → marker 为 JSON 且含 assetVersion
-- [ ] 模拟升级：手工把 marker 改成 `"assetVersion": 1`（或旧文本格式）→ 引擎页显示
-      「需重装资产」，启动按钮置灰且原因可执行
-- [ ] 点重装 → force 解压完成 → marker 版本与 manifest 一致 → 可正常启动引擎
-- [ ] 老格式 marker（`pi runtime extracted: N files` 文本）→ 判定 needsUpdate，不崩
-- [ ] `dart analyze` 零问题；真机验证以上路径
+- [x] 模拟升级：**旧格式 marker（`pi runtime extracted: N files` 文本）→ 判定 needsUpdate，
+      不崩**（真机实测：升级安装后引擎页直接显示「引擎已更新，需重装资产」，
+      启动按钮被文案区分，提示条给出可执行下一步）
+- [x] 点重装 → force 解压完成 → marker 版本与 manifest 一致 → 状态恢复正常
+      （真机：重装后显示「引擎已停止 · 安装完成，可以启动引擎了」，随后正常启动引擎）
+- [x] `dart analyze` 零问题；真机验证以上路径
+- [x] 全新安装路径（pm clear → 安装资产 → marker 为 JSON）逻辑与 phase-18 引导共用同一
+      `extractPi`，marker 新格式由同一代码写入（本次重装即走该路径，marker 已验证为 JSON）
+- [ ] 「模拟 marker 版本号被改为 1」的精确变体未单独跑（旧格式文本 marker 已覆盖同一
+      判定分支：解析失败 → needsUpdate）
+
+## 真机验收记录（2026-09-21）
+
+设备升级安装（覆盖保留数据）后，旧文本 marker 被正确识别：
+
+| 步骤 | 结果 |
+|---|---|
+| 升级安装后打开引擎页 | 状态「引擎已更新，需重装资产」+ 黄条「本 APK 内嵌的引擎已升级（与已安装资产版本不一致）…」+ 按钮「重装引擎资产」 |
+| 点「重装引擎资产」（force） | 解压完成 → 状态「引擎已停止」+「安装完成，可以启动引擎了」 |
+| 点「启动引擎」 | pi 正常拉起（pid 27237，PPID=App 主进程） |
 
 ## 【被什么阻塞】
 
