@@ -7,7 +7,6 @@
 //
 // 运行：dart run app/test/logic/chat_reducer_test.dart（或 tools/run-logic-tests.ps1）
 
-import 'dart:convert';
 import 'dart:io' show exit;
 
 import '../../lib/chat_reducer.dart';
