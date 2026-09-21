@@ -144,9 +144,9 @@ ISSUE-012 的 fork/compact/steer 与 ISSUE-013 的 steering/followUp RPC 共 6 �
 | ISSUE-038 | 长会话渲染优化（脏标记缓存 + ObjectKey） | 037 ✅ |
 | ISSUE-039 | 一键连通性自检（花一次最小调用，用户已同意） | 无 ✅ **真机 PASS（0.9s 回复 OK）** |
 
-剩余小项（**规格待写**，二期）：会话搜索（需扫 session 文件头）、
-图片附件的模型描述实测（等用户日常使用）、 SAF 单目录授权（ISSUE-029 阶段 3）、
-无障碍全面覆盖。
+剩余小项（二期 **已完成**，phase-36，真机验证见 docs/progress.md）：会话搜索（ISSUE-040 ✅）、
+重启策略纯函数化（ISSUE-041 ✅，兜底 ISSUE-031）。仍开放：图片附件的模型描述实测
+（等用户日常使用）、SAF 单目录授权（ISSUE-029 阶段 3，已降级可选）、无障碍全面覆盖。
 
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
 引入第三方插件（项目风格是自写 MethodChannel）、多会话并行（pi 单 runtime 不支持）。

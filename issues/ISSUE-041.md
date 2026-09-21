@@ -24,10 +24,11 @@ Duration? nextRestartDelay({required bool wasRunning, required bool userStopped,
 
 ## 【验收标准 checkbox】
 
-- [ ] `restart_policy_test.dart` 全绿（≥8 断言）
-- [ ] `EngineService._scheduleAutoRestart` 用纯函数判定，行为不变
-- [ ] `dart analyze` 零问题；全部逻辑测试通过
-- [ ] ISSUE-031 的"待回归"标注**不**摘除
+- [x] `restart_policy_test.dart` 全绿（10 断言：1s/2s/4s 退避、第 4 次 null、
+      用户停止/非 running 永不重启、延迟封顶、超界安全）
+- [x] `EngineService._scheduleAutoRestart` 用纯函数判定，行为不变
+- [x] `dart analyze` 零问题；全部逻辑测试通过（6 文件）
+- [x] ISSUE-031 的"待回归"标注**不**摘除（本 issue 只是决策逻辑兜底）
 
 ## 【被什么阻塞】
 
