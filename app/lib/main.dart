@@ -70,7 +70,7 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _index = 0;
   static const _titles = ['引擎', '会话', '聊天', '设置'];
 
@@ -79,6 +79,26 @@ class _ShellState extends State<Shell> {
   // Dart 会清理自己派生的 pi 子进程 → 引擎死、通知还挂着（ISSUE-027 幻觉状态）。
   // canPop:false 只拦"根页面无路可退"的情况；对话框/二级页在栈顶，先消费返回，不受影响。
   static const _native = MethodChannel('pipocket/native');
+
+  @override
+  void initState() {
+    super.initState();
+    // ISSUE-031：回前台对账——后台放久了回来，UI 不能还是离开时的快照
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      EngineService.instance.reconcile();
+    }
+  }
 
   Future<void> _moveToBack() async {
     try {

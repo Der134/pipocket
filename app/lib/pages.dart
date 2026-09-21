@@ -27,6 +27,7 @@ class _ConnectPageState extends State<ConnectPage> {
     super.initState();
     _svc.status.addListener(_onStatus);
     _svc.assetsReady.addListener(_onStatus);
+    _svc.autoRestartCount.addListener(_onStatus); // ISSUE-031：自愈计数
     _svc.refreshAssetsReady(); // ISSUE-022：进入页面即探测资产状态
   }
 
@@ -34,6 +35,7 @@ class _ConnectPageState extends State<ConnectPage> {
   void dispose() {
     _svc.status.removeListener(_onStatus);
     _svc.assetsReady.removeListener(_onStatus);
+    _svc.autoRestartCount.removeListener(_onStatus);
     super.dispose();
   }
 
@@ -107,6 +109,12 @@ class _ConnectPageState extends State<ConnectPage> {
               Text('完全独立运行：引擎内嵌于本 APK，无需电脑与 Termux。'
                     '默认模型 deepseek-v4-flash · 思考档位 off（随资产下发，可在设置中修改）。',
                   style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
+              // ISSUE-031：崩溃自愈计数。>0 表示发生过自动恢复，让用户知道刚才发生了什么
+              if (_svc.autoRestartCount.value > 0) ...[
+                const SizedBox(height: 4),
+                Text('引擎已自动重启 ${_svc.autoRestartCount.value} 次（崩溃后自动恢复）。',
+                    style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+              ],
               // ISSUE-022 首启引导：未装资产时给出明确下一步，消灭"点了没反应"
               if (ready == false && !busy) ...[
                 const SizedBox(height: 10),

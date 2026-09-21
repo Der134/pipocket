@@ -33,6 +33,13 @@ class EngineService {
 
   Process? _proc;
   String? _nodeBin, _cliPath, _home, _libs, _cwd;
+  // ISSUE-031：崩溃自愈状态。
+  // _userStopped：用户主动停止 → 退出回调不再自动重启；
+  // _restartAttempts：本轮崩溃系列已重启次数（上限 3）。
+  // 注意 _restartAttempts 只在用户显式 start()/stop() 时归零——
+  // 如果在自动重启成功时归零，"启动成功→立刻又崩"会无限循环烧电。
+  bool _userStopped = false;
+  int _restartAttempts = 0;
 
   /// 工作目录覆盖（ISSUE-029）：由 WorkspaceManager 在启动前写入。
   ///
@@ -48,6 +55,9 @@ class EngineService {
   final ValueNotifier<EngineStatus> status =
       ValueNotifier(EngineStatus.stopped);
   final ValueNotifier<String?> lastError = ValueNotifier(null);
+
+  /// ISSUE-031：本轮崩溃系列已自动重启的次数（引擎页展示「已自动重启 N 次」）。
+  final ValueNotifier<int> autoRestartCount = ValueNotifier(0);
 
   bool get isRunning => status.value == EngineStatus.running;
   Stream<Map<String, dynamic>> get events => _events.stream;
@@ -76,8 +86,16 @@ class EngineService {
   /// 启动 pi（幂等：已运行则直接返回）。
   /// 成功后自动拉起前台 Service，在通知栏显示"Pi 引擎运行中"，
   /// 告知系统不要杀这个进程。
-  Future<void> start() async {
+  ///
+  /// [userInitiated]：用户点按钮 → true（重置崩溃重启计数）；
+  /// 崩溃自愈调用 → false（保留计数，防止 crash loop 无限烧电）。
+  Future<void> start({bool userInitiated = true}) async {
     if (isRunning || status.value == EngineStatus.starting) return;
+    if (userInitiated) {
+      _userStopped = false;
+      _restartAttempts = 0;
+      autoRestartCount.value = 0;
+    }
     status.value = EngineStatus.starting;
     lastError.value = null;
     try {
@@ -148,7 +166,8 @@ class EngineService {
           .transform(const LineSplitter())
           .listen((l) => stdoutBuf.writeln('[stderr] $l'));
       _proc!.exitCode.then((code) {
-        if (status.value == EngineStatus.running) {
+        final wasRunning = status.value == EngineStatus.running;
+        if (wasRunning) {
           status.value = EngineStatus.crashed;
           lastError.value = 'pi 进程退出（code=$code）';
         }
@@ -162,12 +181,57 @@ class EngineService {
         // 没有天然耦合（Service 侧从不校验引擎死活），Dart 是唯一知情人。
         // 不做的话就是"引擎死了、通知栏还在说运行中"的幻觉状态（ISSUE-027）。
         _fgChannel.invokeMethod<bool>('stopForeground').catchError((_) => false);
+        // ISSUE-031：非用户主动停止 → 指数退避自动重启（1s/2s/4s，上限 3 次）。
+        // 流式中崩溃不保护现场（进程已死无从保护），重启后聊天页经既有
+        // status 监听自行全量刷新。
+        if (wasRunning && !_userStopped) {
+          _scheduleAutoRestart();
+        }
       });
     } catch (e) {
       status.value = EngineStatus.crashed;
       lastError.value = e.toString();
       rethrow;
     }
+  }
+
+  /// ISSUE-031：崩溃自愈——指数退避重启。
+  /// 计数不因重启成功而归零（否则"启动成功→立刻又崩"会无限循环），
+  /// 只在用户显式 start/stop 时归零。
+  void _scheduleAutoRestart() {
+    _restartAttempts++;
+    autoRestartCount.value = _restartAttempts;
+    if (_restartAttempts > 3) {
+      lastError.value =
+          'pi 连续崩溃，已自动重试 3 次仍未恢复。请到「引擎」页查看错误详情，或手动再启动一次。';
+      return;
+    }
+    final delay = Duration(seconds: 1 << (_restartAttempts - 1));
+    Future<void>.delayed(delay, () {
+      // 等待期间用户可能已手动停止——尊重用户意愿，不再拉起。
+      if (_userStopped) return;
+      start(userInitiated: false).catchError((Object e) {
+        // 重启失败也计入次数，下一轮退避更久；start 内部已置 crashed + lastError。
+        if (_restartAttempts <= 3 && !_userStopped) {
+          _scheduleAutoRestart();
+        }
+      });
+    });
+  }
+
+  /// ISSUE-031：回前台对账。App 从后台回到前台时调用：
+  /// ① 引擎在跑 → 发 get_state 验证响应性（进程死了的话 exitCode 回调
+  ///    会负责置 crashed + 关通知，这里只管不把异常抛出去）；
+  /// ② 无条件 touch 一次 status——ValueNotifier 赋同值也会通知监听者，
+  ///    引擎页/聊天页据此刷新到当前真实状态（否则后台一小时回来看到的
+  ///    还是离开时的快照）。
+  Future<void> reconcile() async {
+    if (isRunning) {
+      try {
+        await rpc({'type': 'get_state'});
+      } catch (_) {}
+    }
+    status.value = status.value;
   }
 
   Future<String> _nativeLibDir() async {
@@ -243,6 +307,9 @@ class EngineService {
   /// 停止引擎：先发 abort 命令让 pi 优雅退出，然后 kill 进程，最后关闭前台 Service。
   Future<void> stop() async {
     if (_proc == null) return;
+    _userStopped = true; // ISSUE-031：用户主动停止 → 不触发崩溃自愈
+    _restartAttempts = 0;
+    autoRestartCount.value = 0;
     status.value = EngineStatus.stopped; // 先置位，exit 回调不再标记崩溃
     try {
       _proc!.stdin.writeln(jsonEncode({'type': 'abort'}));
