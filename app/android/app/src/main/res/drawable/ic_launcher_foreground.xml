@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ISSUE-035 自适应图标前景：白色 π（内嵌 pi 引擎，符号即品牌）。
+     108dp 视口，内容控制在中央 66dp 安全区内（30..78），避免被圆形/圆角裁切。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- π：顶横杠 + 左右两腿 -->
+    <path
+        android:fillColor="@color/ic_launcher_fg"
+        android:pathData="M30,36 L78,36 L78,46 L30,46 Z M36,46 L46,46 L46,78 L36,78 Z M62,46 L72,46 L72,74 L62,74 Z"/>
+</vector>

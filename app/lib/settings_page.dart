@@ -51,7 +51,7 @@ class _SettingsPageState extends State<SettingsPage> {
       try {
         final r = await _svc.rpc({'type': 'get_available_models'});
         models = ((r['data']?['models'] as List?) ?? const [])
-            .whereType<Map>()
+            .whereType<Map<dynamic, dynamic>>()
             .map((m) => m.cast<String, dynamic>())
             .toList();
       } catch (_) {}
@@ -526,7 +526,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ((_s['enabledModels'] as List?) ?? const []).join(', '),
             () => _editText(
               '模型轮换范围',
-              ((_s['enabledModels'] ?? const []) as List)
+              ((_s['enabledModels'] ?? const <dynamic>[]) as List<dynamic>)
                   .map((e) => e.toString())
                   .join(', '),
               (v) async {

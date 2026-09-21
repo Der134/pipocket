@@ -335,7 +335,7 @@ class _ChatPageState extends State<ChatPage>
       try {
         final r = await _svc.rpc({'type': 'get_available_models'});
         models = ((r['data']?['models'] as List?) ?? const [])
-            .whereType<Map>()
+            .whereType<Map<dynamic, dynamic>>()
             .map((m) => m.cast<String, dynamic>())
             .toList();
         _models = models;

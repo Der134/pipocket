@@ -1,0 +1,40 @@
+# ISSUE-036 edge-to-edge 底部 inset + 死代码 + 收紧 lint
+
+## 【做什么】
+
+**① edge-to-edge 底部 inset（targetSdk 36 → Android 15+ 强制全屏边到边）**
+
+- 现状：只有聊天页底部做了 `SafeArea`（`chat_page.dart:1075`），引擎页/会话页/设置页的
+  ListView 是裸 `padding: EdgeInsets.all(22)` —— 内容末项会被手势导航条压住。
+- 修法：**在 Shell 层统一解决** —— `main.dart` 的 body 外包
+  `SafeArea(top: false)`，一处改动覆盖四个页面（含 NavigationRail 底部）；
+  聊天页自己的 SafeArea 在外层消费后拿到的剩余 inset 为 0，不会双重让位。
+- 真机截图逐页确认（设置页滚到底、引擎页滚到底、聊天输入框不被压）。
+
+**② 删死代码**
+
+- `app/lib/data.dart` 只剩自身引用（`fakeTools`），phase-11 起就是孤儿 → 删除。
+
+**③ 收紧静态检查**
+
+- `analysis_options.yaml` 在 `flutter_lints` 之上追加
+  `strict-casts` / `strict-inference` / `strict-raw-types`；
+  修掉全部新告警（若 strict-inference 产出大量噪音，可降级只留前两个，但在 issue 里记录取舍）。
+
+## 【验收标准 checkbox】
+
+- [ ] 真机：设置页/引擎页/会话页滚到底，末项不被导航条遮挡；聊天输入框位置正常
+- [ ] 横屏/自由窗口下同样成立（设备会旋转，按老纪律每次截图前重新 dump）
+- [ ] `data.dart` 已删、无引用残留
+- [ ] `dart analyze` 零问题（含新开的 strict 开关）
+- [ ] `tools/run-logic-tests.ps1` 仍全绿（ISSUE-033 底座不被破坏）
+
+## 【被什么阻塞】
+
+ISSUE-033（lint 收紧可能触及 reducer 新文件，先合减少返工）。
+
+## 事实依据
+
+- `main.dart` Shell build（body Row 现状）
+- `chat_page.dart:1075`（唯一的 SafeArea）
+- 评审报告 §2 C2（Android 15+ 对 targetSdk ≥ 35 强制 e2e）

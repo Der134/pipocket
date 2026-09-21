@@ -148,15 +148,15 @@ class ChatReducer {
       msg.blocks.add(ChatBlock('text')..text = content);
     } else if (content is List) {
       for (final c in content) {
-        final cm = (c as Map).cast<String, dynamic>();
+        final cm = (c as Map<dynamic, dynamic>).cast<String, dynamic>();
         switch (cm['type']) {
           case 'text':
-            msg.blocks.add(ChatBlock('text')..text = cm['text'] ?? '');
+            msg.blocks.add(ChatBlock('text')..text = (cm['text'] as String?) ?? '');
           case 'thinking':
-            msg.blocks.add(ChatBlock('thinking')..text = cm['thinking'] ?? '');
+            msg.blocks.add(ChatBlock('thinking')..text = (cm['thinking'] as String?) ?? '');
           case 'toolCall':
             msg.blocks.add(ChatBlock('tool')
-              ..toolName = cm['name'] ?? ''
+              ..toolName = (cm['name'] as String?) ?? ''
               ..args = const JsonEncoder.withIndent('  ').convert(cm['arguments'] ?? {}));
         }
       }
@@ -166,7 +166,10 @@ class ChatReducer {
 
   String contentText(dynamic content) {
     if (content is List) {
-      return content.whereType<Map>().map((c) => c['text'] ?? '').join();
+      return content
+          .whereType<Map<dynamic, dynamic>>()
+          .map((c) => (c['text'] as String?) ?? '')
+          .join();
     }
     return content?.toString() ?? '';
   }

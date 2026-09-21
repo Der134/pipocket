@@ -175,7 +175,7 @@ void main() {
       'type': 'message_end',
       'message': {
         'role': 'assistant',
-        'content': [],
+        'content': <dynamic>[],
         'stopReason': 'error',
         'errorMessage': '401 {"error":{"message":"The API Key appears to be invalid"}}',
       },
@@ -191,7 +191,7 @@ void main() {
     final r2 = ChatReducer();
     r2.handleEvent({
       'type': 'message_end',
-      'message': {'role': 'assistant', 'content': [], 'stopReason': 'error'},
+      'message': {'role': 'assistant', 'content': <dynamic>[], 'stopReason': 'error'},
     });
     check(r2.msgs.length == 1 && r2.msgs[0].blocks[0].kind == 'error', '无 errorMessage 的失败同样不丢');
   }

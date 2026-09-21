@@ -138,7 +138,7 @@ class EngineService {
       // ISSUE-013：App 侧引擎启动参数（设置页「启动参数」类，重启引擎生效）
       final extra = await _readEngineArgs(support.path);
       final extraArgs = <String>[
-        ...?extra['args'] as List?,
+        ...?((extra['args'] as List?)?.map((e) => e.toString())),
         for (final e in ((extra['namedArgs'] as Map?) ?? const {}).entries)
           ...[e.key.toString(), e.value.toString()],
       ];

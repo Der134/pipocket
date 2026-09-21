@@ -73,10 +73,13 @@ class EngineForegroundService : Service() {
         )
 
         // 构建常驻通知：低优先级，不发声不震动，仅在通知栏常驻
+        // ISSUE-035：小图标必须用自绘单色 alpha 图标（白色 π）。
+        // 此前用 android.R.drawable.ic_menu_manage（系统图标），Android 要求
+        // 单色 alpha，系统图标在多数 ROM 上渲染成白色方块。
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Pi 引擎运行中")
             .setContentText("正在运行 pi coding agent，点击返回 App")
-            .setSmallIcon(android.R.drawable.ic_menu_manage)
+            .setSmallIcon(R.drawable.ic_stat_engine)
             .setContentIntent(pendingIntent)
             .setOngoing(true)           // 不可滑动清除
             .setSilent(true)            // 无声无振

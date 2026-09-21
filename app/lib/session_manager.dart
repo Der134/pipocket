@@ -159,7 +159,7 @@ class SessionManager {
     final r = await _svc.rpc({'type': 'get_fork_messages'},
         timeout: const Duration(seconds: 15));
     return ((r['data']?['messages'] as List?) ?? const [])
-        .whereType<Map>()
+        .whereType<Map<dynamic, dynamic>>()
         .map((m) => m.cast<String, dynamic>())
         .toList();
   }

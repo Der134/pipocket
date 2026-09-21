@@ -13,6 +13,12 @@ analyzer:
   exclude:
     - build/**
     - android/**
+  # ISSUE-036：收紧类型检查（flutter_lints 之上）。
+  # strict-inference 若未来产生大量噪音可降级，但 strict-casts / strict-raw-types 保留。
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
   errors:
     # test/logic/ 是纯 dart 逻辑测试（本机 flutter_tester 起不来，见 ISSUE-033），
     # 相对路径 import lib 是刻意设计：脚本要在没有 package 配置的环境下直接 dart run。
