@@ -1,0 +1,209 @@
+/// 引擎日志落盘 + 诊断导出（ISSUE-034）。纯 dart，无 flutter 依赖。
+///
+/// 为什么需要：此前引擎 stdout/stderr 只进内存 `stdoutBuf`，App 一重启就没了；
+/// 排查「某供应商不能用」必须连 adb + 解 APK 里的 pi.tgz 本地复现（phase-19 方法论）。
+/// 落盘后用户只需一键导出诊断包。
+///
+/// 脱敏边界：**日志原文落私有目录不脱敏**（自己排障用，保留全部信息）；
+/// 脱敏只发生在「导出诊断包」时 —— 宁可误伤不可漏（key 流出 = 余额损失）。
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+class EngineLog {
+  EngineLog._();
+
+  static const maxFileBytes = 2 * 1024 * 1024; // 单文件上限 2MB，超过截断重开
+  static const keepDays = 3; // 只保留最近 3 天
+
+  static Directory _dir(String supportPath) =>
+      Directory('$supportPath/logs');
+
+  static File _todayFile(String supportPath) {
+    final d = _dir(supportPath);
+    if (!d.existsSync()) d.createSync(recursive: true);
+    final day = DateTime.now().toIso8601String().substring(0, 10);
+    return File('${d.path}/engine-$day.log');
+  }
+
+  /// 追加一行（时间戳前缀）。**永不抛异常** —— 日志失败不能影响主流程。
+  static void append(String supportPath, String line) {
+    try {
+      final f = _todayFile(supportPath);
+      if (f.existsSync() && f.lengthSync() > maxFileBytes) {
+        f.renameSync('${f.path}.1'); // 覆盖式轮转：最多留一个 .1
+      }
+      final ts = DateTime.now().toIso8601String().substring(11, 19);
+      f.writeAsStringSync('$ts $line\n', mode: FileMode.append);
+    } catch (_) {}
+  }
+
+  /// 引擎启动时的分隔行；顺带清理过期日志（每天最多做一次的时机点）。
+  static void startSection(String supportPath, {String? cwd}) {
+    try {
+      _prune(supportPath);
+      append(supportPath, '════ 引擎启动（cwd=$cwd）════');
+    } catch (_) {}
+  }
+
+  /// 引擎退出行。
+  static void endSection(String supportPath, String reason) {
+    append(supportPath, '════ 引擎退出：$reason ════');
+  }
+
+  static void _prune(String supportPath) {
+    final d = _dir(supportPath);
+    if (!d.existsSync()) return;
+    final cutoff = DateTime.now().subtract(const Duration(days: keepDays));
+    for (final f in d.listSync().whereType<File>()) {
+      final name = f.uri.pathSegments.last;
+      final m = RegExp(r'engine-(\d{4}-\d{2}-\d{2})').firstMatch(name);
+      if (m == null) continue;
+      final day = DateTime.tryParse(m.group(1)!);
+      if (day != null && day.isBefore(cutoff)) {
+        try { f.deleteSync(); } catch (_) {}
+      }
+    }
+  }
+
+  /// 最近 [lines] 行日志（各天文件合并，新→旧取最新）。
+  static List<String> tail(String supportPath, int lines) {
+    try {
+      final d = _dir(supportPath);
+      if (!d.existsSync()) return const [];
+      final files = d
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.log'))
+          .toList()
+        ..sort((a, b) => b.path.compareTo(a.path)); // 文件名含日期，倒序 = 新在前
+      final out = <String>[];
+      for (final f in files) {
+        if (out.length >= lines) break;
+        try {
+          final content = f.readAsStringSync();
+          final ls = content.split('\n')..removeLast(); // 去掉末尾空行
+          out.insertAll(0, ls.length > lines ? ls.sublist(ls.length - lines) : ls);
+        } catch (_) {}
+      }
+      return out.length > lines ? out.sublist(out.length - lines) : out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  // ── 脱敏（只在导出诊断包时使用）────────────────────────────────────
+
+  /// `sk-` 开头的长 token：保留前 5 位便于辨认供应商，其余打码。
+  static final _tokenRe = RegExp(r'(sk-[A-Za-z0-9_\-]{4})[A-Za-z0-9_\-]{6,}');
+
+  /// `Bearer <token>` / `Authorization` 头。
+  static final _bearerRe = RegExp(r'(Bearer\s+)\S+', caseSensitive: false);
+
+  /// JSON 里的凭证字段（"key": "..." / "apiKey" / "api_key"）。
+  static final _jsonSecretRe =
+      RegExp(r'("(?:key|apiKey|api_key|token|password)"\s*:\s*")([^"]*)(")');
+
+  /// 单行脱敏。宁可误伤不可漏。
+  static String redactLine(String s) {
+    var r = s.replaceAllMapped(_jsonSecretRe, (m) => '${m.group(1)}***${m.group(3)}');
+    r = r.replaceAllMapped(_tokenRe, (m) => '${m.group(1)}***');
+    r = r.replaceAllMapped(_bearerRe, (m) => '${m.group(1)}***');
+    return r;
+  }
+
+  /// 组装并写出诊断包，返回文件绝对路径（失败抛异常，由调用方展示）。
+  static Future<String> exportDiagnostics({
+    required String supportPath,
+    required String outDirPath,
+    required Map<String, String?> info,
+  }) async {
+    final outDir = Directory(outDirPath);
+    if (!outDir.existsSync()) outDir.createSync(recursive: true);
+    final ts = DateTime.now().toIso8601String().replaceAll(RegExp(r'[:.]'), '-');
+    final f = File('${outDir.path}/diagnostics-$ts.txt');
+
+    final buf = StringBuffer();
+    buf.writeln('PiPocket 诊断包');
+    for (final e in info.entries) {
+      buf.writeln('${e.key}: ${e.value ?? '（无）'}');
+    }
+    buf.writeln('导出时间: ${DateTime.now().toIso8601String()}');
+    buf.writeln();
+    buf.writeln('════ 引擎日志（最近 400 行，已脱敏）════');
+    for (final line in tail(supportPath, 400)) {
+      buf.writeln(redactLine(line));
+    }
+    buf.writeln();
+    buf.writeln('════ settings.json（已脱敏）════');
+    buf.writeln(_redactedJsonFile('$supportPath/pihome/settings.json'));
+    buf.writeln();
+    buf.writeln('════ auth.json（只列供应商 id，凭证绝不入包）════');
+    buf.writeln(_providerIds('$supportPath/pihome/auth.json'));
+    buf.writeln();
+    buf.writeln('════ models.json（只列供应商 id 与 baseUrl）════');
+    buf.writeln(_modelRoutes('$supportPath/pihome/models.json'));
+    buf.writeln();
+    buf.writeln('════ engine_args.json（启动参数，已脱敏）════');
+    buf.writeln(_redactedJsonFile('$supportPath/engine_args.json'));
+
+    await f.writeAsString(buf.toString(), flush: true);
+    return f.path;
+  }
+
+  static String _redactedJsonFile(String path) {
+    try {
+      final f = File(path);
+      if (!f.existsSync()) return '（不存在）';
+      // 解析后再逐字段脱敏，保证合法 JSON 输出
+      final obj = jsonDecode(f.readAsStringSync());
+      return const JsonEncoder.withIndent('  ').convert(_redactJson(obj));
+    } catch (_) {
+      return '（读取失败）';
+    }
+  }
+
+  static dynamic _redactJson(dynamic o) {
+    if (o is Map) {
+      return o.map((k, v) {
+        final key = k.toString().toLowerCase();
+        if (v is String &&
+            (key == 'key' || key == 'apikey' || key == 'api_key' ||
+                key == 'token' || key == 'password')) {
+          return MapEntry(k, '***（长度 ${v.length}）');
+        }
+        return MapEntry(k, _redactJson(v));
+      });
+    }
+    if (o is List) return o.map(_redactJson).toList();
+    return o;
+  }
+
+  static String _providerIds(String path) {
+    try {
+      final f = File(path);
+      if (!f.existsSync()) return '（不存在）';
+      final obj = jsonDecode(f.readAsStringSync());
+      if (obj is Map) return '已配置供应商: ${obj.keys.join(', ')}';
+      return '（格式异常）';
+    } catch (_) {
+      return '（读取失败）';
+    }
+  }
+
+  static String _modelRoutes(String path) {
+    try {
+      final f = File(path);
+      if (!f.existsSync()) return '（不存在）';
+      final obj = jsonDecode(f.readAsStringSync());
+      final provs = obj is Map ? obj['providers'] : null;
+      if (provs is! Map || provs.isEmpty) return '（无自定义路由）';
+      return provs.entries
+          .map((e) => '${e.key}: ${e.value is Map ? (e.value['baseUrl'] ?? '（默认）') : '（格式异常）'}')
+          .join('\n');
+    } catch (_) {
+      return '（读取失败）';
+    }
+  }
+}

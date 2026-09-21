@@ -16,7 +16,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'engine_log.dart';
 import 'engine_setup.dart';
+import 'workspace_manager.dart';
 
 enum EngineStatus { stopped, starting, running, crashed }
 
@@ -32,7 +34,7 @@ class EngineService {
   static final EngineService instance = EngineService._();
 
   Process? _proc;
-  String? _nodeBin, _cliPath, _home, _libs, _cwd;
+  String? _nodeBin, _cliPath, _home, _libs, _cwd, _supportPath;
   // ISSUE-031：崩溃自愈状态。
   // _userStopped：用户主动停止 → 退出回调不再自动重启；
   // _restartAttempts：本轮崩溃系列已重启次数（上限 3）。
@@ -112,6 +114,10 @@ class EngineService {
       // pi 在哪个目录启动，哪个目录就是「项目」—— 会话按 cwd 分组存储、
       // 工具的相对路径基准也是它。
       _cwd = cwdOverride ?? support.path;
+      _supportPath = support.path;
+      // ISSUE-034：引擎日志落盘（私有目录 logs/，按天滚动）。
+      // 排查"某供应商不能用"不再必须连 adb。
+      EngineLog.startSection(support.path, cwd: _cwd);
       // 工作目录必须存在：不存在就直接给可读错误。
       // 不这么做的话 `Process.start(workingDirectory: 不存在)` 抛出来的
       // FileSystemException 文案跟"目录不存在"毫无关系（ISSUE-023 踩过一次）。
@@ -170,12 +176,20 @@ class EngineService {
       _proc!.stderr
           .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
-          .listen((l) => stdoutBuf.writeln('[stderr] $l'));
+          .listen((l) {
+        stdoutBuf.writeln('[stderr] $l');
+        final sp = _supportPath;
+        if (sp != null) EngineLog.append(sp, '[stderr] $l');
+      });
       _proc!.exitCode.then((code) {
         final wasRunning = status.value == EngineStatus.running;
         if (wasRunning) {
           status.value = EngineStatus.crashed;
           lastError.value = 'pi 进程退出（code=$code）';
+        }
+        final sp = _supportPath;
+        if (sp != null) {
+          EngineLog.endSection(sp, wasRunning ? '异常退出 code=$code' : '已停止 code=$code');
         }
         for (final c in _pending.values) {
           if (!c.isCompleted) {
@@ -285,6 +299,10 @@ class EngineService {
       obj = jsonDecode(line) as Map<String, dynamic>;
     } catch (_) {
       stdoutBuf.writeln(line);
+      // ISSUE-034：非 JSON 行落盘 —— 引擎的报错/警告都在这里。
+      // JSON 帧不落盘：体积大且内容已在会话文件里，落了只是噪音。
+      final sp = _supportPath;
+      if (sp != null) EngineLog.append(sp, line);
       return;
     }
     if (obj['type'] == 'response' && obj['id'] != null) {
@@ -517,5 +535,23 @@ class EngineService {
     } catch (e) {
       return {'version': null, 'error': '$e'};
     }
+  }
+
+  /// ISSUE-034：导出诊断包（日志 + 配置快照，key 已脱敏）。
+  /// 输出到 App 专属外部目录（文件管理器可见、无需权限），返回文件绝对路径。
+  Future<String> exportDiagnostics() async {
+    final support = await EngineSetup.supportDir();
+    final outRoot = await WorkspaceManager.instance.appExternalDir();
+    final st = await EngineSetup.assetsStatus();
+    return EngineLog.exportDiagnostics(
+      supportPath: support.path,
+      outDirPath: '$outRoot/diagnostics',
+      info: {
+        '内嵌引擎': '${st.piVersion ?? '未知'}（资产版本 ${st.markerVersion ?? '未知'}）',
+        '当前工作区': cwdOverride ?? '（未设置，用 App 私有目录）',
+        '引擎状态': status.value.name,
+        '系统': Platform.operatingSystemVersion,
+      },
+    );
   }
 }

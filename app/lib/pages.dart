@@ -205,8 +205,10 @@ class _EngineProbeTile extends StatefulWidget {
 
 class _EngineProbeTileState extends State<_EngineProbeTile> {
   final probe = EngineProbe();
+  final svc = EngineService.instance;
   bool running = false;
   bool installing = false;
+  bool exporting = false;
   String installMsg = '';
   bool? ok;
 
@@ -227,6 +229,28 @@ class _EngineProbeTileState extends State<_EngineProbeTile> {
       if (mounted) setState(() => installMsg = '失败: $e');
     } finally {
       if (mounted) setState(() => installing = false);
+    }
+  }
+
+  /// ISSUE-034：一键导出诊断包（引擎日志 + 配置快照，key 已脱敏）。
+  /// 用户报障从"连 adb 复现"降为"发一个文件"。
+  Future<void> _exportDiagnostics() async {
+    setState(() => exporting = true);
+    try {
+      final path = await svc.exportDiagnostics();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('诊断包已导出（key 已脱敏）：\n$path'),
+          duration: const Duration(seconds: 6),
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('导出失败：$e')));
+      }
+    } finally {
+      if (mounted) setState(() => exporting = false);
     }
   }
 
@@ -251,6 +275,13 @@ class _EngineProbeTileState extends State<_EngineProbeTile> {
               icon: Icon(Icons.download_outlined, size: 18, color: p.accent),
               label: Text(installing ? '安装中…' : '安装引擎资产', style: TextStyle(color: p.accent)),
               onPressed: installing ? null : _install,
+            ),
+            const SizedBox(width: 10),
+            // ISSUE-034：一键诊断导出
+            OutlinedButton.icon(
+              icon: Icon(Icons.bug_report_outlined, size: 18, color: p.accent),
+              label: Text(exporting ? '导出中…' : '导出诊断包', style: TextStyle(color: p.accent)),
+              onPressed: exporting ? null : _exportDiagnostics,
             ),
             const SizedBox(width: 10),
             Expanded(child: Text(installMsg, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim))),

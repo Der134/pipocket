@@ -1,0 +1,46 @@
+# ISSUE-034 引擎日志落盘 + 一键诊断导出（key 脱敏）——排查不再依赖 adb
+
+## 【做什么】
+
+现状：引擎 stdout/stderr 只进内存 `stdoutBuf`（`engine_service.dart:46`），App 一重启就没了；
+每次排查「某供应商不能用」都要连 adb + 解 APK 里的 pi.tgz 本地复现（phase-19 方法论）。
+用户侧完全没有自助手段。
+
+**① 引擎日志落盘（`lib/engine_log.dart`，纯 dart）**
+
+- 位置：`<support>/logs/engine-YYYYMMDD.log`（私有目录，不占共享存储）。
+- 写入点：`EngineService.start()` 起一条"=== 启动（cwd=…）==="分隔；
+  stdout/stderr 每行落盘（stderr 带 `[stderr]` 前缀，与 cliLog 同格式）；崩溃时落退出码。
+- 滚动：按天分文件；单文件超 2MB 截断重开；启动时清理 3 天前的旧文件。
+- **落盘原文不做脱敏**（私有目录 + 自己用），脱敏只在导出时做。
+
+**② 一键诊断导出**
+
+- 引擎页自检卡加「导出诊断包」按钮（与「运行」同排）。
+- 收集：最近 400 行引擎日志 + `settings.json` 全文（脱敏后）+ auth.json **只取供应商 id 列表**
+  （key 绝不进包）+ models.json 的 baseUrl 配置（脱敏）+ 当前工作区/引擎版本（manifest）
+  + `Platform.operatingSystemVersion` + 导出时间。
+- 输出：`<appExternalFilesDir>/diagnostics/diagnostics-<时间戳>.txt`，snackbar 显示完整路径
+  （用户可用文件管理器取走/分享）。不申请新权限、不走分享 intent（保持零插件）。
+- **脱敏规则**（导出时统一过一遍，宁可误伤不可漏）：
+  - `sk-` 开头的长 token → 保留前 5 字符 + `***`；
+  - `Bearer <token>` / `Authorization` 头 → `***`；
+  - auth.json / models.json 一律**结构化取字段后重组**，敏感字段根本不进包。
+
+## 【验收标准 checkbox】
+
+- [ ] 启动引擎 → logs/ 出现当天日志，含启动分隔行与非 JSON 的引擎输出
+- [ ] 构造一次错误请求（假 key 走 probe 脚本思路或拔网线）→ 错误行在日志里可查
+- [ ] 点「导出诊断包」→ 文件生成、路径在 snackbar 可见；**包内 grep 不到任何 key 原文**
+- [ ] 3 天前的旧日志被清理（可手工放一个旧文件验证）
+- [ ] `dart analyze` 零问题
+
+## 【被什么阻塞】
+
+ISSUE-033（同批改动 chat_page/engine_service 邻近区域，先合避免冲突）。
+
+## 事实依据
+
+- `engine_service.dart:46`（stdoutBuf 内存态）、`:142-149`（stdout/stderr 流挂接点）
+- `pages.dart` 自检卡（「内嵌引擎自检（实验）」区域，导出按钮的接线点）
+- 相位-19 方法论（`_scratch/probe-kimi.mjs`）——本 issue 把"复现"的用户侧成本从 adb 降到一次点击
