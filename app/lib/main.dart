@@ -1,4 +1,5 @@
-/// PiPocket 壳：NavigationRail 平板布局 + 四页切换 + 主题状态（亮度×种子色）。
+/// PiPocket 壳：自适应导航（宽屏 NavigationRail / 窄屏<700dp 底部 NavigationBar）
+/// + 四页切换 + 主题状态（亮度×种子色）。
 /// 聊天页已真实接线（ISSUE-019），其余页按依赖逐页接入引擎。
 library;
 
@@ -118,30 +119,58 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _moveToBack();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          title: Text(_titles[_index], style: TextStyle(color: p.onSurface, fontSize: 18)),
-          actions: [
-            const Padding(padding: EdgeInsets.only(right: 10), child: Center(child: StatusDot(color: Color(0xFF3FB950)))),
-            const SizedBox(width: 10),
-          ],
-        ),
-        body: Row(children: [
-          NavigationRail(
-            backgroundColor: p.surfaceAlt,
-            selectedIndex: _index,
-            onDestinationSelected: (i) => setState(() => _index = i),
-            labelType: NavigationRailLabelType.all,
-            destinations: const [
-              NavigationRailDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: Text('引擎')),
-              NavigationRailDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history_edu), label: Text('会话')),
-              NavigationRailDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: Text('聊天')),
-              NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('设置')),
-            ],
-          ),
-          Expanded(child: pages[_index]),
-        ]),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // ui-spec §1：窄屏（<700dp）把左侧 NavigationRail 折叠为底部 NavigationBar。
+          // 手机（如 OPPO 360dp）侧栏会吃掉 80dp 宽，剩下不到 280dp 把内容挤到屏幕外；
+          // 平板/宽屏保持 rail。四页与 rail/NavigationBar 共享同一 _index。
+          final narrow = constraints.maxWidth < 700;
+          return Scaffold(
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              title: Text(_titles[_index], style: TextStyle(color: p.onSurface, fontSize: 18)),
+              actions: [
+                const Padding(padding: EdgeInsets.only(right: 10), child: Center(child: StatusDot(color: Color(0xFF3FB950)))),
+                const SizedBox(width: 10),
+              ],
+            ),
+            // ISSUE-036：targetSdk 36 → Android 15+ 强制 edge-to-edge。
+            // 底部 inset 在 Shell 层统一消费一处解决四个页面（含 rail）；
+            // 聊天页自己的 SafeArea 在这里消费后剩余为 0，不会双重让位。
+            body: SafeArea(
+              top: false,
+              child: narrow
+                  ? pages[_index]
+                  : Row(children: [
+                      NavigationRail(
+                        backgroundColor: p.surfaceAlt,
+                        selectedIndex: _index,
+                        onDestinationSelected: (i) => setState(() => _index = i),
+                        labelType: NavigationRailLabelType.all,
+                        destinations: const [
+                          NavigationRailDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: Text('引擎')),
+                          NavigationRailDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history_edu), label: Text('会话')),
+                          NavigationRailDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: Text('聊天')),
+                          NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('设置')),
+                        ],
+                      ),
+                      Expanded(child: pages[_index]),
+                    ]),
+            ),
+            bottomNavigationBar: !narrow
+                ? null
+                : NavigationBar(
+                    selectedIndex: _index,
+                    onDestinationSelected: (i) => setState(() => _index = i),
+                    destinations: const [
+                      NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: '引擎'),
+                      NavigationDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history_edu), label: '会话'),
+                      NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: '聊天'),
+                      NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: '设置'),
+                    ],
+                  ),
+          );
+        },
       ),
     );
   }

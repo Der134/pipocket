@@ -148,5 +148,11 @@ ISSUE-012 的 fork/compact/steer 与 ISSUE-013 的 steering/followUp RPC 共 6 �
 重启策略纯函数化（ISSUE-041 ✅，兜底 ISSUE-031）。仍开放：图片附件的模型描述实测
 （等用户日常使用）、SAF 单目录授权（ISSUE-029 阶段 3，已降级可选）、无障碍全面覆盖。
 
+手机适配（2026-09-22 用户报「OPPO 上按钮错位」，**已完成**，phase-42）：
+
+| 编号 | 标题 | 被什么阻塞 |
+|------|------|-----------|
+| ISSUE-042 | 手机窄屏自适应：<700dp 底部 NavigationBar + 各页行改 Wrap（ui-spec §1 落地） | 无 ✅ **OPPO 360dp 四页真机 PASS** |
+
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
 引入第三方插件（项目风格是自写 MethodChannel）、多会话并行（pi 单 runtime 不支持）。

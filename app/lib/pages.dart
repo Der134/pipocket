@@ -115,13 +115,21 @@ class _ConnectPageState extends State<ConnectPage> {
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                StatusDot(color: dotColor),
-                const SizedBox(width: 10),
-                Text(statusText, style: TextStyle(fontWeight: FontWeight.w600, color: p.onSurface)),
-                const Spacer(),
-                Text('node 26.4.0 · pi 0.85.1（内置）', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
-              ]),
+              // 窄屏（手机 360dp）下这一行放不下状态 + 版本号：用 Wrap，
+              // 版本号自动折到下一行，不再被裁到屏幕外。
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 4,
+                children: [
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    StatusDot(color: dotColor),
+                    const SizedBox(width: 10),
+                    Text(statusText, style: TextStyle(fontWeight: FontWeight.w600, color: p.onSurface)),
+                  ]),
+                  Text('node 26.4.0 · pi 0.85.1（内置）', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+                ],
+              ),
               const SizedBox(height: 6),
               Text('完全独立运行：引擎内嵌于本 APK，无需电脑与 Termux。'
                     '默认模型 deepseek-v4-flash · 思考档位 off（随资产下发，可在设置中修改）。',
@@ -159,28 +167,36 @@ class _ConnectPageState extends State<ConnectPage> {
                 Text(_installMsg, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
               ],
               const SizedBox(height: 10),
-              Row(children: [
-                if (_svc.lastError.value != null)
-                  Expanded(child: Text('错误：${_svc.lastError.value}', style: TextStyle(fontSize: 11.5, color: p.danger))),
-                const Spacer(),
-                if (notReady)
-                  OutlinedButton.icon(
-                    icon: Icon(Icons.download_outlined, size: 18, color: p.accent),
-                    label: Text(
-                        _installing
-                            ? (needsUpdate ? '重装中…' : '安装中…')
-                            : (needsUpdate ? '重装引擎资产' : '安装引擎资产'),
-                        style: TextStyle(color: p.accent)),
-                    onPressed: _installing ? null : _installAssets,
+              // 错误文本单独一行（长错误不再把按钮挤出屏幕）
+              if (_svc.lastError.value != null) ...[
+                Text('错误：${_svc.lastError.value}', style: TextStyle(fontSize: 11.5, color: p.danger)),
+                const SizedBox(height: 8),
+              ],
+              // 窄屏按钮换行：Wrap 放不下自动折行，不再右侧裁切「启动引擎」。
+              Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (notReady)
+                    OutlinedButton.icon(
+                      icon: Icon(Icons.download_outlined, size: 18, color: p.accent),
+                      label: Text(
+                          _installing
+                              ? (needsUpdate ? '重装中…' : '安装中…')
+                              : (needsUpdate ? '重装引擎资产' : '安装引擎资产'),
+                          style: TextStyle(color: p.accent)),
+                      onPressed: _installing ? null : _installAssets,
+                    ),
+                  OutlinedButton(
+                    onPressed: !canStart
+                        ? null
+                        : (busy ? () => _svc.stop() : _startEngine),
+                    child: Text(busy ? '停止' : '启动引擎'),
                   ),
-                if (notReady) const SizedBox(width: 8),
-                OutlinedButton(
-                  onPressed: !canStart
-                      ? null
-                      : (busy ? () => _svc.stop() : _startEngine),
-                  child: Text(busy ? '停止' : '启动引擎'),
-                ),
-              ]),
+                ],
+              ),
             ]),
           ),
         ),
@@ -331,36 +347,38 @@ class _EngineProbeTileState extends State<_EngineProbeTile> {
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Text('内嵌引擎自检（实验）', style: TextStyle(fontSize: 13.5, color: p.onSurface, fontWeight: FontWeight.w600)),
-            const Spacer(),
-            if (ok != null)
+            Expanded(child: Text('内嵌引擎自检（实验）', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: p.onSurface, fontWeight: FontWeight.w600))),
+            if (ok != null) ...[
+              const SizedBox(width: 8),
               Icon(ok! ? Icons.check_circle : Icons.cancel, size: 18, color: ok! ? p.ok : p.danger),
+            ],
             const SizedBox(width: 8),
             OutlinedButton(onPressed: running ? null : _run, child: Text(running ? '运行中…' : '运行')),
           ]),
           const SizedBox(height: 6),
-          Row(children: [
+          // 窄屏下三个按钮换行（原来会被右侧裁掉「连通性自检」）。
+          Wrap(spacing: 10, runSpacing: 8, children: [
             OutlinedButton.icon(
               icon: Icon(Icons.download_outlined, size: 18, color: p.accent),
               label: Text(installing ? '安装中…' : '安装引擎资产', style: TextStyle(color: p.accent)),
               onPressed: installing ? null : _install,
             ),
             // ISSUE-028：不需要；ISSUE-034/039：诊断导出 + 连通性自检
-            const SizedBox(width: 10),
             OutlinedButton.icon(
               icon: Icon(Icons.bug_report_outlined, size: 18, color: p.accent),
               label: Text(exporting ? '导出中…' : '导出诊断包', style: TextStyle(color: p.accent)),
               onPressed: exporting ? null : _exportDiagnostics,
             ),
-            const SizedBox(width: 10),
             OutlinedButton.icon(
               icon: Icon(Icons.network_check, size: 18, color: p.accent),
               label: Text(checking ? '自检中…' : '连通性自检', style: TextStyle(color: p.accent)),
               onPressed: checking ? null : _connectivityCheck,
             ),
-            const SizedBox(width: 10),
-            Expanded(child: Text(installMsg, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim))),
           ]),
+          if (installMsg.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(installMsg, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+          ],
           const SizedBox(height: 6),
           Container(
             width: double.infinity,

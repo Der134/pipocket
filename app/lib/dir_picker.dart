@@ -198,10 +198,9 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
           Text('要让引擎在 /sdcard 下任意目录工作，必须先授权（侧载应用无上架限制）。',
               style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim, height: 1.5)),
           const SizedBox(height: 8),
-          Row(children: [
+          Wrap(spacing: 8, runSpacing: 4, children: [
             FilledButton.tonal(
                 onPressed: _requestAccess, child: const Text('去授权')),
-            const SizedBox(width: 8),
             TextButton(onPressed: _recheck, child: const Text('已授权，重新检测')),
           ]),
         ]),

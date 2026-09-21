@@ -552,29 +552,40 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ]),
         _group('内置工具（重启引擎生效）', [
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            childAspectRatio: 3.4,
-            mainAxisSpacing: 4,
-            crossAxisSpacing: 28,
-            children: [
-              for (final e in _tools.entries)
-                Row(children: [
-                  Text(e.key,
-                      style: TextStyle(fontSize: 13.5, color: p.onSurface)),
-                  const Spacer(),
-                  Switch(
-                    value: e.value,
-                    onChanged: (v) async {
-                      await _settings.setToolEnabled(e.key, v);
-                      final t = await _settings.toolStates();
-                      if (mounted) setState(() => _tools = t);
-                    },
-                  ),
-                ]),
-            ],
+          // 手机窄屏（卡内 <460dp）改单列：2 列时每格只剩 ~88dp，
+          // Switch 单个就要 52dp，工具名放不下 → 开关互相压字（OPPO 实测）。
+          SizedBox(
+            width: double.infinity,
+            child: LayoutBuilder(builder: (context, c) {
+              final twoCol = c.maxWidth >= 460;
+              final cell = twoCol ? (c.maxWidth - 28) / 2 - 1 : c.maxWidth;
+              return Wrap(
+                spacing: 28,
+                runSpacing: 4,
+                children: [
+                  for (final e in _tools.entries)
+                    SizedBox(
+                      width: cell,
+                      child: Row(children: [
+                        Expanded(
+                          child: Text(e.key,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13.5, color: p.onSurface)),
+                        ),
+                        Switch(
+                          value: e.value,
+                          onChanged: (v) async {
+                            await _settings.setToolEnabled(e.key, v);
+                            final t = await _settings.toolStates();
+                            if (mounted) setState(() => _tools = t);
+                          },
+                        ),
+                      ]),
+                    ),
+                ],
+              );
+            }),
           ),
           _note('关闭中的工具下次启动不再注册（--no-builtin-tools / --exclude-tools '
               '等高级排除可用 defaultTools 全覆盖，不单独提供）。'),
@@ -778,9 +789,8 @@ class _SettingsPageState extends State<SettingsPage> {
         ]),
         _group('外观', [
           Row(children: [
-            Text('App 主题颜色',
-                style: TextStyle(fontSize: 14, color: p.onSurface)),
-            const Spacer(),
+            Expanded(child: Text('App 主题颜色',
+                style: TextStyle(fontSize: 14, color: p.onSurface))),
             TextButton.icon(
               icon: Icon(Icons.palette_outlined, size: 18, color: p.accent),
               label: Text('选取颜色', style: TextStyle(color: p.accent)),

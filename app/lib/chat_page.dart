@@ -934,17 +934,27 @@ class _ChatPageState extends State<ChatPage>
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
-        child: Row(children: [
-          ModelChip(
-            label: _modelChipLabel,
-            selected: !_modelUnknown,
-            onTap: _pickModel,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // 窄屏（手机）下 chip + 用量放不下：用 Wrap 折行，
+          // 右侧 ⋯ 菜单固定不被挤出屏幕。
+          Expanded(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ModelChip(
+                  label: _modelChipLabel,
+                  selected: !_modelUnknown,
+                  onTap: _pickModel,
+                ),
+                ModelChip(label: '思考:$_thinking ▾', onTap: _pickThinking),
+                Text(_stats, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+                if (!_svc.isRunning)
+                  GestureDetector(onTap: _refreshState, child: Text('启动引擎后可用', style: TextStyle(fontSize: 12, color: p.danger))),
+              ],
+            ),
           ),
-          const SizedBox(width: 8),
-          ModelChip(label: '思考:$_thinking ▾', onTap: _pickThinking),
-          const SizedBox(width: 8),
-          Text(_stats, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
-          const Spacer(),
           // 会话操作菜单（ISSUE-012）：重命名/克隆/导出/立即压缩
           SizedBox(
             width: 34,
@@ -969,7 +979,6 @@ class _ChatPageState extends State<ChatPage>
               icon: Icon(Icons.science_outlined, size: 20, color: p.onSurfaceDim),
               onPressed: _streaming || !_svc.isRunning ? null : _selfTest,
             ),
-          if (!_svc.isRunning) GestureDetector(onTap: _refreshState, child: Text('启动引擎后可用', style: TextStyle(fontSize: 12, color: p.danger))),
         ]),
       ),
       Expanded(

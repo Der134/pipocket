@@ -204,8 +204,10 @@ class _ProviderKeyCardState extends State<ProviderKeyCard> {
                 Icon(_advanced ? Icons.expand_less : Icons.expand_more,
                     size: 18, color: p.onSurfaceDim),
                 const SizedBox(width: 4),
-                Text('高级设置（Base URL / 供应商参数）',
-                    style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+                Expanded(
+                  child: Text('高级设置（Base URL / 供应商参数）',
+                      style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+                ),
               ]),
             ),
           ),

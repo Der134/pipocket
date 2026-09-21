@@ -102,20 +102,25 @@ class ModelChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = PaletteScope.of(context);
     // ISSUE-037：自绘 chip 对 TalkBack 是"一坨文字"，标成按钮并带选中态
+    // 窄屏适配：模型名可能很长，限宽 + 省略号，避免把整行撑出屏幕（手机 360dp）。
     return Semantics(
       button: true,
       selected: selected,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-          decoration: BoxDecoration(
-            color: selected ? p.accentSoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: selected ? p.accent : p.onSurfaceDim.withValues(alpha: .4)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 240),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            decoration: BoxDecoration(
+              color: selected ? p.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: selected ? p.accent : p.onSurfaceDim.withValues(alpha: .4)),
+            ),
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: selected ? p.accent : p.onSurfaceDim)),
           ),
-          child: Text(label, style: TextStyle(fontSize: 11.5, color: selected ? p.accent : p.onSurfaceDim)),
         ),
       ),
     );
