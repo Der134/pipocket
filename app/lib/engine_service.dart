@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 
 import 'engine_log.dart';
 import 'engine_setup.dart';
+import 'restart_policy.dart';
 import 'workspace_manager.dart';
 
 enum EngineStatus { stopped, starting, running, crashed }
@@ -218,21 +219,25 @@ class EngineService {
   /// ISSUE-031：崩溃自愈——指数退避重启。
   /// 计数不因重启成功而归零（否则"启动成功→立刻又崩"会无限循环），
   /// 只在用户显式 start/stop 时归零。
+  /// 决策逻辑抽在 RestartPolicy（ISSUE-041，可被纯 dart 测试断言）。
   void _scheduleAutoRestart() {
     _restartAttempts++;
     autoRestartCount.value = _restartAttempts;
-    if (_restartAttempts > 3) {
+    final delay = RestartPolicy.nextRestartDelay(
+        wasRunning: true, userStopped: _userStopped, attemptsSoFar: _restartAttempts);
+    if (delay == null) {
       lastError.value =
           'pi 连续崩溃，已自动重试 3 次仍未恢复。请到「引擎」页查看错误详情，或手动再启动一次。';
       return;
     }
-    final delay = Duration(seconds: 1 << (_restartAttempts - 1));
     Future<void>.delayed(delay, () {
       // 等待期间用户可能已手动停止——尊重用户意愿，不再拉起。
       if (_userStopped) return;
       start(userInitiated: false).catchError((Object e) {
         // 重启失败也计入次数，下一轮退避更久；start 内部已置 crashed + lastError。
-        if (_restartAttempts <= 3 && !_userStopped) {
+        final d = RestartPolicy.nextRestartDelay(
+            wasRunning: true, userStopped: _userStopped, attemptsSoFar: _restartAttempts);
+        if (d != null) {
           _scheduleAutoRestart();
         }
       });

@@ -97,6 +97,28 @@ class SessionManager {
     return out;
   }
 
+  /// ISSUE-040：搜索会话 —— 在 [listSessions] 结果上按 title / cwd 过滤
+  /// （大小写不敏感）。**零新增 IO**：标题（首条用户消息）与 cwd 在扫描时已提取。
+  /// 正文深扫（关键词在 61 行之后）明确不做——数 MB 级逐行 IO 在 UI 场景
+  /// 收益/风险比不划算，见 issues/ISSUE-040.md。
+  Future<List<Map<String, dynamic>>> searchSessions(String query) async {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return listSessions();
+    final all = await listSessions();
+    return all
+        .where((s) =>
+            (s['title'] as String).toLowerCase().contains(q) ||
+            (s['cwd'] as String).toLowerCase().contains(q))
+        .toList();
+  }
+
+  /// cwd 的短名（末两段），搜索结果里辨认跨工作区会话用。
+  static String shortCwd(String cwd) {
+    final parts = cwd.split('/').where((e) => e.isNotEmpty).toList();
+    if (parts.length <= 2) return cwd.isEmpty ? '（未知工作区）' : cwd;
+    return '…/${parts.sublist(parts.length - 2).join('/')}';
+  }
+
   /// 切换到指定会话文件（引擎需在运行；switch_session 实测见 ISSUE-006 #9）
   Future<void> switchSession(String path) async {
     await _svc.rpc({'type': 'switch_session', 'sessionPath': path},

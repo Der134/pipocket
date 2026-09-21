@@ -529,18 +529,39 @@ class _SessionsPageState extends State<SessionsPage> {
   final _svc = EngineService.instance;
   final _sess = SessionManager.instance;
   List<Map<String, dynamic>>? _sessions;
+  // ISSUE-040：搜索框 + 防抖过滤
+  final _query = TextEditingController();
+  Timer? _debounce;
+  String _filter = '';
 
   @override
   void initState() {
     super.initState();
     _load();
     _sess.sessionChanged.addListener(_load);
+    _query.addListener(_onQueryChanged);
   }
 
   @override
   void dispose() {
     _sess.sessionChanged.removeListener(_load);
+    _query.removeListener(_onQueryChanged);
+    _debounce?.cancel();
+    _query.dispose();
     super.dispose();
+  }
+
+  void _onQueryChanged() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) _applyFilter(_query.text);
+    });
+  }
+
+  Future<void> _applyFilter(String q) async {
+    final f = q.trim();
+    final s = f.isEmpty ? await _sess.listSessions() : await _sess.searchSessions(f);
+    if (mounted) setState(() { _filter = f; _sessions = s; });
   }
 
   Future<void> _load() async {
@@ -652,11 +673,37 @@ class _SessionsPageState extends State<SessionsPage> {
           ),
         ]),
       ),
+      // ISSUE-040：会话搜索（标题 / 工作区过滤，防抖 250ms）
+      Padding(
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
+        child: TextField(
+          controller: _query,
+          style: TextStyle(color: p.onSurface, fontSize: 13.5),
+          decoration: InputDecoration(
+            hintText: '搜索会话（标题或工作区路径）',
+            hintStyle: TextStyle(color: p.onSurfaceDim, fontSize: 12.5),
+            prefixIcon: Icon(Icons.search, size: 19, color: p.onSurfaceDim),
+            isDense: true,
+            filled: true,
+            fillColor: p.surfaceAlt,
+            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+          ),
+        ),
+      ),
       Expanded(
         child: _sessions == null
             ? const Center(child: CircularProgressIndicator())
             : _sessions!.isEmpty
-                ? Center(child: Text('还没有会话——去聊天页开始第一段对话吧。', style: TextStyle(color: p.onSurfaceDim, fontSize: 13)))
+                ? Center(
+                    child: Text(
+                      _filter.isEmpty
+                          ? '还没有会话——去聊天页开始第一段对话吧。'
+                          : '没有匹配「$_filter」的会话（只搜标题与工作区路径）。',
+                      style: TextStyle(color: p.onSurfaceDim, fontSize: 13),
+                      textAlign: TextAlign.center,
+                    ),
+                  )
                 : ListView.builder(
                     padding: const EdgeInsets.symmetric(horizontal: 22),
                     itemCount: _sessions!.length,
@@ -695,8 +742,19 @@ class _SessionsPageState extends State<SessionsPage> {
                                 ),
                               ]),
                               const SizedBox(height: 5),
-                              Text(when,
-                                  style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+                              Row(children: [
+                                // ISSUE-040：搜索态显示工作区短名（跨工作区辨认）
+                                if (_filter.isNotEmpty)
+                                  Flexible(
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: Text(SessionManager.shortCwd(s['cwd'] as String),
+                                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(fontSize: 11, color: p.onSurfaceDim)),
+                                    ),
+                                  ),
+                                Text(when, style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+                              ]),
                             ]),
                           ),
                         ),
