@@ -3,6 +3,7 @@
 /// 全程纯 Dart（archive 包），不依赖设备外部工具。
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -15,12 +16,25 @@ class EngineAssetsStatus {
     required this.installed,
     required this.cliExists,
     required this.markerExists,
+    this.needsUpdate = false,
+    this.piVersion,
+    this.markerVersion,
   });
 
-  /// 资产齐备（marker + cli.js 都在），可以直接启动引擎。
+  /// 资产齐备（marker + cli.js 都在）**且版本与 APK 内 manifest 一致**。
   final bool installed;
   final bool cliExists;
   final bool markerExists;
+
+  /// ISSUE-032：marker 存在但版本与 APK 内 manifest 不一致（或旧格式无法解析）
+  /// → 内嵌引擎升级过，需要 force 重装资产。这是"升级 APK 后仍跑旧 pi"的防线。
+  final bool needsUpdate;
+
+  /// APK 内 manifest 声明的 pi 版本（关于/引擎页展示用）。
+  final String? piVersion;
+
+  /// marker 里记录的资产版本号（诊断用）。
+  final int? markerVersion;
 
   /// 半成品：有 marker 但 cli.js 丢了（解压中断/被清理），需重装。
   bool get partial => markerExists && !cliExists;
@@ -45,20 +59,64 @@ class EngineSetup {
   static Future<File> piCli() async =>
       File('${(await supportDir()).path}/pi-apk/dist/bundle/cli.js');
 
+  /// ISSUE-032：读 APK 内资产清单的 assetVersion。
+  /// 读不到（manifest 缺失/损坏）返回 null —— 调用方按"无法确认版本"处理，
+  /// **宁可要求重装也不能让用户跑旧引擎**。
+  static Future<int?> manifestAssetVersion() async {
+    try {
+      final m = jsonDecode(
+              await rootBundle.loadString('assets/engine/engine_manifest.json'))
+          as Map<String, dynamic>;
+      return (m['assetVersion'] as num).toInt();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// ISSUE-032：读已安装 marker 的 assetVersion。
+  /// 旧版 marker 是纯文本（'pi runtime extracted: N files'）→ 解析失败返回
+  /// null，与"版本不一致"同样按 needsUpdate 处理。
+  static Future<int?> markerAssetVersion(File marker) async {
+    try {
+      final j = jsonDecode(await marker.readAsString()) as Map<String, dynamic>;
+      return (j['assetVersion'] as num).toInt();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// ISSUE-022：资产安装状态查询（引擎页首启引导用）。
   ///
   /// 为什么需要：全新安装后直接点「启动引擎」会抛「引擎未安装」异常，
   /// 但按钮本来就能点，用户看到的是"点了没反应"——必须在按钮层面就拦住。
   /// 判定同时看 marker 与 cli.js，两者都在才算装好（防解压中断留下半成品）。
+  ///
+  /// ISSUE-032 补版本判定：marker 存在 ≠ 可用。marker 里的 assetVersion
+  /// 必须与 APK 内 manifest 一致，否则用户升级 APK 后仍跑旧 pi 且毫无提示
+  /// （旧 marker 连版本都没有，同样判 needsUpdate）。
   static Future<EngineAssetsStatus> assetsStatus() async {
     final support = await supportDir();
     final marker = File('${support.path}/pi-apk/.installed');
     final cli = File('${support.path}/pi-apk/dist/bundle/cli.js');
-    final installed = marker.existsSync() && cli.existsSync();
+    final markerExists = marker.existsSync();
+    final cliExists = cli.existsSync();
+    final want = await manifestAssetVersion();
+    final got = markerExists ? await markerAssetVersion(marker) : null;
+    final versionMatch = want != null && got != null && want == got;
+    final needsUpdate = markerExists && !versionMatch;
+    String? piVersion;
+    try {
+      piVersion = (jsonDecode(await rootBundle
+              .loadString('assets/engine/engine_manifest.json'))
+          as Map<String, dynamic>)['piVersion'] as String?;
+    } catch (_) {}
     return EngineAssetsStatus(
-      installed: installed,
-      cliExists: cli.existsSync(),
-      markerExists: marker.existsSync(),
+      installed: markerExists && cliExists && versionMatch,
+      cliExists: cliExists,
+      markerExists: markerExists,
+      needsUpdate: needsUpdate,
+      piVersion: piVersion,
+      markerVersion: got,
     );
   }
 
@@ -108,7 +166,14 @@ class EngineSetup {
       if (n % 400 == 0) onProgress?.call(n);
     }
     onProgress?.call(n);
-    await marker.writeAsString('pi runtime extracted: $n files');
+    // ISSUE-032：marker 记 JSON（带 assetVersion）。升级 APK 后
+    // assetsStatus() 靠它与 manifest 比对，决定是否提示重装。
+    final want = await manifestAssetVersion();
+    await marker.writeAsString(jsonEncode({
+      'assetVersion': want,
+      'files': n,
+      'installedAt': DateTime.now().toUtc().toIso8601String(),
+    }), flush: true);
     await _ensurePiHome();
   }
 

@@ -107,6 +107,10 @@ flutter build apk --release --target-platform=android-arm64
 debug 构建把 `--release` 换成 `--debug`。签名配置读 `app/android/key.properties`
 （gitignore），keystore 在 `releases/pipocket-release.keystore`（gitignore，**请自行备份**）。
 
+⚠️ **更新引擎资产（`pi.tgz` / 内嵌 so）时必须同步 bump `app/assets/engine/engine_manifest.json`
+的 `assetVersion`**（ISSUE-032）。否则升级 APK 后 `assetsStatus()` 认为版本没变，
+老用户会继续跑旧 pi 且毫无提示。
+
 ## 7. 声明
 
 - 基于 MIT 开源项目 pi（`@earendil-works/pi-coding-agent`）构建，**非官方客户端**，不使用 pi 官方 logo。

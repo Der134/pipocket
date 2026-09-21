@@ -66,14 +66,20 @@ class EngineService {
   /// 结果缓存在 assetsReady，供 build 同步读取，避免每帧都碰磁盘。
   final ValueNotifier<bool?> assetsReady = ValueNotifier(null);
 
+  /// ISSUE-032：资产版本与 APK 内 manifest 不一致 → 需重装（引擎页据此换文案
+  /// 并让「安装引擎资产」走 force 重装）。
+  final ValueNotifier<bool> assetsNeedsUpdate = ValueNotifier(false);
+
   /// 刷新资产状态并写入 assetsReady（null = 尚未探测）。
   Future<bool> refreshAssetsReady() async {
     try {
       final s = await EngineSetup.assetsStatus();
       assetsReady.value = s.installed;
+      assetsNeedsUpdate.value = s.needsUpdate;
       return s.installed;
     } catch (_) {
       assetsReady.value = false;
+      assetsNeedsUpdate.value = false;
       return false;
     }
   }

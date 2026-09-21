@@ -27,6 +27,7 @@ class _ConnectPageState extends State<ConnectPage> {
     super.initState();
     _svc.status.addListener(_onStatus);
     _svc.assetsReady.addListener(_onStatus);
+    _svc.assetsNeedsUpdate.addListener(_onStatus); // ISSUE-032：版本不一致提示
     _svc.autoRestartCount.addListener(_onStatus); // ISSUE-031：自愈计数
     _svc.refreshAssetsReady(); // ISSUE-022：进入页面即探测资产状态
   }
@@ -35,6 +36,7 @@ class _ConnectPageState extends State<ConnectPage> {
   void dispose() {
     _svc.status.removeListener(_onStatus);
     _svc.assetsReady.removeListener(_onStatus);
+    _svc.assetsNeedsUpdate.removeListener(_onStatus);
     _svc.autoRestartCount.removeListener(_onStatus);
     super.dispose();
   }
@@ -43,14 +45,21 @@ class _ConnectPageState extends State<ConnectPage> {
 
   /// 引擎页内直接安装资产（ISSUE-022）：把原来埋在页面底部的自检卡动作
   /// 提到主卡片，首启时用户不需要往下翻。
+  ///
+  /// ISSUE-032：版本不一致时必须 force——extractPi 对"marker 已存在"默认跳过，
+  /// 不加 force 的话重装按钮点了等于没点。
   Future<void> _installAssets() async {
-    setState(() { _installing = true; _installMsg = '解压中…'; });
+    final force = _svc.assetsNeedsUpdate.value;
+    setState(() { _installing = true; _installMsg = force ? '重装中…' : '解压中…'; });
     try {
-      await EngineSetup.extractPi(onProgress: (n) {
-        if (mounted) {
-          setState(() => _installMsg = n < 0 ? '已安装（跳过）' : '已解压 $n 个文件…');
-        }
-      });
+      await EngineSetup.extractPi(
+        force: force,
+        onProgress: (n) {
+          if (mounted) {
+            setState(() => _installMsg = n < 0 ? '已安装（跳过）' : '已解压 $n 个文件…');
+          }
+        },
+      );
       await _svc.refreshAssetsReady();
       // shellPath 需要 nativeLibraryDir，资产装好后顺手补齐
       if (mounted) setState(() => _installMsg = '安装完成，可以启动引擎了');
@@ -76,11 +85,17 @@ class _ConnectPageState extends State<ConnectPage> {
     final p = PaletteScope.of(context);
     final status = _svc.status.value;
     final ready = _svc.assetsReady.value;
+    final needsUpdate = _svc.assetsNeedsUpdate.value; // ISSUE-032
+    final busy = status == EngineStatus.running || status == EngineStatus.starting;
+    final notReady = ready == false && !busy;
     final statusText = switch (status) {
       EngineStatus.running => '引擎运行中',
       EngineStatus.starting => '启动中…',
       EngineStatus.crashed => '引擎异常',
-      EngineStatus.stopped => ready == false ? '引擎未就绪' : '引擎已停止',
+      // ISSUE-032：版本不一致与"从未安装"是两种状态，文案必须区分——
+      // 前者用户已装过，说"首次使用"会让人困惑。
+      EngineStatus.stopped =>
+        needsUpdate ? '引擎已更新，需重装资产' : (ready == false ? '引擎未就绪' : '引擎已停止'),
     };
     final dotColor = switch (status) {
       EngineStatus.running => const Color(0xFF3FB950),
@@ -88,7 +103,6 @@ class _ConnectPageState extends State<ConnectPage> {
       EngineStatus.stopped => ready == false ? p.warn : p.onSurfaceDim,
       EngineStatus.crashed => p.danger,
     };
-    final busy = status == EngineStatus.running || status == EngineStatus.starting;
     // ISSUE-022：资产未装时「启动引擎」置灰，并把「安装引擎资产」摆到同一条线上
     final canStart = ready == true || busy;
     return ListView(
@@ -115,8 +129,8 @@ class _ConnectPageState extends State<ConnectPage> {
                 Text('引擎已自动重启 ${_svc.autoRestartCount.value} 次（崩溃后自动恢复）。',
                     style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
               ],
-              // ISSUE-022 首启引导：未装资产时给出明确下一步，消灭"点了没反应"
-              if (ready == false && !busy) ...[
+              // ISSUE-022 首启引导 / ISSUE-032 升级提示：给出明确下一步，消灭"点了没反应"
+              if (notReady) ...[
                 const SizedBox(height: 10),
                 Container(
                   width: double.infinity,
@@ -128,7 +142,11 @@ class _ConnectPageState extends State<ConnectPage> {
                   child: Row(children: [
                     Icon(Icons.info_outline, size: 17, color: p.warn),
                     const SizedBox(width: 8),
-                    Expanded(child: Text('首次使用需先安装引擎资产（约 60MB，从 APK 内解压，不联网）。',
+                    Expanded(child: Text(
+                        needsUpdate
+                            ? '本 APK 内嵌的引擎已升级（与已安装资产版本不一致），'
+                              '请点下方「重装引擎资产」更新（约 60MB，从 APK 内解压，不联网）。'
+                            : '首次使用需先安装引擎资产（约 60MB，从 APK 内解压，不联网）。',
                         style: TextStyle(fontSize: 12, color: p.onSurface, height: 1.5))),
                   ]),
                 ),
@@ -142,14 +160,17 @@ class _ConnectPageState extends State<ConnectPage> {
                 if (_svc.lastError.value != null)
                   Expanded(child: Text('错误：${_svc.lastError.value}', style: TextStyle(fontSize: 11.5, color: p.danger))),
                 const Spacer(),
-                if (ready == false && !busy)
+                if (notReady)
                   OutlinedButton.icon(
                     icon: Icon(Icons.download_outlined, size: 18, color: p.accent),
-                    label: Text(_installing ? '安装中…' : '安装引擎资产',
+                    label: Text(
+                        _installing
+                            ? (needsUpdate ? '重装中…' : '安装中…')
+                            : (needsUpdate ? '重装引擎资产' : '安装引擎资产'),
                         style: TextStyle(color: p.accent)),
                     onPressed: _installing ? null : _installAssets,
                   ),
-                if (ready == false && !busy) const SizedBox(width: 8),
+                if (notReady) const SizedBox(width: 8),
                 OutlinedButton(
                   onPressed: !canStart
                       ? null
