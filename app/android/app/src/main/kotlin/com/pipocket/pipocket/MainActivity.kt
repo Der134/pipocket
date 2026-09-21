@@ -40,6 +40,15 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "nativeLibraryDir" -> result.success(getNativeLibraryDir())
                     "is64BitArm" -> result.success(android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a"))
+                    // ISSUE-030：返回键退后台（不销毁 Activity）。
+                    // 为什么由 Dart 决定时机：只有 Dart 知道导航栈状态——对话框/二级页
+                    // 的返回要先被它们消费，只有根页面无路可退时才调这里。
+                    // 为什么不能让 Activity 自己 finish：Activity 销毁会连带销毁
+                    // Flutter engine，Dart 会清理自己派生的 pi 子进程（ISSUE-027）。
+                    "moveTaskToBack" -> {
+                        moveTaskToBack(true)
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             }

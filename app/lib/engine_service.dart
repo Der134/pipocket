@@ -158,6 +158,10 @@ class EngineService {
           }
         }
         _pending.clear();
+        // ISSUE-030：引擎已不在，通知必须同步消失——前台 Service 与引擎之间
+        // 没有天然耦合（Service 侧从不校验引擎死活），Dart 是唯一知情人。
+        // 不做的话就是"引擎死了、通知栏还在说运行中"的幻觉状态（ISSUE-027）。
+        _fgChannel.invokeMethod<bool>('stopForeground').catchError((_) => false);
       });
     } catch (e) {
       status.value = EngineStatus.crashed;

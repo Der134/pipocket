@@ -5,6 +5,7 @@ library;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'chat_page.dart';
 import 'engine_service.dart';
@@ -73,34 +74,55 @@ class _ShellState extends State<Shell> {
   int _index = 0;
   static const _titles = ['引擎', '会话', '聊天', '设置'];
 
+  // ISSUE-030：返回键退后台，不退出 Activity。
+  // 为什么必须拦在根页面：Activity 一旦销毁，Flutter engine 跟着销毁，
+  // Dart 会清理自己派生的 pi 子进程 → 引擎死、通知还挂着（ISSUE-027 幻觉状态）。
+  // canPop:false 只拦"根页面无路可退"的情况；对话框/二级页在栈顶，先消费返回，不受影响。
+  static const _native = MethodChannel('pipocket/native');
+
+  Future<void> _moveToBack() async {
+    try {
+      await _native.invokeMethod('moveTaskToBack');
+    } catch (_) {
+      // 原生通道偶发不可用时不吞交互：退而求其次让系统走默认行为。
+      SystemNavigator.pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = PaletteScope.of(context);
     final pages = [const ConnectPage(), const SessionsPage(), const ChatPage(), const SettingsPage()];
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: Text(_titles[_index], style: TextStyle(color: p.onSurface, fontSize: 18)),
-        actions: [
-          const Padding(padding: EdgeInsets.only(right: 10), child: Center(child: StatusDot(color: Color(0xFF3FB950)))),
-          const SizedBox(width: 10),
-        ],
-      ),
-      body: Row(children: [
-        NavigationRail(
-          backgroundColor: p.surfaceAlt,
-          selectedIndex: _index,
-          onDestinationSelected: (i) => setState(() => _index = i),
-          labelType: NavigationRailLabelType.all,
-          destinations: const [
-            NavigationRailDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: Text('引擎')),
-            NavigationRailDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history_edu), label: Text('会话')),
-            NavigationRailDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: Text('聊天')),
-            NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('设置')),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _moveToBack();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: Text(_titles[_index], style: TextStyle(color: p.onSurface, fontSize: 18)),
+          actions: [
+            const Padding(padding: EdgeInsets.only(right: 10), child: Center(child: StatusDot(color: Color(0xFF3FB950)))),
+            const SizedBox(width: 10),
           ],
         ),
-        Expanded(child: pages[_index]),
-      ]),
+        body: Row(children: [
+          NavigationRail(
+            backgroundColor: p.surfaceAlt,
+            selectedIndex: _index,
+            onDestinationSelected: (i) => setState(() => _index = i),
+            labelType: NavigationRailLabelType.all,
+            destinations: const [
+              NavigationRailDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: Text('引擎')),
+              NavigationRailDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history_edu), label: Text('会话')),
+              NavigationRailDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: Text('聊天')),
+              NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('设置')),
+            ],
+          ),
+          Expanded(child: pages[_index]),
+        ]),
+      ),
     );
   }
 }

@@ -1,0 +1,53 @@
+# ISSUE-030 引擎生命周期止血——返回键不再杀引擎，通知与引擎真实状态绑定
+
+## 【做什么】
+
+ISSUE-027 的落地修复（根因已闭环，见 `docs/app-improvement-plan-2026-09-21.md` §1.5）：
+
+- `MainActivity.kt` 对返回键**无任何处理**；`EngineService` 用 dart:io `Process` 持有 `pi`
+  → Activity 销毁 → Flutter engine 销毁 → Dart 清理自己派生的子进程 → `pi` 被杀；
+- `EngineForegroundService.kt:64` 无条件 `startForeground()`，**从不校验引擎死活**
+  → 引擎死了通知还挂着（幻觉状态）。
+
+本 issue 做最小止血（评审方案的 L1 档），两条线：
+
+**① 返回键 = 退到后台，不销毁 Activity**
+
+- 决策点放在 **Dart 侧**（Dart 才知道导航栈状态）：`main.dart` 的 `Shell` 包
+  `PopScope(canPop: false)`，`onPopInvokedWithResult` 里经 MethodChannel 调
+  `moveTaskToBack`。
+  - 这样**对话框/二级页（目录选择器等）的返回行为不受影响**——它们在栈顶，先消费返回；
+    只有根页面无路可退时才退后台。
+  - 不在 Kotlin 侧覆写 `onBackPressed` 一刀切（会把对话框的返回也变成退后台）。
+- `MainActivity` 的 `pipocket/native` 通道加 `moveTaskToBack` 方法：
+  `moveTaskToBack(true)`。
+
+**② 引擎退出（含崩溃）时通知必须同步消失**
+
+- `EngineService` 的 `_proc.exitCode` 回调里：**无论崩溃还是正常退出**，只要不是
+  `stop()` 主动走的路径，都 best-effort 调 `_fgChannel('stopForeground')`。
+  Dart 侧是引擎存亡的唯一知情人，通知跟着 Dart 的判断走。
+- `stop()` 已有 stopForeground；本条补的是 **crash 路径**。
+
+## 【验收标准 checkbox】
+
+- [ ] 引擎运行中按系统返回键 → App 退到后台（最近任务可见），**`pi` 进程仍在**
+      （`ps -A -o PID,PPID,USER,NAME | grep u0_a349`，PPID=App 主进程）
+- [ ] 重新回到 App → 聊天页无需重启引擎即可继续发消息
+- [ ] 引擎页点「停止」→ 通知消失（回归，确认没被改坏）
+- [ ] 引擎崩溃路径（可用 `adb shell am force-stop` 之外的温和方式模拟不了则跳过真机模拟，
+      由代码走查 + ISSUE-031 的自愈路径兜底）→ 通知同步消失
+- [ ] 对话框 / 目录选择器内按返回键行为不变（不退后台，先关弹层）
+- [ ] `dart analyze` 零问题
+
+## 【被什么阻塞】
+
+无。~30 行改动。
+
+## 事实依据
+
+- `EngineForegroundService.kt` 全文（`onStartCommand` 无条件 startForeground；START_NOT_STICKY）
+- `MainActivity.kt` 全文（三个 MethodChannel，无返回键处理）
+- `engine_service.dart:150` exitCode 回调只置 crashed，不碰前台 Service
+- Android 返回键：targetSdk 36 且未声明 `enableOnBackInvokedCallback` → 走兼容路径
+  `onBackPressed` → Flutter back dispatch → `PopScope` 仍生效（Flutter 3.47）
