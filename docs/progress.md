@@ -59,6 +59,25 @@
 - （批次4）phase-34: **ISSUE-035/036** PiPocket 应用名 + π 自适应图标 + 主题色闪屏
   （含深色变体）+ 自绘通知图标；Shell 层 SafeArea 统一消费底部 inset；删 data.dart；
   strict-casts/inference/raw-types 全开（修 11 处类型缺口）
+- （批次4）phase-35: **批次C**——ISSUE-028 文件插入（＋按钮 + SAF picker 通道 + 闸口 +
+  文本内联/图片 base64 双通道 + 流式带 images + PDF/Office 明确拒绝）；
+  ISSUE-037 复制最后回复（菜单入口，长按被 SelectableText 消费）+ 语义化；
+  ISSUE-038 渲染优化（_items 脏标记缓存 + ObjectKey）；ISSUE-039 一键连通性自检
+  （确认弹窗 + content 非空判定，真机 0.9s 回复 OK）
+
+## 真机验收记录（批次C 功能缺口，2026-09-21）
+
+release 55.0MB，同签名覆盖安装（凭证保留），真机 Xiaomi Pad 7S Pro：
+
+| 验证项 | 结果 |
+|---|---|
+| ISSUE-039 连通性自检 | 确认弹窗 → 发送 → **「✅ 连通正常（0.9s）· 模型回复：OK」** ✅（key 有效性验证自动化，关闭 ISSUE-022 的核心阻塞） |
+| ISSUE-028 文本附件端到端 | ＋ → SAF 选 test-note.md → chip 出现 → 发送 → 模型收到内联内容并正确回应 ✅ |
+| ISSUE-028 PDF 拒绝 | toast「pi 无法解析 PDF…请转成文本/Markdown 再发」精准出现 ✅ |
+| ISSUE-037 复制最后回复 | 菜单项 → toast「已复制全文」✅；长按纯工具卡 → 「没有可复制的文本」（边界正确） |
+| reducer 历史渲染回归 | 切回历史会话，6 条消息（含 2 个工具卡）get_entries 渲染全对 ✅ |
+| 逻辑测试 | 5 个文件 90+ 断言全绿（新增 attach_test 15 断言）✅ |
+| 图片附件模型描述 | ⏸ 待用户日常实测（通道与 ISSUE-006 实测一致） |
 
 ## 真机验收记录（批次B 底座+观感，2026-09-21）
 

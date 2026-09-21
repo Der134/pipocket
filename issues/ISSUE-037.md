@@ -16,10 +16,16 @@ TalkBack 下不可用。给关键控件补 `Semantics(label:…)` / `Tooltip`，
 
 ## 【验收标准 checkbox】
 
-- [ ] 长按助手消息 → 复制全文可用，剪贴板内容 = 该消息全部文本块拼接
-- [ ] 模型/思考 chip、发送/停止按钮、自检卡按钮有语义标签（TalkBack 可读）
-- [ ] 长按用户消息仍是分叉（不回归）
-- [ ] `dart analyze` 零问题；`run-logic-tests.ps1` 全绿
+- [x] 复制入口可用：**长按正文会被 SelectableText 的系统选择菜单消费（真机实测，
+      App 层手势抢不到）** → 一键复制改走右上角菜单「复制最后回复」（真机：菜单出现、
+      toast「已复制全文」）；长按保留给 SelectableText 的原生选择/复制
+- [x] 边界：长按纯工具卡消息 → 「这条消息没有可复制的文本」（行为正确）
+- [x] 模型/思考 chip 语义化（Semantics button+selected）；发送/停止/回底/插入文件
+      按钮补 tooltip（TalkBack 可读）
+- [x] 长按用户消息仍是分叉（不回归）
+- [x] `dart analyze` 零问题；`run-logic-tests.ps1` 全绿
+- [x] 「重新生成」明确不做（pi 无 regenerate 语义，fork+重发会产生重复消息）——
+      理由已写入规格
 
 ## 【被什么阻塞】
 

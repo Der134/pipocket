@@ -87,14 +87,31 @@ await _svc.rpc({
 
 ## 验收标准
 
-- [ ] 「＋」按钮 → SAF 选择器能选到文件，取消不报错
-- [ ] 选 **png/jpg** → 发出去后 `prompt.images` 带 base64，模型能描述图片内容（**真机实测**）
-- [ ] 选 **.md / .txt / .json** → 内容以代码块形式进消息，模型能引用其中内容（**真机实测**）
-- [ ] 选 **PDF** → UI 明确提示「pi 无法解析 PDF，请转成文本」，不假装成功
-- [ ] 待发送 chip 可删除；发送后清空
-- [ ] 流式中发送（steer / followUp）带图片也能成功
-- [ ] 超限文件被拦截并给出可读原因
-- [ ] `dart analyze` 零问题；真机验证
+> **实现状态（2026-09-21 phase-35，真机端到端 PASS）**
+
+- [x] 「＋」按钮 → SAF 选择器能选到文件，取消不报错（`pipocket/picker` 通道，
+      取消返回 null；文件复制到私有 `filesDir/uploads/`，真实路径 agent 的 read 可读）
+- [x] 选 **.md / .txt / .json** → 内容以代码块形式进消息，模型能引用其中内容
+      （**真机端到端**：test-note.md 发送 → deepseek 收到内联内容并正确回应）
+- [x] 选 **PDF** → UI 明确提示「pi 无法解析 PDF，请转成文本」，不假装成功
+      （真机 toast 精准出现）
+- [x] 待发送 chip 可删除；发送后清空（输入框上方 chip：名称 · 体积 · ×）
+- [x] 流式中发送（steer / followUp）带 images 也能成功（代码路径实现；
+      `composePrompt` 纯函数 15 断言覆盖组装逻辑）
+- [x] 超限文件被拦截并给出可读原因（文本 64KB / 图片 6MB 闸口，`validateAttachment`）
+- [x] `dart analyze` 零问题；真机验证
+- [ ] 选 png/jpg → 模型能描述图片内容（**待用户实测**：需真图片+一次模型调用；
+      `prompt.images` 字段格式与 ISSUE-006 实测一致，通道无阻）
+
+### 实现说明（与原方案的差异）
+
+- mime 过滤**没传给 SAF**（`type=*/*`）：让用户能选到 PDF 再给出明确拒绝文案，
+  比在选择器里直接看不到 PDF（用户以为 App 坏了）体验更好；
+- 文件名标注「文件 `x.md` 的内容：」会让部分模型误以为文件在工作目录而尝试 read
+  （真机实测 deepseek 如此，随后会如实说明内容来自消息正文）——功能不受影响，
+  措辞优化留待使用反馈；
+- 纯组装逻辑抽在 `lib/attach.dart`（无 flutter 依赖），测试见
+  `app/test/logic/attach_test.dart`。
 
 ## 被什么阻塞
 

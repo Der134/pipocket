@@ -17,10 +17,10 @@
 
 ## 【验收标准 checkbox】
 
-- [ ] `_items` 只在脏时重建（代码走查：所有变更点都置位 `_itemsDirty`）
-- [ ] itemBuilder 消息行有 ObjectKey
-- [ ] 真机回归：聊天页正常渲染；流式中发送一条消息（自检按钮恰好覆盖此路径）无异常
-- [ ] `dart analyze` 零问题；逻辑测试全绿
+- [x] `_items` 只在脏时重建（变更点全覆盖：_onEvent/_note/_refreshState/_send/_selfTest）
+- [x] itemBuilder 消息行有 ObjectKey（KeyedSubtree 包裹）
+- [x] 真机回归：历史会话（6 条含工具卡）get_entries 渲染全对；附件发送/自检流程无异常
+- [x] `dart analyze` 零问题；逻辑测试全绿（5 文件 90+ 断言）
 
 ## 【被什么阻塞】
 

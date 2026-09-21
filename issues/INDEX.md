@@ -135,9 +135,18 @@ ISSUE-012 的 fork/compact/steer 与 ISSUE-013 的 steering/followUp RPC 共 6 �
 | ISSUE-035 | 应用名/自适应图标/闪屏/通知图标 | 无 ✅ **真机 PASS** |
 | ISSUE-036 | edge-to-edge 底部 inset + 删死代码 + 收紧 lint | 033 ✅ **真机 PASS** |
 
-批次 C「功能缺口」（P1/P2，**规格待写**）：ISSUE-028 文件插入、复制消息/重新生成、
-长会话渲染优化（`_items` 每帧新建 + itemBuilder 无 key）、一键连通性自检（**用户已同意做**，
-可关闭 ISSUE-022 剩余回归）、会话搜索、无障碍 Semantics。
+批次 C「功能缺口」（P1/P2）—— **已完成（phase-35，真机验证见 docs/progress.md）**：
+
+| 编号 | 标题 | 被什么阻塞 |
+|------|------|-----------|
+| ISSUE-028 | 文件插入（＋/SAF/闸口/文本内联+图片 base64/PDF 拒绝） | 无 ✅ **真机端到端 PASS** |
+| ISSUE-037 | 复制最后回复（菜单）+ 语义化 | 无 ✅ **真机 PASS** |
+| ISSUE-038 | 长会话渲染优化（脏标记缓存 + ObjectKey） | 037 ✅ |
+| ISSUE-039 | 一键连通性自检（花一次最小调用，用户已同意） | 无 ✅ **真机 PASS（0.9s 回复 OK）** |
+
+剩余小项（**规格待写**，二期）：会话搜索（需扫 session 文件头）、
+图片附件的模型描述实测（等用户日常使用）、 SAF 单目录授权（ISSUE-029 阶段 3）、
+无障碍全面覆盖。
 
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
 引入第三方插件（项目风格是自写 MethodChannel）、多会话并行（pi 单 runtime 不支持）。
