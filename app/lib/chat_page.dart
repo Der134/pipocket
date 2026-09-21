@@ -4,11 +4,14 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/services.dart';
 
+import 'attach.dart';
 import 'chat_reducer.dart';
 import 'dir_picker.dart';
 import 'engine_service.dart';
@@ -102,7 +105,25 @@ class _ChatPageState extends State<ChatPage>
   static const _noticesMax = 12;
 
   /// 渲染用的消息序列 = 引擎消息 + 本地命令回显。
-  List<ChatMessage> get _items => [..._reducer.msgs, ..._notices];
+  /// ISSUE-038：脏标记缓存 —— 流式中 Ticker 每帧 setState，getter 若每次都
+  /// 展开 `[...msgs, ...notices]` 就是每帧一次列表分配。所有变更点置位
+  /// [_itemsDirty]（_onEvent/_note/_refreshState/_send/_selfTest）。
+  bool _itemsDirty = true;
+  List<ChatMessage> _itemsCache = const [];
+  List<ChatMessage> get _items {
+    if (_itemsDirty) {
+      _itemsCache = [..._reducer.msgs, ..._notices];
+      _itemsDirty = false;
+    }
+    return _itemsCache;
+  }
+
+  // ── ISSUE-028：待发送附件 ─────────────────────────────────────────────
+  // 选取时就把文本内容/图片 base64 读好（contentResolver 一次性授权会失效，
+  // 且 engine 的 read 工具能读私有 uploads 路径），发送时只做纯组装。
+  static const _picker = MethodChannel('pipocket/picker');
+  final List<PendingAttachment> _pending = [];
+  bool _picking = false;
 
   /// `/` 命令模式的补全提示（可发现性：不提示用户不会知道有这些命令）。
   String _cmdQuery = '';
@@ -285,6 +306,7 @@ class _ChatPageState extends State<ChatPage>
       final hist = await _svc.rpc({'type': 'get_entries'}, timeout: const Duration(seconds: 15));
       final entries = (hist['data']?['entries'] as List?) ?? const [];
       _reducer.reset();
+      _itemsDirty = true; // ISSUE-038
       for (final e in entries) {
         if (e is Map && e['type'] == 'message') {
           _reducer.absorbMessage((e['message'] as Map?)?.cast<String, dynamic>());
@@ -314,6 +336,7 @@ class _ChatPageState extends State<ChatPage>
   /// （ISSUE-033，可被纯 dart 测试覆盖），本方法只负责 UI 副作用：
   /// setState 时机、Ticker、滚动、统计刷新。
   void _onEvent(Map<String, dynamic> e) {
+    _itemsDirty = true; // ISSUE-038：reducer 状态可能变了，渲染序列标记待重建
     final o = _reducer.handleEvent(e);
     if (o.streamStarted) {
       setState(() => _streaming = true);
@@ -431,6 +454,7 @@ class _ChatPageState extends State<ChatPage>
     setState(() {
       final m = ChatMessage('user')..blocks.add(ChatBlock('text')..text = text);
       _reducer.msgs.add(m);
+      _itemsDirty = true; // ISSUE-038
       _streaming = true;
     });
     _scrollDown();
@@ -449,6 +473,7 @@ class _ChatPageState extends State<ChatPage>
   /// 往对话流末尾插一条本地提示（不参与 `_refreshState` 清理）。
   void _note(String text) {
     _notices.add(ChatMessage('system')..blocks.add(ChatBlock('text')..text = text));
+    _itemsDirty = true; // ISSUE-038
     while (_notices.length > _noticesMax) {
       _notices.removeAt(0);
     }
@@ -550,11 +575,14 @@ class _ChatPageState extends State<ChatPage>
   Future<void> _send() async {
     final rawInput = _input.text;
     final text = rawInput.trim();
-    if (text.isEmpty) return;
+    final hasFiles = _pending.isNotEmpty;
+    if (text.isEmpty && !hasFiles) return;
 
     // ISSUE-029 阶段 2：`/` 开头 = 跟 App 说话，不是跟模型说话 → 本地处理，
     // **绝不落到下面的 rpc(prompt)**。留一个转义：行首多一个空格则当普通文本发。
-    if (text.startsWith('/') && !rawInput.startsWith(' ') && !rawInput.startsWith('\t')) {
+    // 带附件时不拦截（"发这个文件 /etc/hosts 看看"是合法诉求，当普通文本+附件发）。
+    if (text.startsWith('/') && !hasFiles &&
+        !rawInput.startsWith(' ') && !rawInput.startsWith('\t')) {
       final cmd = parseLocalCommand(text);
       if (cmd != null) {
         _input.clear();
@@ -563,21 +591,39 @@ class _ChatPageState extends State<ChatPage>
       }
     }
 
-    if (!_svc.isRunning) return;
+    if (!_svc.isRunning) {
+      if (hasFiles) _toast('启动引擎后才能发送附件');
+      return;
+    }
+
+    // ISSUE-028：附件组装（纯函数，见 attach.dart）
+    final composed = composePrompt(text, _pending);
+
     if (_streaming) {
-      await _sendDuringStream(text);
+      await _sendDuringStream(composed.message, images: composed.images);
+      _clearPending();
       return;
     }
     _input.clear();
-    _reducer.pendingUserEcho.add({'text': text, 'mode': 'local'});
+    // 本地回显必须与发出的 message **逐字一致**：message_start 回显去重按文本
+    // 匹配（ISSUE-012），不一致就会出现"自己渲染的 + 引擎回显的"两份。
+    _reducer.pendingUserEcho.add({'text': composed.message, 'mode': 'local'});
+    final images = composed.images;
     setState(() {
-      final m = ChatMessage('user')..blocks.add(ChatBlock('text')..text = text);
+      final m =
+          ChatMessage('user')..blocks.add(ChatBlock('text')..text = composed.message);
       _reducer.msgs.add(m);
+      _itemsDirty = true;
       _streaming = true;
     });
+    _clearPending();
     _scrollDown();
     try {
-      await _svc.rpc({'type': 'prompt', 'message': text});
+      await _svc.rpc({
+        'type': 'prompt',
+        'message': composed.message,
+        if (images.isNotEmpty) 'images': images,
+      });
     } catch (e) {
       setState(() => _streaming = false);
       if (mounted) {
@@ -586,10 +632,78 @@ class _ChatPageState extends State<ChatPage>
     }
   }
 
+  // ── ISSUE-028：附件选取与清理 ─────────────────────────────────────────
+
+  void _clearPending() {
+    if (_pending.isNotEmpty) {
+      _pending.clear();
+      _itemsDirty = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  /// SAF 选文件 → 闸口校验 → 读取内容 → 进待发送列表。
+  Future<void> _pickAndAttach() async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    try {
+      final r = await _picker.invokeMethod<Map<dynamic, dynamic>>('pickFile');
+      if (!mounted) return;
+      if (r == null) return; // 用户取消
+      final name = (r['name'] as String?) ?? 'file';
+      final path = (r['path'] as String?) ?? '';
+      final mime = (r['mime'] as String?) ?? '';
+      final size = (r['size'] as num?)?.toInt() ?? 0;
+      final base64 = r['base64'] as String?;
+      final err = validateAttachment(mime, name, size);
+      if (err != null) {
+        _toast(err);
+        return;
+      }
+      String? textContent;
+      if (base64 == null) {
+        try {
+          textContent = await File(path).readAsString();
+        } catch (e) {
+          _toast('读取文件内容失败：$e');
+          return;
+        }
+      }
+      setState(() {
+        _pending.add(PendingAttachment(
+            name: name, path: path, mime: mime, size: size,
+            textContent: textContent, base64: base64));
+      });
+    } catch (e) {
+      _toast('选择文件失败：$e');
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  // ── ISSUE-037：复制助手消息 ───────────────────────────────────────────
+
+  /// 复制一条消息的文本（text/error 块拼接；思考/工具卡不掺入）。
+  Future<void> _copyMessage(ChatMessage m) async {
+    final text = m.blocks
+        .where((b) => b.kind == 'text' || b.kind == 'error')
+        .map((b) => b.text)
+        .join('\n\n')
+        .trim();
+    if (text.isEmpty) {
+      _toast('这条消息没有可复制的文本');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    _toast('已复制全文');
+  }
+
   /// 流式中发送（ISSUE-012 / PRD §2 发送模式询问）：
   /// steer = 当前工具调用结束后、下一次 LLM 调用前介入；
   /// followUp = 本轮完全结束后排队发送。pi 要求流式中 prompt 必须带 streamingBehavior。
-  Future<void> _sendDuringStream(String text) async {
+  /// ISSUE-028：images 随消息一起投递（两个命令都接受该字段，ISSUE-026 实测）。
+  Future<void> _sendDuringStream(String text,
+      {List<Map<String, String>> images = const []}) async {
     final mode = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -617,8 +731,12 @@ class _ChatPageState extends State<ChatPage>
     _input.clear();
     _reducer.pendingUserEcho.add({'text': text, 'mode': 'absorb'});
     try {
-      await _svc.rpc(
-          {'type': 'prompt', 'message': text, 'streamingBehavior': mode});
+      await _svc.rpc({
+        'type': 'prompt',
+        'message': text,
+        'streamingBehavior': mode,
+        if (images.isNotEmpty) 'images': images,
+      });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(mode == 'steer' ? '已排队（steer，尽快介入）' : '已排队（followUp，等本轮完成）')));
@@ -845,7 +963,12 @@ class _ChatPageState extends State<ChatPage>
                   controller: _listCtrl,
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
                   itemCount: _items.length,
-                  itemBuilder: (context, i) => _render(context, _items[i]),
+                  // ISSUE-038：ObjectKey（消息对象身份稳定）让 ListView 复用时可对位，
+                  // 避免"某条消息更新 → 整行重建"。
+                  itemBuilder: (context, i) {
+                    final m = _items[i];
+                    return KeyedSubtree(key: ObjectKey(m), child: _render(context, m));
+                  },
                 ),
               ),
       ),
@@ -853,10 +976,47 @@ class _ChatPageState extends State<ChatPage>
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
+            // ISSUE-028：待发送附件 chip（名称 + 体积 + 可删除）
+            if (_pending.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: SizedBox(
+                  height: 36,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (final f in _pending)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: InputChip(
+                            avatar: Icon(
+                                f.isImage ? Icons.image_outlined : Icons.description_outlined,
+                                size: 17, color: p.accent),
+                            label: Text('${f.name} · ${f.sizeLabel}',
+                                style: const TextStyle(fontSize: 12)),
+                            onDeleted: () {
+                              setState(() => _pending.remove(f));
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             // ISSUE-029 阶段 2：`/` 命令补全提示。
             // 打字命令的最大弱点是"不提示就没人知道有命令"，这条就是补它的。
             if (_cmdMode) _cmdHint(p),
             Row(children: [
+              // ISSUE-028：插入文件（图片走 prompt.images / 文本内联）
+              IconButton(
+                tooltip: '插入文件（图片/文本；PDF、Office 做不到）',
+                icon: _picking
+                    ? const SizedBox(
+                        width: 18, height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : Icon(Icons.add_circle_outline, color: p.accent, size: 22),
+                onPressed: _picking ? null : _pickAndAttach,
+              ),
               Expanded(
                 child: TextField(
                   controller: _input,
@@ -887,12 +1047,14 @@ class _ChatPageState extends State<ChatPage>
                 ),
               if (_streaming)
                 IconButton.filled(
+                  tooltip: '停止本轮输出',
                   icon: const Icon(Icons.stop),
                   color: p.scaffold,
                   onPressed: _stop,
                 ),
               if (_streaming) const SizedBox(width: 6),
               IconButton.filled(
+                tooltip: '发送',
                 icon: const Icon(Icons.send),
                 color: p.scaffold,
                 onPressed: _send,
@@ -960,27 +1122,31 @@ class _ChatPageState extends State<ChatPage>
         ),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final b in m.blocks)
-          switch (b.kind) {
-            'thinking' => ThinkingCard(text: b.visible.trim()),
-            'error' => _ErrorCard(text: b.text),
-            'tool' => ToolCallCard(
-                toolName: b.toolName.isEmpty ? 'tool' : b.toolName,
-                args: b.args.isEmpty ? '…' : b.args.replaceAll('\n', ' '),
-                output: b.output.isEmpty ? '（运行中）' : b.output,
-                running: b.runningTool,
-              ),
-            // ISSUE-025：正文用 visible —— 打字机揭示到哪就渲染到哪
-            _ => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: SelectableText(b.visible, style: TextStyle(fontSize: 15, height: 1.75, color: p.onSurface)),
-              ),
-          },
-        const SizedBox(height: 8),
-      ],
+    // ISSUE-037：长按助手消息 → 复制全文（用户消息的长按是分叉，ISSUE-012）
+    return GestureDetector(
+      onLongPress: () => _copyMessage(m),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final b in m.blocks)
+            switch (b.kind) {
+              'thinking' => ThinkingCard(text: b.visible.trim()),
+              'error' => _ErrorCard(text: b.text),
+              'tool' => ToolCallCard(
+                  toolName: b.toolName.isEmpty ? 'tool' : b.toolName,
+                  args: b.args.isEmpty ? '…' : b.args.replaceAll('\n', ' '),
+                  output: b.output.isEmpty ? '（运行中）' : b.output,
+                  running: b.runningTool,
+                ),
+              // ISSUE-025：正文用 visible —— 打字机揭示到哪就渲染到哪
+              _ => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: SelectableText(b.visible, style: TextStyle(fontSize: 15, height: 1.75, color: p.onSurface)),
+                ),
+            },
+          const SizedBox(height: 8),
+        ],
+      ),
     );
   }
 }

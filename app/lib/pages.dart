@@ -1,6 +1,9 @@
 /// 其余三页（连接 / 会话 / 设置）：静态假数据，交互仅演示形态。
 library;
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'chat_reducer.dart' show friendlyError;
 import 'dir_picker.dart';
 import 'engine_service.dart';
 import 'engine_setup.dart';
@@ -209,6 +212,7 @@ class _EngineProbeTileState extends State<_EngineProbeTile> {
   bool running = false;
   bool installing = false;
   bool exporting = false;
+  bool checking = false;
   String installMsg = '';
   bool? ok;
 
@@ -254,6 +258,71 @@ class _EngineProbeTileState extends State<_EngineProbeTile> {
     }
   }
 
+  /// ISSUE-039：一键连通性自检 —— 发一条最小 prompt，断言回复非空。
+  /// 判定必须看 message_end 的 content **非空**而不是"没报错"：
+  /// pi 失败时 content 是空数组、错误在 errorMessage（phase-19 的教训）。
+  /// 会产生一次最小模型调用，所以必须先经用户确认。
+  Future<void> _connectivityCheck() async {
+    if (!svc.isRunning) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('请先启动引擎')));
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('连通性自检', style: TextStyle(fontSize: 16)),
+        content: const Text(
+            '将向当前模型发送一条最小消息（"只回复 OK"），'
+            '并等待其回复。\n\n这会产生一次极小额的模型调用（通常不到一分钱）。'
+            '消息会留在当前会话里。',
+            style: TextStyle(fontSize: 13.5, height: 1.6)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('发送')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() { checking = true; installMsg = '自检中…（等待模型回复）'; });
+    final sw = Stopwatch()..start();
+    final done = Completer<Map<String, dynamic>>();
+    final sub = svc.events.listen((e) {
+      if (e['type'] != 'message_end' || done.isCompleted) return;
+      final m = (e['message'] as Map?)?.cast<String, dynamic>();
+      if (m?['role'] != 'assistant') return;
+      final content = m?['content'];
+      final text = content is List
+          ? content.whereType<Map<dynamic, dynamic>>().map((c) => (c['text'] as String?) ?? '').join()
+          : content?.toString() ?? '';
+      done.complete({
+        'error': m?['errorMessage'] as String?,
+        'text': text,
+      });
+    });
+    try {
+      await svc.rpc({'type': 'prompt', 'message': '连通性自检：只回复两个字母 OK。'});
+      final r = await done.future.timeout(const Duration(seconds: 60),
+          onTimeout: () => <String, dynamic>{'error': '60 秒内没有收到回复（超时）', 'text': ''});
+      final secs = (sw.elapsedMilliseconds / 1000).toStringAsFixed(1);
+      final err = r['error'] as String?;
+      final text = (r['text'] as String?) ?? '';
+      if (mounted) {
+        setState(() {
+          installMsg = (err == null && text.isNotEmpty)
+              ? '✅ 连通正常（${secs}s）· 模型回复：${text.trim().length > 40 ? '${text.trim().substring(0, 40)}…' : text.trim()}'
+              : '❌ ${friendlyError(err ?? '回复为空（content 空数组）').split('\n').first}';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => installMsg = '❌ 自检发送失败：$e');
+    } finally {
+      sub.cancel();
+      if (mounted) setState(() => checking = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = PaletteScope.of(context);
@@ -276,12 +345,18 @@ class _EngineProbeTileState extends State<_EngineProbeTile> {
               label: Text(installing ? '安装中…' : '安装引擎资产', style: TextStyle(color: p.accent)),
               onPressed: installing ? null : _install,
             ),
+            // ISSUE-028：不需要；ISSUE-034/039：诊断导出 + 连通性自检
             const SizedBox(width: 10),
-            // ISSUE-034：一键诊断导出
             OutlinedButton.icon(
               icon: Icon(Icons.bug_report_outlined, size: 18, color: p.accent),
               label: Text(exporting ? '导出中…' : '导出诊断包', style: TextStyle(color: p.accent)),
               onPressed: exporting ? null : _exportDiagnostics,
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton.icon(
+              icon: Icon(Icons.network_check, size: 18, color: p.accent),
+              label: Text(checking ? '自检中…' : '连通性自检', style: TextStyle(color: p.accent)),
+              onPressed: checking ? null : _connectivityCheck,
             ),
             const SizedBox(width: 10),
             Expanded(child: Text(installMsg, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim))),

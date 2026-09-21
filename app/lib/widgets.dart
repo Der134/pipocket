@@ -101,17 +101,22 @@ class ModelChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = PaletteScope.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? p.accentSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: selected ? p.accent : p.onSurfaceDim.withValues(alpha: .4)),
+    // ISSUE-037：自绘 chip 对 TalkBack 是"一坨文字"，标成按钮并带选中态
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          decoration: BoxDecoration(
+            color: selected ? p.accentSoft : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: selected ? p.accent : p.onSurfaceDim.withValues(alpha: .4)),
+          ),
+          child: Text(label, style: TextStyle(fontSize: 11.5, color: selected ? p.accent : p.onSurfaceDim)),
         ),
-        child: Text(label, style: TextStyle(fontSize: 11.5, color: selected ? p.accent : p.onSurfaceDim)),
       ),
     );
   }

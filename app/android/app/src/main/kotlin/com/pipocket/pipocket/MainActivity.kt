@@ -5,13 +5,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Base64
+import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * PiPocket 主 Activity：提供三个 MethodChannel 供 Dart 侧调用。
+ * PiPocket 主 Activity：提供四个 MethodChannel 供 Dart 侧调用。
  *
  * 1. pipocket/native — 获取原生路径信息（nativeLibraryDir、CPU 架构）
  *    为什么需要：Android 10+ 禁止 exec 数据目录文件，jniLibs 里的 lib*.so
@@ -25,11 +28,22 @@ import io.flutter.plugin.common.MethodChannel
  *    做裸文件系统 I/O —— SAF 给的内容 URI 授权对它不起作用。
  *    所以要让用户把 /sdcard 下任意目录当工作区，只能申请「所有文件访问」
  *    (MANAGE_EXTERNAL_STORAGE)，并引导用户去系统设置开启。
+ *
+ * 4. pipocket/picker — SAF 选文件（ISSUE-028 附件）
+ *    为什么复制到私有目录：SAF 授权是 URI 级且可能失效，而引擎做裸文件 I/O；
+ *    复制后拿到的真实路径 agent 的 read 工具也能直接读。
  */
 class MainActivity : FlutterActivity() {
     private val nativeChannel = "pipocket/native"
     private val fgChannel = "pipocket/engine_fg"
     private val storageChannel = "pipocket/storage"
+    private val pickerChannel = "pipocket/picker"
+
+    private var pendingPickResult: MethodChannel.Result? = null
+
+    companion object {
+        private const val REQ_PICK_FILE = 4101
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -89,6 +103,77 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // Channel 4：SAF 选文件（ISSUE-028 附件）
+        // 不引入 file_picker 插件，保持"自写 MethodChannel"的项目风格。
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pickerChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "pickFile" -> {
+                        pendingPickResult = result
+                        try {
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                            }
+                            startActivityForResult(intent, REQ_PICK_FILE)
+                        } catch (e: Exception) {
+                            pendingPickResult = null
+                            result.success(null) // 无法拉起选择器（极少数 ROM）≠ 报错
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PICK_FILE) return
+        val cb = pendingPickResult
+        pendingPickResult = null
+        if (cb == null) return
+        val uri = if (resultCode == RESULT_OK) data?.data else null
+        if (uri == null) {
+            cb.success(null) // 用户取消：null 而不是报错
+            return
+        }
+        try {
+            val name = queryDisplayName(uri) ?: "file"
+            val mime = contentResolver.getType(uri) ?: ""
+            val safe = name.replace(Regex("[/\\\\:]"), "_").ifBlank { "file" }
+            val dir = File(filesDir, "uploads")
+            if (!dir.exists()) dir.mkdirs()
+            val dst = File(dir, "${System.currentTimeMillis()}_$safe")
+            contentResolver.openInputStream(uri)!!.use { input ->
+                dst.outputStream().use { input.copyTo(it) }
+            }
+            // 图片直接回 base64（视觉输入走 prompt.images），避免 Dart 再读一遍大文件
+            val bytes = dst.readBytes()
+            val isImage = mime.startsWith("image/")
+            cb.success(
+                mapOf(
+                    "name" to safe,
+                    "path" to dst.absolutePath,
+                    "mime" to mime,
+                    "size" to dst.length(),
+                    "base64" to if (isImage) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
+                )
+            )
+        } catch (e: Exception) {
+            cb.error("PICK_FAILED", e.message ?: "读取文件失败", null)
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun hasAllFilesAccess(): Boolean {
