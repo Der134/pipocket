@@ -153,12 +153,46 @@ release 54.9MB，同签名覆盖安装（数据保留），真机 Xiaomi Pad 7S 
 
 设备当前状态：引擎已停止，凭证保留（deepseek + moonshotai-cn），资产为最新版本（assetVersion=2）。
 
-## 交付物同步状态（phase-22）
+## 交付物同步状态（phase-42）
 
-- `releases/pipocket-v1.0.0-arm64-release.apk`：**含 phase-13/15/16/18/19/20/21/22 全部改动**。
-  签名 SHA-256 `450abf95…10b556` 未变，同签名覆盖升级。
-- 真机 Xiaomi Pad 7S Pro（`02888C1205441540`）已安装，引擎可启动（`pi` 子进程 PPID=App 主进程）。
-- ⚠️ 验证用的假 key 已删除，设备凭证为 `deepseek` + `kimi-coding` 两项。
+- `releases/pipocket-v1.0.0-arm64-release.apk`：55.0MB，**含 phase-13 起至 phase-42 全部改动**
+  （含手机窄屏自适应）。签名 SHA-256 `450abf95…0b556` 未变，同签名覆盖升级。
+- 真机 OPPO PMA110（`3B1647011PA00000`，Android 16 / ColorOS）已安装，凭证保留
+  （deepseek + moonshotai-cn）。
+- 真机 Xiaomi Pad 7S Pro（`02888C1205441540`）此前各 phase 均覆盖安装 PASS；
+  phase-42 未连机回归（宽屏 rail 分支代码路径未变）。
+
+## 未闭环问题清单（截至 2026-09-22，phase-42）
+
+> 结论：**没有阻塞主线的已知 bug**，以下均为「需人工 / 权限 / 可选」类。
+
+### A. 需真机人工操作
+| # | 事项 | 依据 |
+|---|---|---|
+| A1 | OPPO 尚无凭证：录 key 后测对话 / 附件 / 连通性自检（凭证不迁移） | `项目记忆.md` 移植 OPPO 节 |
+| A2 | 图片附件的模型描述实测（需真图 + 一次模型调用） | ISSUE-028 余项 |
+| A3 | 在线回归：ISSUE-012 fork/compact/steer、ISSUE-013 steering/followUp 即时生效（需真实多轮会话） | ISSUE-012/013 |
+| A4 | ISSUE-024 kimi 真 key 走 `moonshotai-cn` 回归 | ISSUE-024 |
+
+### B. 真机权限受限（逻辑已用测试兜底）
+| # | 事项 | 依据 |
+|---|---|---|
+| B1 | ISSUE-031 崩溃自愈 kill 模拟：release 无 run-as、未 root，被拒；`restart_policy` 纯函数测试已覆盖决策 | ISSUE-031/041 |
+
+### C. 主动降级 / 可选
+| # | 事项 | 依据 |
+|---|---|---|
+| C1 | SAF 单目录授权 | ISSUE-029 阶段 3 |
+| C2 | 远程桥接（原操控电脑 pi） | ISSUE-001~005 |
+| C3 | 无障碍（TalkBack）全面覆盖 | 二期小项 |
+
+### D. 本次新留
+| # | 事项 |
+|---|---|
+| D1 | 平板（Xiaomi Pad）未连机抽查 phase-42 宽屏 rail |
+| D2 | `docs/app-improvement-plan-2026-09-21.md` 仍未跟踪（被 INDEX/progress 引用），是否入库待定 |
+
+**明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行（pi 单 runtime 不支持）。
 
 ## 已知环境坑（构建）
 
