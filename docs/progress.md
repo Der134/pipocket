@@ -171,6 +171,24 @@ release 54.8MB（phase-45），同签名覆盖安装（凭证保留），真机 
 | 逻辑测试 | 官方 runner `tools/run-logic-tests.ps1` 7/7 全绿（退出码 0）✅ |
 | 备注 | 平板讯飞输入法英文联想会搅乱 `adb input text`（测试脚手架问题，非 App bug）；验证时临时切无联想键盘，事后已恢复讯飞输入法 ✅ |
 
+## 真机验收记录（插件安装实测 archify + heretic，ISSUE-047，2026-09-22）
+
+用户指定两个仓库，真机小米平板走设置页「扩展与技能」安装面板实测。
+**结论：都装不上 —— 不是包的问题，是 `git:` 系列来源在沙盒里根本不可用。**
+
+| # | 安装源 | 结果 |
+|---|---|---|
+| 基线 | `pi list` | `No packages installed.` ✅ |
+| 1 | `git:github.com/tt-a1i/archify` | `[stderr] Error: spawn git EACCES`（退出码 1，耗时 0s）✅ `_scratch/tab_plug8.png` |
+| 2 | `git:github.com/p-e-w/heretic` | 同上 ✅ `_scratch/tab_plug10.png` |
+| 3 | `https://github.com/tt-a1i/archify` | 同上（raw URL 底层同样走 git clone）✅ `_scratch/tab_plug17.png` |
+| 收尾 | `pi list` | `No packages installed.`，设备干净；输入法恢复讯飞 ✅ `_scratch/tab_plug19.png` |
+
+附带查明：这两个仓库本来就不是 pi 包——archify 是给 Cursor/Claude Code 等用的
+Agent Skill（`SKILL.md`，无 `pi` manifest）；heretic 是 Python+PyTorch+显卡程序，
+平板上不可能运行。即使 git 可用，`pi install` 也注册不出东西。
+出路三选一（A 补 git 进资产 / B 改 UI 文案止损 / C App 内 zipball 回退），见 ISSUE-047。
+
 ## 真机验收记录（批次C 功能缺口，2026-09-21）
 
 release 55.0MB，同签名覆盖安装（凭证保留），真机 Xiaomi Pad 7S Pro：

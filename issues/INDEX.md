@@ -157,6 +157,7 @@ ISSUE-012 的 fork/compact/steer 与 ISSUE-013 的 steering/followUp RPC 共 6 �
 | ISSUE-044 | 内置 bash 全废（`libiconv.so` 错命名）+ 工具卡实时输出从不上屏（两个 bug 互相掩盖） | 无 ✅ **OPPO 真机 E2E PASS（工具卡显示真实输出）** |
 | ISSUE-045 | 平板验收发现：引擎运行中仍显示两处过期文案（WorkspaceCard 未订阅 status / _installMsg 常驻） | 无 ✅ **平板真机双向 PASS（启动翻文案/停止恢复）** |
 | ISSUE-046 | 删除冗余测试文件（clipboard_key_test 与 key_parse 重复/widget_test 本机跑不起来） | 无 ✅ **用例收编后 22 断言全绿，runner 退出码 0** |
+| ISSUE-047 | `pi install` 的 git 系列来源全灭（沙盒无 git，`spawn git EACCES`）+ UI 文案误导出路待定 | 无（记录类）✅ **真机三次实测 + 事后 list 干净** |
 
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
 引入第三方插件（项目风格是自写 MethodChannel）、多会话并行（pi 单 runtime 不支持）。
