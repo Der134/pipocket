@@ -51,6 +51,12 @@ void main() {
   // 大小写边界
   check(parsePastedKey('Export K=abc') == 'Export K=abc', 'Export 首字母大写不算赋值语句');
 
+  // 收编自 clipboard_key_test（ISSUE-022 旧版 flutter_test 风格，本机跑不起来，
+  // 该文件已删）：以下三条是旧文件独有，新文件原先没有，补齐后新文件为其超集。
+  check(parsePastedKey('KIMI_API_KEY = sk-abc123') == 'sk-abc123', '等号两侧空格照剥');
+  check(parsePastedKey('Kimi=abc') == 'Kimi=abc', '首字母大写名不算赋值');
+  check(parsePastedKey('export K="sk-abc123"') == 'sk-abc123', 'export + 引号组合剥干净');
+
   if (failures > 0) {
     print('\nkey_parse_test: $failures 项失败');
     exit(1);
