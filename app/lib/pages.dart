@@ -162,7 +162,8 @@ class _ConnectPageState extends State<ConnectPage> {
                   ]),
                 ),
               ],
-              if (_installMsg.isNotEmpty) ...[
+              // ISSUE-045：引擎跑起来后安装提示就过时了，只在停止态显示。
+              if (_installMsg.isNotEmpty && !busy) ...[
                 const SizedBox(height: 8),
                 Text(_installMsg, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
               ],
@@ -427,6 +428,17 @@ class _WorkspaceCardState extends State<_WorkspaceCard> {
   void initState() {
     super.initState();
     _load();
+    // ISSUE-045：工作目录文案依赖引擎运行状态，必须订阅 status，
+    // 否则 const 复用导致父页 rebuild 时本子树不刷新，文案冻结在启动前。
+    _svc.status.addListener(_onStatus);
+  }
+
+  void _onStatus() { if (mounted) setState(() {}); }
+
+  @override
+  void dispose() {
+    _svc.status.removeListener(_onStatus);
+    super.dispose();
   }
 
   Future<void> _load() async {

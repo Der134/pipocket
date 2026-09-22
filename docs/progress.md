@@ -85,6 +85,15 @@
   输出从不上屏（ISSUE-021 的"PASS"因此是误判）；改为按 `toolCallId` 精确配对；
   新增 `tools/check-engine-libs.dart` 守护（文件名/SONAME/NEEDED 自洽）
   → OPPO 真机 E2E PASS：工具卡展开显示真实 `bash-link-fixed-99`
+- （批次5）phase-45: **ISSUE-045 平板验收 + 引擎页两处过期文案**：
+  小米平板 25053RP5CC（Android 16，854dp 宽 NavigationRail）全链路 PASS——
+  覆盖安装（凭证保留）→ `assetVersion` 3 无需重装 → 重装资产 → 启动引擎（pi 进程存活）
+  → 四页无溢出 → E2E 模型 bash 跑 `echo tablet-ok-99echo tab` →
+  **展开工具卡显示真实输出**（ISSUE-044 双修在第二款 ROM 复验通过）；
+  验收顺带抓到 `_WorkspaceCard` 读 `status.value` 却未订阅（`const` 复用导致文案冻结）、
+  `_installMsg` 引擎启动后常驻 —— 已修（订阅接线 + 非运行时才显示安装提示），
+  平板真机双向复验（启动翻文案/停止恢复）；另修 `tools/run-logic-tests.ps1` 缺 BOM
+  导致 PowerShell 5.1 解析失败，官方 runner 恢复 7/7 全绿（退出码 0）
 
 ## 真机验收记录（二期小项，2026-09-21）
 
@@ -145,6 +154,22 @@ release 54.8MB，同签名覆盖安装（凭证保留），真机 OPPO PMA110：
 | E2E 工具卡输出 | 模型 bash 跑 `echo bash-link-fixed-99` → **展开工具卡显示真实输出**（不再「（运行中）」）✅ `_scratch/f3.png` |
 | 守护脚本 | `dart run tools/check-engine-libs.dart` 通过；人为复现旧命名时能报 3 个问题 ✅ |
 | 逻辑测试 | 7 文件全绿（`chat_reducer_test` 新增「message_end 后回填」回归 + 历史多工具不串卡）✅ |
+
+## 真机验收记录（小米平板全链路 + ISSUE-045 过期文案修复，2026-09-22）
+
+release 54.8MB（phase-45），同签名覆盖安装（凭证保留），真机 Xiaomi 25053RP5CC / Android 16 /
+2136x3200@400dpi（854dp 宽 → NavigationRail 布局）：
+
+| 验证项 | 结果 |
+|---|---|
+| 覆盖安装 | 成功，4 凭证（deepseek/moonshotai-cn/opencode/opencode-go）保留 ✅ |
+| 资产状态 | `assetVersion` 3 已是最新，无升级提示；点「重装引擎资产」→ 完成可启动 ✅ |
+| 引擎启动 | 「启动引擎」→ 引擎运行中，`pi` 进程为 App 子进程存活 ✅ |
+| 四页宽布局 | 引擎/会话/聊天/设置 + 设置双列工具 grid，均无溢出 ✅ |
+| E2E bash | 模型跑 `echo tablet-ok-99echo tab` → 无链接错误 → **展开工具卡显示真实输出** ✅ `_scratch/tab_e2e6.png` |
+| ISSUE-045 | 启动后工作目录文案翻成「引擎运行中：切换会立即生效…」✅ `_scratch/tab_fix2.png`；停止后恢复「引擎未运行…」✅ `_scratch/tab_fix3.png` |
+| 逻辑测试 | 官方 runner `tools/run-logic-tests.ps1` 7/7 全绿（退出码 0）✅ |
+| 备注 | 平板讯飞输入法英文联想会搅乱 `adb input text`（测试脚手架问题，非 App bug）；验证时临时切无联想键盘，事后已恢复讯飞输入法 ✅ |
 
 ## 真机验收记录（批次C 功能缺口，2026-09-21）
 
@@ -227,7 +252,7 @@ release 54.9MB，同签名覆盖安装（数据保留），真机 Xiaomi Pad 7S 
 ### D. 本次新留
 | # | 事项 |
 |---|---|
-| D1 | 平板（Xiaomi Pad）未连机抽查 phase-42 宽屏 rail 与 phase-43 滚动行为 |
+| D1 | ~~平板（Xiaomi Pad）未连机抽查 phase-42 宽屏 rail 与 phase-43 滚动行为~~ → **已验收（2026-09-22，phase-45）**：小米 25053RP5CC 全链路 PASS，详见「小米平板全链路」验收记录 |
 | D2 | `docs/app-improvement-plan-2026-09-21.md` 仍未跟踪（被 INDEX/progress 引用），是否入库待定 |
 | D3 | ~~观察：libbash.so 的 `libiconv.so` 找不到~~ → **已查实并修复（ISSUE-044）**：资产错命名 + 工具卡输出从不回填，两个 bug 互相掩盖；已加 `tools/check-engine-libs.dart` 守护 |
 

@@ -1,4 +1,4 @@
-# 一键跑纯逻辑测试（ISSUE-033）。
+﻿# 一键跑纯逻辑测试（ISSUE-033）。
 # 背景：本机 flutter test 起不来（Unable to connect to flutter_tester process，
 # WebSocket upgrade 失败），所以测试走纯 dart 脚本；本脚本是它们的统一入口。
 # 用法：powershell -File tools\run-logic-tests.ps1
