@@ -71,6 +71,11 @@
   在底部 `NavigationBar` 与 `NavigationRail` 间切换（ui-spec §1 终于落地）；
   引擎页状态/按钮行、聊天页 chip 行、自检三按钮行改 `Wrap`；ModelChip 限宽；
   设置页内置工具 GridView 改窄屏单列 → OPPO 360dp 四页真机 PASS（无裁切/不重叠）
+- （批次4）phase-43: **ISSUE-043 聊天列表「拖不动」**——自动跟随与用户拖动抢滚动：
+  判定从「距底 80dp」改「贴底 2px」+ 拖动期间只在"向下且贴底"才开跟随 +
+  `_selfScrolling` 自滚动标记（jumpTo 也派发 Start/Update/End，不加标记会自己关掉跟随）；
+  规则抽成纯函数 `ScrollFollow.nextFollow` + 20 断言测试 → OPPO 真机 PASS
+  （慢速上拖跟手、↓回底、流式期间保持贴底）
 
 ## 真机验收记录（二期小项，2026-09-21）
 
@@ -107,6 +112,17 @@ release 55.0MB，同签名覆盖安装（凭证保留），真机 OPPO PMA110（
 | 会话页 | 搜索框 / 会话卡完整，无裁切 ✅ |
 | 聊天页 | 两个 chip + 「启动引擎后可用」+ ⋯ 菜单同行不溢出 ✅ |
 | 设置页 | 内置工具改单列，开关与工具名对齐、无重叠；外观/关于卡完整 ✅ |
+
+## 真机验收记录（聊天列表拖不动修复，ISSUE-043，2026-09-22）
+
+release 55.0MB，同签名覆盖安装（凭证保留），真机 OPPO PMA110：
+
+| 验证项 | 结果 |
+|---|---|
+| 跟随时慢速上拖 | 列表随手指移动、不再弹回底部；底部出现「↓回到底部」✅（`_scratch/v6.png`） |
+| 「↓回到底部」 | 点击后恢复跟随、贴底且按钮消失 ✅（`_scratch/v5.png`） |
+| 流式输出保持贴底 | 发出消息 → 输出途中与结束后均贴底、无 ↓ 按钮（`_selfScrolling` 回归）✅（`_scratch/v8.png`） |
+| 逻辑测试 | 7 文件全绿（新增 `scroll_follow_test` 20 断言，含旧 80dp slack 回归用例）✅ |
 
 ## 真机验收记录（批次C 功能缺口，2026-09-21）
 
@@ -189,8 +205,9 @@ release 54.9MB，同签名覆盖安装（数据保留），真机 Xiaomi Pad 7S 
 ### D. 本次新留
 | # | 事项 |
 |---|---|
-| D1 | 平板（Xiaomi Pad）未连机抽查 phase-42 宽屏 rail |
+| D1 | 平板（Xiaomi Pad）未连机抽查 phase-42 宽屏 rail 与 phase-43 滚动行为 |
 | D2 | `docs/app-improvement-plan-2026-09-21.md` 仍未跟踪（被 INDEX/progress 引用），是否入库待定 |
+| D3 | 观察：OPPO 某会话模型报 `libbash.so: library "libiconv.so" not found`（NEEDED 为无版本号 `libiconv.so`，资产只有 `libiconv.so.2`）；但同设备 `seq 1 60` 正常，疑似相对路径调用所致，待复现 |
 
 **明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行（pi 单 runtime 不支持）。
 

@@ -16,6 +16,7 @@ import 'chat_reducer.dart';
 import 'dir_picker.dart';
 import 'engine_service.dart';
 import 'local_commands.dart';
+import 'scroll_follow.dart';
 import 'session_manager.dart';
 import 'settings_manager.dart';
 import 'theme.dart';
@@ -156,7 +157,11 @@ class _ChatPageState extends State<ChatPage>
   /// 是否自动跟随到底部。用户手动往上翻会自动置 false，翻回底部恢复。
   bool _follow = true;
 
-  static const _followSlack = 80.0; // 离底部多少像素内仍算"在底部"
+  /// 用户手指是否正按在列表上拖动（拖动期间禁止自动跟随作为兜底）。
+  bool _userDragging = false;
+
+  /// 当前是否正由 [_followScroll] 的 jumpTo 驱动滚动（用于忽略自发通知）。
+  bool _selfScrolling = false;
 
   /// ISSUE-022：pi 在无有效凭证时会把 model.id 报成 'unknown'。
   /// 直接甩 'unknown' 给用户等于没信息，这里换成可读的 chip 文案。
@@ -242,12 +247,19 @@ class _ChatPageState extends State<ChatPage>
 
   /// 返回是否真正滚动了（用于判断能否停表）。
   bool _followScroll() {
-    if (!_follow || !_listCtrl.hasClients) return false;
+    if (_userDragging || !_follow || !_listCtrl.hasClients) return false;
     final pos = _listCtrl.position;
     final delta = pos.maxScrollExtent - pos.pixels;
     if (delta.abs() < 0.5) return false;
-    // 每帧只走 28%：视觉上是平滑下滑，而不是瞬移
-    _listCtrl.jumpTo(pos.pixels + delta * 0.28);
+    // 每帧只走 28%：视觉上是平滑下滑，而不是瞬移。
+    // jumpTo 会同步派发 Start/Update/End 通知 —— 必须打标记让监听器忽略，
+    // 否则跟随自己的滚动会被判成"用户停止滚动"，跟随会自己把自己关掉。
+    _selfScrolling = true;
+    try {
+      _listCtrl.jumpTo(pos.pixels + delta * 0.28);
+    } finally {
+      _selfScrolling = false;
+    }
     return true;
   }
 
@@ -255,20 +267,57 @@ class _ChatPageState extends State<ChatPage>
   ///
   /// 判据用 `dragDetails != null` 区分"用户拖的"和"我们 jumpTo 的"，
   /// 否则自动滚动会把自己判成用户操作、把跟随关掉。
+  ///
+  /// 具体规则（含为什么这样写）已抽到 [ScrollFollow.nextFollow]，纯函数 + 测试锁住。
   bool _onScrollNotification(ScrollNotification n) {
-    final userDriven =
-        (n is ScrollUpdateNotification && n.dragDetails != null) ||
-            n is ScrollEndNotification;
-    if (!userDriven) return false;
-    final pos = n.metrics;
-    final near = (pos.maxScrollExtent - pos.pixels) < _followSlack;
-    if (near != _follow && mounted) {
-      setState(() => _follow = near);
+    if (n is ScrollStartNotification && n.dragDetails != null) {
+      _userDragging = true;
+      _applyFollow(ScrollFollow.nextFollow(
+        kind: ScrollKind.dragStart,
+        hasDragDetails: true,
+        scrollDelta: 0,
+        remaining: _remaining(n.metrics),
+        selfInitiated: _selfScrolling,
+      ));
+      return false;
+    }
+    if (n is ScrollUpdateNotification && n.dragDetails != null) {
+      _applyFollow(ScrollFollow.nextFollow(
+        kind: ScrollKind.dragUpdate,
+        hasDragDetails: true,
+        scrollDelta: n.scrollDelta ?? 0,
+        remaining: _remaining(n.metrics),
+        selfInitiated: _selfScrolling,
+      ));
+      return false;
+    }
+    if (n is ScrollEndNotification) {
+      // 任何 End 都意味着手指已抬起（或无拖动），先解除拖动态。
+      // 不这么写的话，一旦某次 End 的 dragDetails 意外为 null，
+      // _userDragging 会永久卡 true 把自动跟随彻底锁死。
+      _userDragging = false;
+      _applyFollow(ScrollFollow.nextFollow(
+        kind: ScrollKind.end,
+        hasDragDetails: n.dragDetails != null,
+        scrollDelta: 0,
+        remaining: _remaining(n.metrics),
+        selfInitiated: _selfScrolling,
+      ));
+      return false;
+    }
+    return false;
+  }
+
+  double _remaining(ScrollMetrics m) => m.maxScrollExtent - m.pixels;
+
+  void _applyFollow(bool? next) {
+    if (next == null) return;
+    if (next != _follow && mounted) {
+      setState(() => _follow = next);
     } else {
-      _follow = near;
+      _follow = next;
     }
     if (_follow) _startTicker();
-    return false;
   }
 
   Future<void> _refreshState() async {
@@ -924,6 +973,9 @@ class _ChatPageState extends State<ChatPage>
   /// 每批 delta 到达都整屏跳一次。这里只立起 follow 标志并唤醒帧驱动，
   /// 真正的滚动交给 [_followScroll] 每帧推进一小步。
   void _scrollDown() {
+    // 用户正拖着列表看旧内容时，流式事件不许把跟随重新立起来——
+    // 否则每来一批 delta 就把人拽回底部（ISSUE-025 要修的同一个病）。
+    if (_userDragging) return;
     _follow = true;
     _startTicker();
   }

@@ -153,6 +153,7 @@ ISSUE-012 的 fork/compact/steer 与 ISSUE-013 的 steering/followUp RPC 共 6 �
 | 编号 | 标题 | 被什么阻塞 |
 |------|------|-----------|
 | ISSUE-042 | 手机窄屏自适应：<700dp 底部 NavigationBar + 各页行改 Wrap（ui-spec §1 落地） | 无 ✅ **OPPO 360dp 四页真机 PASS** |
+| ISSUE-043 | 聊天列表「拖不动」：自动跟随与拖动抢滚动（贴底判定 + `_selfScrolling` + 纯函数测试） | 无 ✅ **OPPO 真机 PASS（拖跟手/流式贴底）** |
 
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
 引入第三方插件（项目风格是自写 MethodChannel）、多会话并行（pi 单 runtime 不支持）。
