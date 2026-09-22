@@ -253,7 +253,7 @@ release 54.9MB，同签名覆盖安装（数据保留），真机 Xiaomi Pad 7S 
 | # | 事项 |
 |---|---|
 | D1 | ~~平板（Xiaomi Pad）未连机抽查 phase-42 宽屏 rail 与 phase-43 滚动行为~~ → **已验收（2026-09-22，phase-45）**：小米 25053RP5CC 全链路 PASS，详见「小米平板全链路」验收记录 |
-| D2 | `docs/app-improvement-plan-2026-09-21.md` 仍未跟踪（被 INDEX/progress 引用），是否入库待定 |
+| D2 | ~~`docs/app-improvement-plan-2026-09-21.md` 仍未跟踪~~ → **已入库（phase-44，commit `984c265` 起跟踪）** |
 | D3 | ~~观察：libbash.so 的 `libiconv.so` 找不到~~ → **已查实并修复（ISSUE-044）**：资产错命名 + 工具卡输出从不回填，两个 bug 互相掩盖；已加 `tools/check-engine-libs.dart` 守护 |
 
 **明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行（pi 单 runtime 不支持）。
