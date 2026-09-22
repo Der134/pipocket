@@ -47,7 +47,7 @@ void main() {
         {'type': 'text', 'text': '文件内容……'},
       ],
     });
-    check(r.msgs.length == 3, '历史三条全部吸收');
+    check(r.msgs.length == 2, '历史两条：toolResult 配对进工具卡，不再单独成条');
     check(r.msgs[0].role == 'user' && r.msgs[0].blocks[0].kind == 'text', 'user 文本块');
     final asst = r.msgs[1];
     check(asst.blocks.length == 3 &&
@@ -55,11 +55,34 @@ void main() {
         asst.blocks[1].text == '这是空指针。' &&
         asst.blocks[2].toolName == 'read', 'assistant 思考/文本/工具三块');
     check(asst.blocks[2].args.contains('"path"'), 'toolCall 参数为 JSON');
-    check(r.msgs[2].blocks[0].output == '文件内容……' && !r.msgs[2].blocks[0].runningTool,
-        'toolResult 落为工具块且带输出');
+    check(asst.blocks[2].output == '文件内容……' && !asst.blocks[2].runningTool,
+        'toolResult 按名字配对回填到工具卡');
     // 历史消息不做打字机
     check(r.msgs[1].blocks[1].reveal == -1 && r.msgs[1].blocks[1].visible == '这是空指针。',
         '历史块整段显示（reveal=-1）');
+  }
+
+  // ── 1b. 历史工具结果按 toolCallId 精确配对（一轮两个工具不串卡） ──
+  {
+    final r = ChatReducer();
+    r.absorbMessage({
+      'role': 'assistant',
+      'content': [
+        {'type': 'toolCall', 'id': 'c1', 'name': 'read', 'arguments': {'path': '/a'}},
+        {'type': 'toolCall', 'id': 'c2', 'name': 'bash', 'arguments': {'command': 'ls'}},
+      ],
+    });
+    r.absorbMessage({
+      'role': 'toolResult', 'toolCallId': 'c2', 'toolName': 'bash', 'isError': false,
+      'content': [{'type': 'text', 'text': 'OUT-2'}],
+    });
+    r.absorbMessage({
+      'role': 'toolResult', 'toolCallId': 'c1', 'toolName': 'read', 'isError': false,
+      'content': [{'type': 'text', 'text': 'OUT-1'}],
+    });
+    check(r.msgs.length == 1, '两个 toolResult 都配到同一张 assistant 卡');
+    check(r.msgs[0].blocks[0].output == 'OUT-1' && r.msgs[0].blocks[1].output == 'OUT-2',
+        '按 toolCallId 精确配对，不串卡');
   }
 
   // ── 2. 用户回显去重（ISSUE-012）────────────────────────────────────
@@ -196,22 +219,63 @@ void main() {
     check(r2.msgs.length == 1 && r2.msgs[0].blocks[0].kind == 'error', '无 errorMessage 的失败同样不丢');
   }
 
-  // ── 6. tool_execution_end 回填 + agent_settled ─────────────────────
+  // ── 6. tool_execution_end 回填（真实事件顺序）+ agent_settled ───────
+  // ISSUE-044 回归：pi 的事件顺序是**先 message_end**（权威终稿重建整条消息的块，
+  // runningTool 归 false、output 清空）**再 tool_execution_end**。
+  // 旧实现要求 `runningTool == true` 才回填 → 永远配不上 → 工具卡永久显示
+  // 「（运行中）」、看不到任何输出（内置 bash 链接失败因此长期没被发现）。
   {
     final r = ChatReducer();
     r.handleEvent({'type': 'agent_start'});
     r.handleEvent({
       'type': 'message_update',
-      'assistantMessageEvent': {'type': 'toolcall_start', 'contentIndex': 0, 'toolName': 'bash'},
+      'assistantMessageEvent': {
+        'type': 'toolcall_start', 'contentIndex': 0, 'id': 'call_1', 'toolName': 'bash',
+      },
     });
     r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {
+        'type': 'toolcall_delta', 'contentIndex': 0, 'delta': '{"command":"echo hi"}',
+      },
+    });
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {
+        'type': 'toolcall_end', 'contentIndex': 0,
+        'toolCall': {
+          'type': 'toolCall', 'id': 'call_1', 'name': 'bash',
+          'arguments': {'command': 'echo hi'},
+        },
+      },
+    });
+    // 关键一步：终稿重建（此后 runningTool=false、output 为空 —— 复现条件）
+    r.handleEvent({
+      'type': 'message_end',
+      'message': {
+        'role': 'assistant',
+        'content': [
+          {
+            'type': 'toolCall', 'id': 'call_1', 'name': 'bash',
+            'arguments': {'command': 'echo hi'},
+          },
+        ],
+        'stopReason': 'stop',
+      },
+    });
+    check(r.msgs[0].blocks[0].output.isEmpty, 'message_end 重建后工具卡暂无输出（复现条件成立）');
+
+    r.handleEvent({
       'type': 'tool_execution_end',
+      'toolCallId': 'call_1',
+      'toolName': 'bash',
       'isError': false,
       'result': {'content': [
         {'type': 'text', 'text': 'hello-pocket-99'},
       ]},
     });
-    check(r.msgs[0].blocks[0].output == 'hello-pocket-99', '工具输出回填到运行中的工具卡');
+    check(r.msgs[0].blocks[0].output == 'hello-pocket-99',
+        'message_end 之后 tool_execution_end 仍按 id 回填输出（ISSUE-044 回归）');
     check(!r.msgs[0].blocks[0].runningTool, '回填后 runningTool=false');
 
     final oSettled = r.handleEvent({'type': 'agent_settled'});

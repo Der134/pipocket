@@ -1,6 +1,13 @@
 # ISSUE-021 — 内置 bash 工具链（shellPath 指向 jniLibs bash）
 
 > 状态：**PASS（真机工具调用闭环）** ｜ 2026-09-20 ｜ 前置：ISSUE-019
+>
+> ⚠️ **2026-09-22 更正（ISSUE-044）**：本 issue 的"PASS"是**误判**。
+> 当时验收看的是模型自己回复的 "Output: hello-pocket-99"，而 UI 侧根本没有
+> 工具输出可看（工具卡回填条件写错，实时输出从不上屏）——实际 bash 因
+> `libbash.so` 需要的 `libiconv.so` 被错命名成 `libiconv.so.2` 而**一直链接失败**。
+> 已在 ISSUE-044 修复（资产改名 + assetVersion 3 + 工具卡按 id 回填输出 +
+> `tools/check-engine-libs.dart` 守护）。
 
 ## 【做什么】
 

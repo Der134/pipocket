@@ -49,8 +49,15 @@ class EngineSetup {
     'libicudata.so.78', 'libicui18n.so.78', 'libicuuc.so.78', 'libicuio.so.78',
     'libicutu.so.78', 'libicutest.so.78', 'libz.so.1', 'libsqlite3.so.0',
     'libsqlite3.so', 'libffi.so',
-    'libreadline.so.8', 'libhistory.so.8', 'libtinfo.so.6', 'libncursesw.so.6',
-    'libiconv.so.2', 'libcharset.so.1', 'libandroid-support.so',
+    'libreadline.so.8', 'libhistory.so.8', 'libncursesw.so.6',
+    // ISSUE-044：**文件名必须等于 ELF 里 NEEDED 的名字，不能照抄 Debian 的版本号命名**。
+    // Termux 包里的真身就叫 libiconv.so（其 SONAME=libiconv.so），bash 的 DT_NEEDED
+    // 也是 libiconv.so；之前存成 libiconv.so.2 → 链接器按精确名找不到 →
+    // `CANNOT LINK EXECUTABLE: library "libiconv.so" not found`，内置 bash 全废。
+    // （bionic 只在"已加载库"里按 SONAME 兜底，exec 新进程时没有这个兜底。）
+    // libtinfo.so.6 已删：它只是 libncursesw.so.6 的副本（Termux 里是 symlink），
+    // 没有任何库 NEEDED 它，纯属 384KB 死重。
+    'libiconv.so', 'libcharset.so', 'libandroid-support.so',
   ];
 
   static Future<Directory> supportDir() => getApplicationSupportDirectory();

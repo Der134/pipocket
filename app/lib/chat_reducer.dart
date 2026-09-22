@@ -37,6 +37,11 @@ class ChatBlock {
   String toolName = '';
   String args = '';
   String output = '';
+
+  /// 工具调用 id（`toolcall_start.id` / `toolcall_end.toolCall.id` /
+  /// `tool_execution_end.toolCallId`）。用它把执行结果精确配对到对应工具卡；
+  /// 没有它时一轮里多个工具会互相错配（ISSUE-044 一并修）。
+  String id = '';
   String? seconds;
   bool runningTool = false;
   bool isError = false;
@@ -139,6 +144,17 @@ class ChatReducer {
     final content = m['content'];
     final msg = ChatMessage(role == 'user' ? 'user' : 'assistant');
     if (role == 'toolResult') {
+      // 历史路径：toolCall 与 toolResult 是两条独立 entry。
+      // 能配上就把结果填进那张工具卡（args + output 同卡，不再出现"半张卡"），
+      // 配不上才退回"单独一张结果卡"（宁可多显示也不能丢内容）。
+      if (_fillToolResult(
+        id: (m['toolCallId'] as String?) ?? '',
+        name: (m['toolName'] as String?) ?? 'tool',
+        output: contentText(content),
+        isError: (m['isError'] as bool?) ?? false,
+      )) {
+        return;
+      }
       final b = ChatBlock('tool')
         ..toolName = (m['toolName'] as String?) ?? 'tool'
         ..isError = (m['isError'] as bool?) ?? false
@@ -156,12 +172,53 @@ class ChatReducer {
             msg.blocks.add(ChatBlock('thinking')..text = (cm['thinking'] as String?) ?? '');
           case 'toolCall':
             msg.blocks.add(ChatBlock('tool')
+              ..id = (cm['id'] as String?) ?? ''
               ..toolName = (cm['name'] as String?) ?? ''
               ..args = const JsonEncoder.withIndent('  ').convert(cm['arguments'] ?? {}));
         }
       }
     }
     if (msg.blocks.isNotEmpty) msgs.add(msg);
+  }
+
+  /// 把一条工具结果回填到工具卡上（历史路径与实时路径共用）。
+  ///
+  /// 匹配顺序：toolCallId 精确 → 同名且尚无输出的卡 → 最后一张尚无输出的卡。
+  ///
+  /// **绝不能要求 `runningTool == true`**（旧实现的 bug）：pi 的事件顺序是
+  /// 先 `message_end`（权威终稿重建整条消息的块，runningTool 归 false），
+  /// 再 `tool_execution_end`。用 runningTool 当条件会永远匹配不上，
+  /// 工具卡就一直显示「（运行中）」且看不到任何输出 —— 这也是内置 bash
+  /// 链接失败长期没人发现的原因（ISSUE-044）。
+  bool _fillToolResult({
+    required String id,
+    required String name,
+    required String output,
+    required bool isError,
+  }) {
+    ChatBlock? byName;
+    ChatBlock? anyEmpty;
+    for (final msg in msgs.reversed) {
+      for (final b in msg.blocks.reversed) {
+        if (b.kind != 'tool' || b.output.isNotEmpty) continue;
+        if (id.isNotEmpty && b.id == id) {
+          _applyToolResult(b, output, isError);
+          return true;
+        }
+        if (byName == null && name.isNotEmpty && b.toolName == name) byName = b;
+        anyEmpty ??= b;
+      }
+    }
+    final target = byName ?? anyEmpty;
+    if (target == null) return false;
+    _applyToolResult(target, output, isError);
+    return true;
+  }
+
+  void _applyToolResult(ChatBlock b, String output, bool isError) {
+    b.output = output;
+    b.isError = isError;
+    b.runningTool = false;
   }
 
   String contentText(dynamic content) {
@@ -226,6 +283,7 @@ class ChatReducer {
           // 工具卡不参与打字机：参数是 JSON，逐字蹦出来反而难读，整段给
           final b = _blockAt(idx)
             ..kind = 'tool'
+            ..id = (ev['id'] ?? '') as String
             ..toolName = (ev['toolName'] ?? '') as String
             ..runningTool = true
             ..reveal = -1;
@@ -237,6 +295,7 @@ class ChatReducer {
         case 'toolcall_end':
           final tc = (ev['toolCall'] as Map?)?.cast<String, dynamic>();
           _blockAt(idx)
+            ..id = (tc?['id'] ?? _blockAt(idx).id) as String
             ..args = const JsonEncoder.withIndent('  ').convert(tc?['arguments'] ?? {})
             ..toolName = (tc?['name'] ?? _blockAt(idx).toolName) as String
             ..reveal = -1;
@@ -275,15 +334,12 @@ class ChatReducer {
       return o;
     }
     if (type == 'tool_execution_end') {
-      for (final msg in msgs.reversed) {
-        for (final b in msg.blocks) {
-          if (b.kind == 'tool' && b.toolName.isNotEmpty && b.output.isEmpty && b.runningTool) {
-            b.runningTool = false;
-            b.output = contentText((e['result'] as Map?)?['content']);
-            b.isError = (e['isError'] as bool?) ?? false;
-          }
-        }
-      }
+      _fillToolResult(
+        id: (e['toolCallId'] as String?) ?? '',
+        name: (e['toolName'] as String?) ?? '',
+        output: contentText((e['result'] as Map?)?['content']),
+        isError: (e['isError'] as bool?) ?? false,
+      );
       o.structural = true;
       return o;
     }

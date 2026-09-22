@@ -111,6 +111,14 @@ debug 构建把 `--release` 换成 `--debug`。签名配置读 `app/android/key.
 的 `assetVersion`**（ISSUE-032）。否则升级 APK 后 `assetsStatus()` 认为版本没变，
 老用户会继续跑旧 pi 且毫无提示。
 
+⚠️ **加/换动态库时文件名必须等于 ELF 里的 `DT_NEEDED` 名字**，不要照抄 Debian 的
+版本号命名（ISSUE-044：`libiconv.so` 被存成 `libiconv.so.2`，导致内置 bash 全废）。
+提交前跑一次守护脚本：
+
+```powershell
+dart run tools/check-engine-libs.dart   # 校验文件名/SONAME/DT_NEEDED 自洽
+```
+
 ## 7. 声明
 
 - 基于 MIT 开源项目 pi（`@earendil-works/pi-coding-agent`）构建，**非官方客户端**，不使用 pi 官方 logo。

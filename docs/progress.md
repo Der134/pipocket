@@ -76,6 +76,15 @@
   `_selfScrolling` 自滚动标记（jumpTo 也派发 Start/Update/End，不加标记会自己关掉跟随）；
   规则抽成纯函数 `ScrollFollow.nextFollow` + 20 断言测试 → OPPO 真机 PASS
   （慢速上拖跟手、↓回底、流式期间保持贴底）
+- （批次4）phase-44: **ISSUE-044 内置 bash 全废 + 工具卡看不到实时输出**（两个 bug 互相掩盖）：
+  ① `libbash.so` 的 DT_NEEDED 是 `libiconv.so`，资产却错命名成 `libiconv.so.2`
+  → bionic 只按精确文件名找（exec 场景无 SONAME 兜底）→ bash 一直链接失败；
+  改名为真身名、删死重 `libtinfo.so.6`、`assetVersion` 2→3；
+  ② `chat_reducer` 回填 tool_execution_end 时要求 `runningTool==true`，而 pi 是
+  **先 message_end 重建块再 tool_execution_end** → 实时工具卡永远「（运行中）」、
+  输出从不上屏（ISSUE-021 的"PASS"因此是误判）；改为按 `toolCallId` 精确配对；
+  新增 `tools/check-engine-libs.dart` 守护（文件名/SONAME/NEEDED 自洽）
+  → OPPO 真机 E2E PASS：工具卡展开显示真实 `bash-link-fixed-99`
 
 ## 真机验收记录（二期小项，2026-09-21）
 
@@ -123,6 +132,19 @@ release 55.0MB，同签名覆盖安装（凭证保留），真机 OPPO PMA110：
 | 「↓回到底部」 | 点击后恢复跟随、贴底且按钮消失 ✅（`_scratch/v5.png`） |
 | 流式输出保持贴底 | 发出消息 → 输出途中与结束后均贴底、无 ↓ 按钮（`_selfScrolling` 回归）✅（`_scratch/v8.png`） |
 | 逻辑测试 | 7 文件全绿（新增 `scroll_follow_test` 20 断言，含旧 80dp slack 回归用例）✅ |
+
+## 真机验收记录（内置 bash + 工具卡输出修复，ISSUE-044，2026-09-22）
+
+release 54.8MB，同签名覆盖安装（凭证保留），真机 OPPO PMA110：
+
+| 验证项 | 结果 |
+|---|---|
+| 链接错误复现 | `LD_LIBRARY_PATH=./ ./bash` → `library "libiconv.so" not found: needed by main executable` ✅ |
+| 补 `libiconv.so` 后直跑 | `hello-pocket-99 / aarch64 / 1..5` 全对 ✅ |
+| 资产升级路径 | `assetVersion` 3 → 引擎页「重装引擎资产」→ 重装完成可启动（ISSUE-032 机制复验）✅ |
+| E2E 工具卡输出 | 模型 bash 跑 `echo bash-link-fixed-99` → **展开工具卡显示真实输出**（不再「（运行中）」）✅ `_scratch/f3.png` |
+| 守护脚本 | `dart run tools/check-engine-libs.dart` 通过；人为复现旧命名时能报 3 个问题 ✅ |
+| 逻辑测试 | 7 文件全绿（`chat_reducer_test` 新增「message_end 后回填」回归 + 历史多工具不串卡）✅ |
 
 ## 真机验收记录（批次C 功能缺口，2026-09-21）
 
@@ -207,7 +229,7 @@ release 54.9MB，同签名覆盖安装（数据保留），真机 Xiaomi Pad 7S 
 |---|---|
 | D1 | 平板（Xiaomi Pad）未连机抽查 phase-42 宽屏 rail 与 phase-43 滚动行为 |
 | D2 | `docs/app-improvement-plan-2026-09-21.md` 仍未跟踪（被 INDEX/progress 引用），是否入库待定 |
-| D3 | 观察：OPPO 某会话模型报 `libbash.so: library "libiconv.so" not found`（NEEDED 为无版本号 `libiconv.so`，资产只有 `libiconv.so.2`）；但同设备 `seq 1 60` 正常，疑似相对路径调用所致，待复现 |
+| D3 | ~~观察：libbash.so 的 `libiconv.so` 找不到~~ → **已查实并修复（ISSUE-044）**：资产错命名 + 工具卡输出从不回填，两个 bug 互相掩盖；已加 `tools/check-engine-libs.dart` 守护 |
 
 **明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行（pi 单 runtime 不支持）。
 

@@ -14,8 +14,10 @@ const _engineAssets = [
   'libicudata.so.78', 'libicui18n.so.78', 'libicuuc.so.78', 'libicuio.so.78',
   'libicutu.so.78', 'libicutest.so.78', 'libz.so.1', 'libsqlite3.so.0',
   'libsqlite3.so', 'libffi.so',
-  'libreadline.so.8', 'libhistory.so.8', 'libtinfo.so.6', 'libncursesw.so.6',
-  'libiconv.so.2', 'libcharset.so.1', 'libandroid-support.so',
+  'libreadline.so.8', 'libhistory.so.8', 'libncursesw.so.6',
+  // ISSUE-044：名字必须等于 libbash.so 的 DT_NEEDED（不能带 Debian 版本号）；
+  // libtinfo.so.6 已删（只是 ncursesw 的副本，无人依赖）
+  'libiconv.so', 'libcharset.so', 'libandroid-support.so',
 ];
 
 class EngineProbe {
