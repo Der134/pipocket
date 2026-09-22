@@ -200,10 +200,13 @@ class _SettingsPageState extends State<SettingsPage> {
           decoration: const InputDecoration(
             // 实测（pi 0.85.1 `install --help`）：来源**必须带前缀**，
             // 裸名字会被当成相对路径。所以提示里把五种合法写法列全。
+            // ISSUE-048：目前只有 npm: 与 ./local/path 可用——git 系列写法
+            // （git:/https:/ssh:/git@）因沙盒无 git 全灭（`spawn git EACCES`，
+            // 见 ISSUE-047），ssh 更是连二进制都没有；先如实只列可用的，
+            // git 修好那天再加回来。
             hintText: 'npm:@foo/bar',
-            helperText: '合法写法：npm:@foo/bar ／ git:github.com/user/repo ／ '
-                'https://github.com/user/repo ／ ssh://git@github.com/user/repo ／ '
-                './local/path\n裸包名会被当成相对路径而报「Path does not exist」。',
+            helperText: '合法写法：npm:@foo/bar ／ ./local/path\n'
+                '裸包名会被当成相对路径而报「Path does not exist」。',
             helperMaxLines: 5,
             border: OutlineInputBorder(),
           ),
@@ -696,7 +699,7 @@ class _SettingsPageState extends State<SettingsPage> {
           const Divider(height: 18),
           _cliPanel(),
           _note('上面三项按钮通过内嵌 node 执行 `pi install / remove / list`（ISSUE-023）。'
-              '安装来源支持 npm 包名、git 仓库与本地路径，由 pi 自行解析；'
+              '安装来源目前仅支持 npm 包名与本地路径（git 系列因沙盒无 git 不可用，见 ISSUE-047）；'
               '输出面板展示的是 pi 的原始 stdout/stderr，失败时原文即诊断依据。'),
         ]),
         _group('上下文与信任', [

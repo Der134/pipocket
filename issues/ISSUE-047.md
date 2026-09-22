@@ -33,19 +33,22 @@ Installing git:github.com/tt-a1i/archify...
    - heretic：Python 程序（`pyproject.toml`），跑一次要 Python 3.10 + PyTorch +
      RTX 级显卡 20~30 分钟，平板上不可能运行（另：AGPL-3.0）。
 
-## 出路（未定，需决策）
+## 出路（结论已定，2026-09-22 收尾）
 
-- A. 引擎资产里补 `git`（Termux git + perl 依赖，包体/体积代价大）；
-- B. 改 UI 文案：明确只有 `npm:` 与 `./local/path` 可用（零成本，立刻止损误导）；
-- C. App 内实现 zipball 回退：node 抓
-  `https://github.com/user/repo/archive/refs/heads/main.zip` → 解压到沙盒 →
-  走本来就支持的 `./local/path` 安装（不依赖 git，改动中等）。
+- A. 引擎资产里补 `git` —— 用户拍板实施，**实测 NO-GO 并全量回滚**（见 ISSUE-048：
+  真二进制进不了 jniLibs 确切名、私有目录 wrapper 被 SELinux 拒 exec）；
+- B. 改 UI 文案 —— **已落地**（`settings_page.dart` 只列 `npm:` 与 `./local/path`，
+  设置页说明行同步如实化）；
+- C. App 内 zipball 回退 —— 未实施，仍是 git 类来源的长期正解（另开 issue 时再做）；
+- **D.（实际解决路径）Agent Skill 类仓库不必走 `pi install`**：pi 原生支持
+  `settings.json` 的 `skills` 数组指本地路径。archify 已用此法真机安装成功
+  （见 ISSUE-049），用户目标达成。
 
 ## 【验收标准 checkbox】
 
 - [x] 三种 git 系列写法真机实测，失败模式一致（`spawn git EACCES` / exit 1 / 0s）
 - [x] 事后 `pi list` 确认无残留；输入法已恢复讯飞（验证期间临时切过无联想键盘）
-- [ ] 出路 A/B/C 三选一（本 issue 只记录，不修）
+- [x] 出路 A 实测 NO-GO（ISSUE-048）；B 已落地；archify 经 D 路径安装成功（ISSUE-049）
 
 ## 【被什么阻塞】
 

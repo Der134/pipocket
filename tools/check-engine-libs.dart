@@ -102,7 +102,8 @@ void main() {
     for (final e in dir.listSync()) {
       if (e is! File) continue;
       final name = e.uri.pathSegments.last;
-      if (!name.contains('.so')) continue;
+      // ISSUE-048：不过滤扩展名——git/git-remote-http 是无后缀 ELF，
+      // 靠 parseElf64 的魔数识别，非 ELF 自动跳过。
       final info = parseElf64(e);
       if (info == null) continue;
       files[name] = info;

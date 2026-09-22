@@ -30,7 +30,7 @@ class EngineProbe {
   Future<String> _nativeLibraryDir() async =>
       await _channel.invokeMethod<String>('nativeLibraryDir') ?? '';
 
-  /// 解压 assets/engine 的 14 个 so 到 support 目录下的 node_libs（幂等：存在即跳过）。
+  /// 解压 assets/engine 的 so 到 support 目录下的 node_libs（幂等：存在即跳过）。
   Future<Directory> _ensureLibs() async {
     final support = await getApplicationSupportDirectory();
     final dir = Directory('${support.path}/node_libs');

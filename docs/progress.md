@@ -189,6 +189,16 @@ Agent Skill（`SKILL.md`，无 `pi` manifest）；heretic 是 Python+PyTorch+显
 平板上不可能运行。即使 git 可用，`pi install` 也注册不出东西。
 出路三选一（A 补 git 进资产 / B 改 UI 文案止损 / C App 内 zipball 回退），见 ISSUE-047。
 
+### 收尾（2026-09-22 晚）
+
+| 项 | 结果 |
+|---|---|
+| 出路 A（资产补 git） | ❌ **NO-GO 全量回滚**（ISSUE-048）：AGP 只打包 `.so` 后缀→真二进制进不了确切名 `git`；私有目录 wrapper 脚本被 SELinux 拒 exec（shebang 也绕不过 execve 检查） |
+| 出路 B（UI 文案止损） | ✅ 已落地：安装对话框只列 `npm:` 与 `./local/path`，说明行同步如实化 |
+| archify 安装（出路 D） | ✅ **真机装成**（ISSUE-049）：skill 不走 `pi install`，用设置页「skills 本地技能路径」指 `/sdcard/pipocket-skills/archify` → pi 加载成功（system prompt 可见）→ 模型按 SKILL.md 产出 JSON IR → 官方 showcase 校验 **9/9 全过、0 warnings** |
+| heretic | ❌ 不可行（Python + PyTorch + GPU），非 App 能力范围 |
+| 新发现 gap | ⚠️ bash 工具环境里**没有 `node`**（`node: command not found`）→ 依赖 node 的 skill 工具链在设备上跑不了，模型只能走 fallback；修法（BASH_ENV 注入）已记 ISSUE-049，未实施 |
+
 ## 真机验收记录（批次C 功能缺口，2026-09-21）
 
 release 55.0MB，同签名覆盖安装（凭证保留），真机 Xiaomi Pad 7S Pro：
