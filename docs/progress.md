@@ -242,7 +242,7 @@
 | `setup-gradle-sdk.sh --force` 从零重建 | PASS（platform 36 + build-tools 36.0.0 + licenses 齐全）✅ |
 | `gradle-build.sh` 模板工程 | `BUILD SUCCESSFUL in 22s`，APK 3,220,906 B，`last_exit=0` ✅ |
 | 回环自检 | FlClash VPN 开启时提前报 exit 4 + 指引（对照：之前是晦涩的 `Could not connect to the Gradle daemon`）✅ |
-| 桥路径（PiPocket 触发 /sdcard 工程） | ⏸ 待用户用 pi 验收 |
+| 桥路径（PiPocket 触发 /sdcard 工程） | ✅ **用户真机验收 PASS（02:55）**：pi 建 GradleDemo → `BUILD SUCCESSFUL in 17s` → `OK install` → 界面 `来自 PiPocket 的 Gradle`（`_scratch/tab_gradle_bridge_e2e.png`）；首次广播因 Termux 被冻结静默 ~5 分钟，打开 Termux 重发即通（skill 已写明该处置） |
 
 ### 本轮新踩的坑（重要）
 

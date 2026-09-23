@@ -160,7 +160,7 @@ AGP 9 内置 Kotlin，**不要**加 `org.jetbrains.kotlin.android` 插件。
 | 1 | `setup-gradle-sdk.sh --force` 一键组装伪 SDK | ✅ | platform 36 + build-tools 36.0.0 + licenses 齐全（`SDK ready`） |
 | 2 | `gradle-build.sh` 模板工程构建 | ✅ | `BUILD SUCCESSFUL in 22s`，APK 3,220,906 B，`last_exit=0` |
 | 3 | 回环自检（VPN 阻断场景） | ✅ | FlClash 开启时提前 exit 4 + 处理指引（实测） |
-| 4 | 桥路径（PiPocket 触发 /sdcard Gradle 工程） | ⏸ 待验收 | 需用户用 pi 跑一次；构建时须关 FlClash 或放行 Termux 回环 |
+| 4 | 桥路径（PiPocket 触发 /sdcard Gradle 工程） | ✅ | pi 建 `GradleDemo` → `BUILD SUCCESSFUL in 17s` → `OK install` → 界面 `来自 PiPocket 的 Gradle`（`_scratch/tab_gradle_bridge_e2e.png`）；`/sdcard`→`~/gradle-work` 暂存路径验证通过 |
 
 **已知限制**：Gradle 构建要求 127.0.0.1 回环可用（VPN 需放行 Termux）；首次构建下载依赖 1~2 分钟；
 Compose/NDK/多模块/release 签名未验证。轻量路线不受 VPN 影响。详见 `issues/ISSUE-054.md`。

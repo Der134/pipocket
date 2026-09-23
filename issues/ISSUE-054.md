@@ -39,13 +39,16 @@
 - [x] `setup-gradle-sdk.sh --force` 从零重建 PASS（platform/build-tools/licenses 齐全）
 - [x] `gradle-build.sh` 模板工程：`BUILD SUCCESSFUL in 22s`，APK 3,220,906 B，`last_exit=0`
 - [x] 回环自检生效：VPN 开着时 exit 4 + 指引（实测）
-- [ ] 桥路径：PiPocket 里让 pi 用 `template-gradle` 建工程 → 构建 → 安装（待用户）
+- [x] 桥路径：pi 用 `template-gradle` 建 `GradleDemo` → 构建 `BUILD SUCCESSFUL in 17s` →
+      安装运行（界面 `来自 PiPocket 的 Gradle`，`_scratch/tab_gradle_bridge_e2e.png`；
+      `/sdcard` → `~/gradle-work/` 暂存路径同步验证通过）
 - [x] 文档同步（本 issue + INDEX + acceptance + progress + 项目记忆）
 
 ## 【被什么阻塞】
 
-桥路径验收需用户/pi 操作；且 Gradle 构建要求 **FlClash VPN 关闭或 Termux 加白名单**
-（Gradle 守护进程需要 127.0.0.1 回环，实测被 VPN 阻断；轻量路线不受影响）。
+无。桥路径验收已完成（2026-09-24 02:55 用户真机跑通）。
+注意事项：Gradle 构建期间 FlClash VPN 需关闭或放行 Termux 回环（脚本自检 exit 4 会提示）；
+Termux 被 HyperOS 冻结时首次广播会静默无输出，打开一次 Termux 重试即可（skill 已写明）。
 
 ## 事实依据（2026-09-24 小米平板 25053RP5CC 实测）
 
@@ -56,6 +59,9 @@
 - **force-stop 副作用**：`am force-stop com.termux` 会让 Termux 进入 stopped 状态，
   Android 掐掉其网络；启动一次 Termux 即恢复——诊断时别把它当"VPN 残留"
 - 磁盘：`~/.gradle` 666MB + `~/android-sdk` 71MB + 暂存工程（`~/gradle-work/`）
+- 桥路径证据（2026-09-24 02:55）：`bridge.log` 两次 `OK fgs`（首次 Termux 被冻结静默 ~5 分钟，
+  打开 Termux 后重发成功）+ `OK install`；`GradleDemo/.build/last_exit=0`；
+  `BUILD SUCCESSFUL in 17s`；APK 3,220,914 B；装机 lastUpdateTime 02:56:18
 
 ## 产品化后的使用方式（pi 侧）
 
