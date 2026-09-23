@@ -135,3 +135,20 @@ Java 不能用 lambda（stub `android.jar` 无 `LambdaMetafactory`）；Termux �
 **当前限制（如实）**：仅 Java/Kotlin + 框架 API（无 androidx/AAR、无 Gradle）；混编只支持
 Kotlin 调用 Java；Kotlin 构建 30~120s；Termux 需保持运行；安装需用户点确认。
 详见 `issues/ISSUE-052.md` 与 `ondevice-android/README.md`。
+
+## 9. 设备端 Gradle/AGP 探针（ISSUE-053 / phase-52，档 3）
+
+目标：验证 Gradle + AGP 能否在平板上构建标准工程（androidx + Kotlin）。
+
+| # | 验收项 | 结果 | 证据 |
+|---|--------|------|------|
+| 1 | gradle 9.7.1 + aidl 安装（直连 apt） | ✅ | `gradle --version`；aidl 16.0.0.4 |
+| 2 | 伪 SDK 被 AGP 识别 | ✅ | platform 36 + build-tools 36.0.0 校验通过（补 `build.prop`/`aapt`/`aidl`/`lib`） |
+| 3 | Java + androidx appcompat 构建 | ✅ | `BUILD SUCCESSFUL`（10s），APK 3,220,222 B |
+| 4 | Kotlin（AGP 9 内置）+ androidx 构建 | ✅ | `compileDebugKotlin` 执行，`BUILD SUCCESSFUL`（15s），APK 3,221,563 B |
+| 5 | 离线校验 | ✅ | `aapt dump badging`：`com.example.probe`，compileSdk 36，label `AGP Probe` |
+| 6 | 装机运行 | ✅ | 界面 `AGP + Kotlin + androidx + on-device`（androidx 主题 + Kotlin lambda），`_scratch/tab_agp_kt_probe.png` |
+
+**关键配方**：`android.aapt2FromMavenOverride` 指 Termux aapt2（AGP 自带 aapt2 是 x86_64）；
+AGP 9 内置 Kotlin，**不要**加 `org.jetbrains.kotlin.android` 插件。
+**未验证**：Compose、AIDL 实际使用、NDK、多模块、release 签名。详见 `issues/ISSUE-053.md`。

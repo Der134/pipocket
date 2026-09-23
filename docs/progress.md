@@ -222,6 +222,40 @@
 - `pm grant com.android.shell com.termux.permission.RUN_COMMAND` 无效（该权限 prot=dangerous 但 shell 未申请）→ shell 无法直接触发 Termux RunCommandService
 - kotlinc 首次运行报 jansi `libc.so.6` 警告（无害，`-version` rc=0）；Kotlin 构建整体 30~60s
 
+## 真机验收记录（设备端 Gradle/AGP 探针 ISSUE-053 · 档 3，2026-09-24，小米平板 25053RP5CC）
+
+目标：验证 Gradle + AGP 能否在平板（Termux/aarch64）构建标准工程（androidx + Kotlin）。
+
+### 交付（探针环境，非产品化）
+
+| 项 | 结果 |
+|---|---|
+| gradle 9.7.1 | `apt install gradle` 直连安装（代理未开 → `-o Acquire::http::Proxy=false` 绕过 apt 代理配置）✅ |
+| aidl 16.0.0.4 | apt 安装（build-tools 校验必需）✅ |
+| 伪 SDK `~/android-sdk`（71MB） | platform 36（android.jar + **build.prop** + core-for-system-modules + framework.aidl + sdk.properties + source.properties）+ build-tools 36.0.0（Termux 软链 aapt/aapt2/aidl/d8/dx/zipalign/apksigner + core-lambda-stubs/lib jars + 三个占位脚本）+ licenses ✅ |
+| 关键配置 | `android.aapt2FromMavenOverride=<Termux aapt2>`（AGP 自带 aapt2 是 x86_64 跑不了）；`useAndroidX=true`；**不加 kotlin-android 插件**（AGP 9 内置 Kotlin）✅ |
+
+### 真机测试
+
+| 用例 | 结果 |
+|---|---|
+| Java + androidx appcompat | `BUILD SUCCESSFUL`（10s），APK 3,220,222 B ✅ |
+| Kotlin（AGP 9 内置）+ androidx | `compileDebugKotlin` 执行，`BUILD SUCCESSFUL`（15s），APK 3,221,563 B ✅ |
+| 离线校验 | `aapt dump badging`：`com.example.probe` / compileSdk 36 / label `AGP Probe` ✅ |
+| 装机运行 | 界面 `AGP + Kotlin + androidx + on-device`（androidx 主题 + Kotlin lambda），截图 `_scratch/tab_agp_kt_probe.png` ✅ |
+| 磁盘占用 | `~/.gradle` 666MB + 伪 SDK 71MB + 工程 17MB（Termux usr 1.9GB） |
+
+### 踩坑链（按出现顺序，产品化时写进脚本）
+
+1. `Failed to find target with hash string 'android-36'` → platform 缺 `build.prop`/`core-for-system-modules.jar` 等
+2. `Installed Build Tools revision 36.0.0 is corrupted` → build-tools 缺 `aapt`/`aidl`/`lib/d8.jar` 等
+3. `AAPT2 Daemon startup failed` → `android.aapt2FromMavenOverride` 换 aarch64 aapt2
+4. `org.jetbrains.kotlin.android` 被 AGP 9 拒绝（"no longer required since AGP 9.0"）→ 删除插件
+5. MIUI 拦 adb 安装（`INSTALL_FAILED_USER_RESTRICTED`，`adb_install_need_confirm=0` 也没用）→
+   推 `/sdcard/Download/` 用户手点安装（桥/文件管理器路径）
+
+**未验证**：Compose、AIDL 实际使用、NDK、多模块、release 签名。结论：路线可行，产品化待拍板。
+
 ## 真机验收记录（二期小项，2026-09-21）
 
 | 验证项 | 结果 |
@@ -519,6 +553,9 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 - 平板 Termux（0.119.0-beta.3）：安卓开发工具链已就位（`~/bin/android-build.sh`，Java+Kotlin）；
   **Kotlin 2.4.20 已装**（ISSUE-052）；`allow-external-apps=true`；apt 代理 `127.0.0.1:7890`（FlClash，
   未开时代下 .deb 离线装）；工作区 `/sdcard/AndroidDev`（`.tools/` 放 API36 android.jar + lambda stubs）
+- 平板 Termux **Gradle 探针环境（ISSUE-053，未产品化）**：gradle 9.7.1 + aidl；
+  伪 SDK `~/android-sdk`（71MB）；Gradle 缓存 `~/.gradle`（666MB）；探针工程 `~/gradle-probe`；
+  直连网络可用（apt 用 `-o Acquire::*::Proxy=false` 绕过代理配置）
 - 本机 **无 graphviz**（`dot` 不在 PATH），架构类文本图只能产出源文件，渲染需另装
 
 ### 历史快照（批次1 实测，2026-09-19，保留作溯源）
