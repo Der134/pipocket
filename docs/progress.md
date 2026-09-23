@@ -14,7 +14,7 @@
 | 6 | 批次6：手机窄屏适配 + 滚动/bash 双修 + 平板验收 | ✅ 完成（phase-42~45，ISSUE-042~046） | PASS（两 ROM 真机） | `984c265` |
 | 7 | 批次7：插件生态实测（git 来源 / archify / heretic） | ✅ 完成（phase-47~48）：ISSUE-048 补 git 判 **NO-GO 全量回滚**，ISSUE-049 archify 经 skills 路径装成（showcase 9/9） | 结论性完成（开放项见未闭环清单 D5） | `a88851e` |
 | 8 | 批次8：O3 长时间稳定性首轮实测 → ISSUE-050 后台保活三层加固 | ✅ 完成（phase-49）：加白后后台存活 ≈30min（对照修复前 26 秒被杀）+ force-stop 自动恢复 PASS；分场景长测用户拍板跳过 | PASS（核心风险已验） | `ea536c2` |
-| 9 | 批次9：设备端安卓开发（用户拍板 Termux 路线）→ ISSUE-051 PiPocket ↔ Termux 桥 | ✅ 完成（phase-50）：Termux 工具链 + 无 Gradle 构建脚本 + 广播桥/安装桥 + android-dev skill；**AI 从零建 App → 构建 → 安装 → 运行全链路真机 PASS** | PASS | 本次提交 |
+| 9 | 批次9：设备端安卓开发（用户拍板 Termux 路线）→ ISSUE-051 PiPocket ↔ Termux 桥 | ✅ 完成（phase-50）：Termux 工具链 + 无 Gradle 构建脚本 + 广播桥/安装桥 + android-dev skill；**AI 从零建 App → 构建 → 安装 → 运行全链路真机 PASS** | PASS | `2453926` |
 
 ## commit 记录
 

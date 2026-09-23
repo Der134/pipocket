@@ -2,7 +2,7 @@
 
 > 逐条 PASS/FAIL。真机：Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36，serial 02888C1205441540）
 > 与 OPPO PMA110（3B1647011PA00000，Android 16 / ColorOS，360dp 手机）。
-> 更新日期：**2026-09-24**，同步到 **phase-50**（ISSUE-051 设备端安卓开发桥）。
+> 更新日期：**2026-09-24**，同步到 **phase-50 `2453926`**（ISSUE-051 设备端安卓开发桥）。
 > 本文件只记**验收结论**；逐 phase 的过程叙述与真机验收明细在 `docs/progress.md`。
 
 ## 1. 主线闸门（B1 纯本机架构，ISSUE-017~021）
