@@ -62,6 +62,12 @@ class EngineForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // ISSUE-050：intent == null 表示这是系统（START_STICKY）在进程被杀后的重启，
+        // 而不是 Dart 侧调用 startForeground。此时 pi 子进程并不存在，
+        // 通知不能再说"运行中"（那正是 ISSUE-027 消灭过的幻觉状态），
+        // 改说"已被系统停止"，用户点按回 App 后由 Dart 侧自动恢复引擎。
+        val restartedBySystem = intent == null
+
         // 构建点击通知时回到 App 的 Intent
         val tapIntent = Intent(this, MainActivity::class.java).apply {
             // FLAG_ACTIVITY_SINGLE_TOP：如果 Activity 已在栈顶则不重建
@@ -77,8 +83,11 @@ class EngineForegroundService : Service() {
         // 此前用 android.R.drawable.ic_menu_manage（系统图标），Android 要求
         // 单色 alpha，系统图标在多数 ROM 上渲染成白色方块。
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Pi 引擎运行中")
-            .setContentText("正在运行 pi coding agent，点击返回 App")
+            .setContentTitle(if (restartedBySystem) "Pi 引擎已被系统停止" else "Pi 引擎运行中")
+            .setContentText(
+                if (restartedBySystem) "点按返回 App 恢复引擎（系统后台限制）"
+                else "正在运行 pi coding agent，点击返回 App"
+            )
             .setSmallIcon(R.drawable.ic_stat_engine)
             .setContentIntent(pendingIntent)
             .setOngoing(true)           // 不可滑动清除
@@ -90,8 +99,11 @@ class EngineForegroundService : Service() {
         // 启动前台 Service。Android 14+ 需要在 manifest 声明 foregroundServiceType。
         startForeground(NOTIFICATION_ID, notification)
 
-        // START_NOT_STICKY：被系统杀死后不自动重启（由 Flutter 侧决定是否重启引擎）
-        return START_NOT_STICKY
+        // ISSUE-050：START_STICKY —— 被系统（非用户）杀死后请求系统重启本 Service。
+        // 实测背景：ColorOS 的 o-stop 在 App 失去前台约 26 秒后杀进程，前台 Service 无效；
+        // 该重启是尽力而为（OEM 可能不给），真正的兜底是 Dart 侧 engine_active 标记
+        // （重开 App 自动恢复引擎，见 EngineService.autoResumeIfNeeded）。
+        return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

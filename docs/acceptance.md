@@ -2,7 +2,7 @@
 
 > 逐条 PASS/FAIL。真机：Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36，serial 02888C1205441540）
 > 与 OPPO PMA110（3B1647011PA00000，Android 16 / ColorOS，360dp 手机）。
-> 更新日期：**2026-09-23**，同步到 git `a88851e`（phase-48）。
+> 更新日期：**2026-09-23**，同步到 **phase-49**（ISSUE-050 后台保活加固；commit hash 见 git log）。
 > 本文件只记**验收结论**；逐 phase 的过程叙述与真机验收明细在 `docs/progress.md`。
 
 ## 1. 主线闸门（B1 纯本机架构，ISSUE-017~021）
@@ -12,7 +12,7 @@
 | ISSUE-017 A | ARM64 node 在真机跑通 | ✅ PASS | 闸门实测（phase-04） |
 | ISSUE-017 B | pi 0.85.1 RPC 模式真机跑通 | ✅ PASS | 同上 |
 | ISSUE-017 C | App 沙盒内 exec node 成功 | ✅ PASS | phase-05 |
-| **ISSUE-017 D** | **长时间稳定性** | ⬜ **仍未测** | 48 个 phase 后**唯一从没关过的闸门**。见 §6 O3 |
+| **ISSUE-017 D** | **长时间稳定性** | ⚠️ **部分验证 → 已关闭（2026-09-23，phase-49）** | O3 首轮实测抓到真问题：ColorOS 切后台 26 秒 `o-stop` 杀进程（前台 Service 无效）→ ISSUE-050 三层加固 + 加白后后台存活 ≈30min、force-stop 自动恢复 PASS；**分场景长测（息屏/断网）用户拍板跳过**。见 §6 O3 |
 | ISSUE-018 | 引擎资产入 APK + 首启落盘 + 通信实测 | ✅ PASS | phase-08；后续 ISSUE-032 加了 `assetVersion` 版本判定，当前资产 = 3 |
 | ISSUE-019 | 引擎服务化 + 聊天页 E2E（流式/统计/停止） | ✅ PASS | phase-09 |
 | ISSUE-020 | key 录入 → 写私有目录 auth.json + 供应商状态 | ✅ PASS | phase-09/10；供应商目录已扩到 37 家（phase-13 + ISSUE-024 补 moonshotai） |
@@ -46,6 +46,7 @@
 | 引擎资产守护 | ✅ **2026-09-23 复验 PASS** | `dart run tools/check-engine-libs.dart` → 扫描 22 个 ELF，文件名/SONAME/DT_NEEDED 自洽 |
 | EngineService 去 God Object | ✅ PASS | phase-11 拆出 SessionManager / SettingsManager |
 | 前台 Service 保活（切后台不中断引擎） | ✅ PASS（真机回归） | specialUse 静默通知 channel=`pipocket_engine_channel`；返回键退后台 pi 存活已在两 ROM 复验（phase-29/ISSUE-030） |
+| 后台保活（OEM 省电策略） | ⚠️ 需用户加白（App 引导） | ColorOS 未加白时切后台 26 秒被系统 `o-stop`（前台 Service 无效）；phase-49（ISSUE-050）加白后后台存活 ≈30min、`am force-stop` 后重开 App 自动恢复引擎 PASS |
 | 崩溃自愈（指数退避 1/2/4s，上限 3 次） | ⚠️ 逻辑 PASS / 真机不可验 | release 无 run-as、未 root，kill 模拟被拒；`restart_policy` 纯函数 10 断言兜底（ISSUE-031/041） |
 | 诊断包 key 脱敏 | ✅ PASS | phase-33（ISSUE-034）三层脱敏，真机包内 grep 不到 key 原文 |
 | **已交付 APK 与 HEAD 一致性** | ✅ **2026-09-23 对账 PASS** | APK mtime 09-22 20:24 早于 phase-48 commit 20:59，故反查产物：`libapp.so` 内**含** phase-48 新文案（utf-16le），**不含** phase-47 前的旧 ssh 写法；`assetVersion=3`；jniLibs 无 `libgit.so` 残留 → APK 确已含 phase-48，无需重打 |
@@ -58,8 +59,9 @@
 | 09-20 03:46 | debug APK（phase-10 后） | ✅ 147.7MB，已装真机 |
 | 09-20 14:38 | release APK v1.0.0（phase-12，签名） | ✅ apksigner 验签（SHA-256 `450abf95…10b556`），zipalign 通过 |
 | 09-22（phase-42/44/45） | release 覆盖安装重打 | ✅ 54.8~55.0MB，同签名，凭证保留；OPPO + 小米平板双 ROM PASS |
-| 09-22 20:24 | **当前交付 APK** | ✅ `releases/pipocket-v1.0.0-arm64-release.apk` 57,488,882 B；`.gitignore` 排除不入库 |
+| 09-22 20:24 | release APK（phase-48 交付版，已被 09-23 21:07 取代） | ✅ `releases/pipocket-v1.0.0-arm64-release.apk` 57,488,882 B；`.gitignore` 排除不入库 |
 | 09-23 | APK ↔ HEAD 对账 | ✅ 见 §3 末行：已含 phase-48，**未重打**（phase-46 只删测试，phase-47/48 的文案改动已在包内） |
+| 09-23 21:07 | **当前交付 APK**（phase-49 / ISSUE-050 重打） | ✅ 57,491,314 B；源文件 mtime 20:56~20:58 < 构建时间，无未入包改动；21:08 同签名覆盖安装 OPPO（凭证保留）；`assetVersion` 仍为 3，无需重装资产 |
 
 ## 5. 已知限制（实话实说）
 
@@ -73,6 +75,8 @@
 - **因此 phase-48 的「只列 `npm:` 与 `./local/path`」文案仍偏乐观**：`npm:` 实际不可用。要么删掉 `npm:` 只留本地路径，要么按 §6 O8 把 npm 真接上。
 - ⚠️ **装包后设置页 `packages（npm/git 包）` 计数不刷新**：本轮 `pi install` 成功后该行的 `pi list` 已显示 1 个包，但行内仍写「0 项」（未离开页面，无法区分是「CLI 操作后不重读 settings」还是「读错了键」）。属观感问题，不影响安装本身。
 - **bash 工具环境里没有 `node`**：任何依赖 node 的 skill 工具链在设备上跑不了，模型只能走 LLM fallback（ISSUE-049，修法未实施）。
+- **后台保活依赖用户加白**：ColorOS 实测未加白时切后台约 26 秒被系统 `o-stop`（前台 Service 不豁免）；
+  引擎页「后台保活」卡引导一键加白（ISSUE-050）。其他 ROM 的省电策略未逐家实测。
 - **多会话并行不支持**（pi 单 runtime）；**OAuth 订阅类登录无法 App 内完成**（PRD §6），仅展示凭证状态。
 - **远程桥接（ISSUE-001~005）** 已降级为可选迭代，未实现。
 - 侧载分发，非 Play 上架（不为上架改 SAF）。
@@ -88,7 +92,7 @@
 | O6 | 崩溃自愈 kill 模拟真机回归 | 权限受限（需 debug 构建或 root） | ISSUE-031/041 |
 | O5 | 图片附件的模型描述实测 | 待用户日常使用 | ISSUE-028 余项 |
 | O4 | fork/compact/steer 与 steering/followUp 即时生效的在线回归 | 待用户 key（真实多轮会话） | ISSUE-012/013 |
-| O3 | `ISSUE-017-D` 长时间稳定性 | **唯一从没关过的闸门**，建议挂机 2h + 断网/回前台/息屏 | §1 |
+| O3 | ~~`ISSUE-017-D` 长时间稳定性~~ | ✅ **已关闭（2026-09-23，phase-49）**：O3 首轮实测抓到 ColorOS `o-stop` 26 秒杀进程 → ISSUE-050 修复后真机复测（加白后后台 ≈30min 存活 + force-stop 自动恢复 PASS）；分场景长测（息屏/断网 30m）用户拍板跳过 | §1、ISSUE-050 |
 | O2 | ISSUE-049「bash 无 node」`BASH_ENV` 注入 | 未实施，**必须先真机实测** | `ISSUE-049.md` |
 | O1 | 重打 release APK 追平 HEAD | **已关闭**（§3 对账证明已同步） | 2026-09-23 |
 

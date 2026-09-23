@@ -86,6 +86,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     super.initState();
     // ISSUE-031：回前台对账——后台放久了回来，UI 不能还是离开时的快照
     WidgetsBinding.instance.addObserver(this);
+    // ISSUE-050：上次引擎在运行中被系统杀进程（如 ColorOS o-stop）→ 自动恢复。
+    // 异步且内部吞异常，不阻塞首帧；无标记时是空操作。
+    EngineService.instance.autoResumeIfNeeded();
   }
 
   @override

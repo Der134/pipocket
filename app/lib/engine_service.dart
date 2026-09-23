@@ -92,6 +92,59 @@ class EngineService {
   /// 必须通过原生 API 创建，Dart 侧只能通过 MethodChannel 触发。
   static const _fgChannel = MethodChannel('pipocket/engine_fg');
 
+  /// ISSUE-050：进程被杀后的恢复标记文件（写在 support 目录）。
+  /// 引擎成功启动时写入、用户显式停止时删除；App 启动时若标记存在且引擎未运行
+  /// → 自动拉起。为什么用文件而不是内存标志：ColorOS 会连进程一起杀
+  /// （2026-09-23 O3 实测切后台 26 秒），Dart 侧任何内存状态都不复存在。
+  static const _activeMarker = 'engine_active';
+
+  /// 写/删恢复标记。失败静默——标记只是恢复优化，不能反过来阻塞引擎启停。
+  Future<void> _setActiveMarker(bool active) async {
+    try {
+      final sp = _supportPath ?? (await EngineSetup.supportDir()).path;
+      final f = File('$sp/$_activeMarker');
+      if (active) {
+        await f.writeAsString('${DateTime.now().toIso8601String()}\n', flush: true);
+      } else if (f.existsSync()) {
+        await f.delete();
+      }
+    } catch (_) {}
+  }
+
+  /// ISSUE-050：App 启动时调用——上次引擎在运行中被系统杀进程 → 自动恢复。
+  /// 返回是否真的发起了恢复；资产未装/无标记/已在运行都返回 false。
+  Future<bool> autoResumeIfNeeded() async {
+    try {
+      final support = await EngineSetup.supportDir();
+      final marker = File('${support.path}/$_activeMarker');
+      if (!marker.existsSync()) return false;
+      if (isRunning || status.value == EngineStatus.starting) return false;
+      await start(userInitiated: false);
+      return true;
+    } catch (_) {
+      // 自动恢复失败不弹错：引擎页会显示 lastError，用户可手动启动。
+      return false;
+    }
+  }
+
+  /// ISSUE-050：电池优化豁免状态（引擎页「后台保活」卡）。
+  Future<bool> isIgnoringBatteryOptimizations() async {
+    try {
+      return await _fgChannel.invokeMethod<bool>('isIgnoringBatteryOptimizations') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 拉起系统「允许应用随时在后台运行」对话框。
+  Future<bool> requestIgnoreBatteryOptimizations() async {
+    try {
+      return await _fgChannel.invokeMethod<bool>('requestIgnoreBatteryOptimizations') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 启动 pi（幂等：已运行则直接返回）。
   /// 成功后自动拉起前台 Service，在通知栏显示"Pi 引擎运行中"，
   /// 告知系统不要杀这个进程。
@@ -161,6 +214,8 @@ class EngineService {
         },
       );
       status.value = EngineStatus.running;
+      // ISSUE-050：引擎已真实运行 → 写恢复标记（进程被杀后重开 App 自动恢复）
+      await _setActiveMarker(true);
 
       // 拉起前台 Service（HyperOS 保活）
       try {
@@ -228,6 +283,8 @@ class EngineService {
     if (delay == null) {
       lastError.value =
           'pi 连续崩溃，已自动重试 3 次仍未恢复。请到「引擎」页查看错误详情，或手动再启动一次。';
+      // ISSUE-050：自愈放弃 → 清恢复标记，避免下次打开 App 又自动拉起一个必崩的引擎。
+      _setActiveMarker(false);
       return;
     }
     Future<void>.delayed(delay, () {
@@ -335,10 +392,14 @@ class EngineService {
 
   /// 停止引擎：先发 abort 命令让 pi 优雅退出，然后 kill 进程，最后关闭前台 Service。
   Future<void> stop() async {
-    if (_proc == null) return;
     _userStopped = true; // ISSUE-031：用户主动停止 → 不触发崩溃自愈
     _restartAttempts = 0;
     autoRestartCount.value = 0;
+    // ISSUE-050：用户显式停止 → 清恢复标记。必须在 _proc 判空之前做：
+    // 进程被系统杀掉后 _proc 为 null，但用户点「停止」的意愿仍要尊重，
+    // 否则下次打开 App 会违背用户意愿自动拉起引擎。
+    await _setActiveMarker(false);
+    if (_proc == null) return;
     status.value = EngineStatus.stopped; // 先置位，exit 回调不再标记崩溃
     try {
       _proc!.stdin.writeln(jsonEncode({'type': 'abort'}));

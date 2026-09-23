@@ -202,6 +202,8 @@ class _ConnectPageState extends State<ConnectPage> {
           ),
         ),
         const SizedBox(height: 12),
+        const _KeepAliveCard(), // ISSUE-050：ColorOS o-stop 缓解
+        const SizedBox(height: 12),
         const ProviderKeyCard(),
         const SizedBox(height: 12),
         const _WorkspaceCard(),
@@ -212,6 +214,96 @@ class _ConnectPageState extends State<ConnectPage> {
         const SizedBox(height: 20),
         const _EngineProbeTile(),
       ],
+    );
+  }
+}
+
+/// ISSUE-050：后台保活卡。
+/// 为什么要有这张卡：ColorOS 实测（O3，2026-09-23）App 失去前台约 26 秒即被系统
+/// o-stop，前台 Service 不构成豁免；未加电池白名单是主因之一。这里把状态说清楚、
+/// 一键拉起系统豁免对话框，并给出 ColorOS 专属指引。
+class _KeepAliveCard extends StatefulWidget {
+  const _KeepAliveCard();
+  @override
+  State<_KeepAliveCard> createState() => _KeepAliveCardState();
+}
+
+class _KeepAliveCardState extends State<_KeepAliveCard>
+    with WidgetsBindingObserver {
+  final _svc = EngineService.instance;
+  bool? _ignoring; // null = 探测中
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this); // 从系统设置页回来时刷新状态
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final v = await _svc.isIgnoringBatteryOptimizations();
+    if (mounted) setState(() => _ignoring = v);
+  }
+
+  Future<void> _request() async {
+    // 不立刻刷新：系统对话框盖在 App 上面，等 resumed 回调再刷真实状态。
+    await _svc.requestIgnoreBatteryOptimizations();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    final ok = _ignoring == true;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(ok ? Icons.verified_user_outlined : Icons.warning_amber_rounded,
+                size: 18, color: ok ? const Color(0xFF3FB950) : p.warn),
+            const SizedBox(width: 8),
+            Text('后台保活',
+                style: TextStyle(fontWeight: FontWeight.w600, color: p.onSurface)),
+          ]),
+          const SizedBox(height: 6),
+          Text(
+            _ignoring == null
+                ? '正在检测电池优化状态…'
+                : ok
+                    ? '已加入电池白名单：切后台后系统不会因省电策略杀掉引擎。'
+                    : '未加入电池白名单：ColorOS 实测 App 失去前台约 26 秒就会杀掉引擎'
+                        '（2026-09-23 长时间稳定性测试，前台 Service 无效）。',
+            style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6),
+          ),
+          if (!ok) ...[
+            const SizedBox(height: 8),
+            Text(
+              'OPPO/一加/realme 还需两步：① 设置 → 电池 → 应用耗电管理 → PiPocket → '
+              '允许后台活动；② 最近任务里下拉锁定 PiPocket。',
+              style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim, height: 1.6),
+            ),
+            const SizedBox(height: 10),
+            Wrap(alignment: WrapAlignment.end, children: [
+              OutlinedButton.icon(
+                icon: Icon(Icons.battery_saver_outlined, size: 18, color: p.accent),
+                label: Text('允许后台运行', style: TextStyle(color: p.accent)),
+                onPressed: _ignoring == null ? null : _request,
+              ),
+            ]),
+          ],
+        ]),
+      ),
     );
   }
 }

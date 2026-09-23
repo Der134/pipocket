@@ -161,5 +161,11 @@ ISSUE-012 的 fork/compact/steer 与 ISSUE-013 的 steering/followUp RPC 共 6 �
 | ISSUE-048 | 沙盒补 git（方案 A：jniLibs 二进制 + 依赖闭包 + env 接线）| 无 ❌ **NO-GO 全量回滚**（真二进制进不了 jniLibs 确切名；私有目录 wrapper 被 SELinux 拒 exec） |
 | ISSUE-049 | archify skill 真机安装实测 PASS（skills 路径机制）+ 发现「bash 环境无 node」gap | 无 ✅ **真机加载 + 官方 showcase 9/9 校验** |
 
+O3 长时间稳定性首轮实测（2026-09-23，**已完成**，phase-49）：
+
+| 编号 | 标题 | 被什么阻塞 |
+|------|------|-----------|
+| ISSUE-050 | 后台保活加固（O3 实测抓到 ColorOS 切后台 26 秒 `o-stop` 杀进程，前台 Service 无效）：电池白名单卡 + `START_STICKY` + `engine_active` 自动恢复 | 无 ✅ **OPPO 真机：加白后后台存活 ≈30min（对照 26 秒被杀）；force-stop 后重开 App 自动恢复引擎 PASS**。分场景长测用户拍板跳过 |
+
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
 引入第三方插件（项目风格是自写 MethodChannel）、多会话并行（pi 单 runtime 不支持）。

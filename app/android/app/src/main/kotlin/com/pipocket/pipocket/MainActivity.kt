@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
@@ -81,6 +82,13 @@ class MainActivity : FlutterActivity() {
                         EngineForegroundService.stop(this)
                         result.success(true)
                     }
+                    // ISSUE-050：后台保活——ColorOS 实测切后台约 26 秒杀引擎，
+                    // 未加电池白名单时前台 Service 不构成豁免。这两个方法让引擎页
+                    // 能显示真实状态并一键拉起系统豁免对话框。
+                    "isIgnoringBatteryOptimizations" ->
+                        result.success(isIgnoringBatteryOptimizations())
+                    "requestIgnoreBatteryOptimizations" ->
+                        result.success(requestIgnoreBatteryOptimizations())
                     else -> result.notImplemented()
                 }
             }
@@ -210,5 +218,36 @@ class MainActivity : FlutterActivity() {
 
     private fun getNativeLibraryDir(): String {
         return (applicationContext as Context).applicationInfo.nativeLibraryDir
+    }
+
+    /** ISSUE-050：是否已豁免电池优化（未豁免时 ColorOS 会快速杀掉后台进程）。 */
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    /** 拉起系统「允许应用随时在后台运行」对话框；失败退到电池优化列表页。 */
+    private fun requestIgnoreBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+        return try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        } catch (e: Exception) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                true
+            } catch (e2: Exception) {
+                false
+            }
+        }
     }
 }

@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <!-- Android 13+ 需要此权限才能显示通知 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- ISSUE-050：后台保活——请求电池优化豁免。
+         ColorOS 实测：未加白时 App 失去前台约 26 秒即被系统 o-stop（前台 Service 无效），
+         引擎页「后台保活」卡用此权限拉起系统「允许随时在后台运行」对话框。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <!-- ISSUE-029：工作区（cwd）必须是**真实文件系统路径**。
          引擎是 App 的子进程、做裸文件系统 I/O，SAF 的内容 URI 授权对它无效，
          所以要让用户把 /sdcard 下的任意目录当工作区，只能申请"所有文件访问"。

@@ -1,8 +1,8 @@
 # PiPocket 进度表
 
-> 当前代码基线：**phase-48 `a88851e`（2026-09-22 20:59）**；其后 2026-09-23 核查仅更新文档（本表 + `acceptance.md`），工作树干净。
+> 当前代码基线：**phase-49（ISSUE-050 后台保活加固，2026-09-23）**；此前 phase-48 `a88851e` + `e2abbc2`（文档全量核查）。
 > 每 issue / 阶段一 commit（`phase-XX: 描述`），完成后在本表记录 PASS/FAIL 与 commit hash。
-> 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-48）；本文件是过程与真机明细。
+> 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-49）；本文件是过程与真机明细。
 
 | # | 里程碑 | 状态 | 结果 | commit |
 |---|--------|------|------|--------|
@@ -12,7 +12,8 @@
 | 4 | 批次4：ISSUE-015~016 链路走查 + 交付 | ✅ 完成（ISSUE-016 全部交付物） | PASS | `13057ae` |
 | 5 | 批次5：移动应用工程评审三连（A 可信 / B 底座观感 / C 功能缺口）+ 二期小项 | ✅ 完成（phase-29~36，ISSUE-030~041） | PASS | - |
 | 6 | 批次6：手机窄屏适配 + 滚动/bash 双修 + 平板验收 | ✅ 完成（phase-42~45，ISSUE-042~046） | PASS（两 ROM 真机） | `984c265` |
-| 7 | 批次7：插件生态实测（git 来源 / archify / heretic） | ✅ 完成（phase-47~48）：ISSUE-048 补 git 判 **NO-GO 全量回滚**，ISSUE-049 archify 经 skills 路径装成（showcase 9/9） | 结论性完成（开放项见未闭环清单 D4/D5） | `a88851e` |
+| 7 | 批次7：插件生态实测（git 来源 / archify / heretic） | ✅ 完成（phase-47~48）：ISSUE-048 补 git 判 **NO-GO 全量回滚**，ISSUE-049 archify 经 skills 路径装成（showcase 9/9） | 结论性完成（开放项见未闭环清单 D5） | `a88851e` |
+| 8 | 批次8：O3 长时间稳定性首轮实测 → ISSUE-050 后台保活三层加固 | ✅ 完成（phase-49）：加白后后台存活 ≈30min（对照修复前 26 秒被杀）+ force-stop 自动恢复 PASS；分场景长测用户拍板跳过 | PASS（核心风险已验） | 本次提交 |
 
 ## commit 记录
 
@@ -113,6 +114,39 @@
   **已含 phase-48 文案**（`libapp.so` 内 utf-16le 新文案命中、旧 ssh 写法 0 命中、
   `assetVersion` 3、jniLibs 无 `libgit.so`）→ 交付物无需重打。
   同步修 `docs/acceptance.md`（原冻结在 phase-13）与本表批次2/3 状态行。
+- （批次8）phase-49: **ISSUE-050 后台保活加固**——O3 首轮实测抓到 ColorOS 切后台 **26 秒 `o-stop` 杀进程**
+  （前台 Service 无效，`START_NOT_STICKY` 无任何恢复路径）；三层加固：引擎页电池白名单卡
+  （`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 一键拉起系统对话框 + ColorOS 指引）+
+  前台 Service `START_STICKY`（系统重启时通知如实改「已被系统停止」）+
+  `engine_active` 标记（用户停止才删，重开 App 自动恢复；自愈放弃时同步删标记）；
+  真机复测：加白后后台存活 **≈30 分钟**（对照修复前 26 秒），`am force-stop` 模拟进程死亡后
+  重开 App **引擎自动拉起 PASS**；分场景长测用户拍板跳过
+
+## 真机验收记录（O3 长时间稳定性首轮实测 + ISSUE-050 后台保活，2026-09-23）
+
+设备 OPPO PMA110（`3B1647011PA00000`，Android 16 / ColorOS）。release 57,491,314 B
+（21:07 构建、21:08 覆盖安装，凭证保留）。
+
+### 首轮实测：抓到真问题（修复前，phase-49 前）
+
+| 时间 | 事件 |
+|---|---|
+| 20:19 | 启动引擎（pi pid 25060，`isForeground=true`） |
+| 20:40:53 | 用户 Zoom 会议从画中画恢复全屏 → PiPocket 被 pause/stop（失去前台） |
+| **20:41:20.433** | **仅 26 秒后系统杀进程**：`am_kill [pid=19833, oom_adj=200, "stop com.pipocket.pipocket due to o-stop(40)"]`（exit-info reason=13，非崩溃/非用户操作） |
+| 20:41–21:08 | 10+ 分钟无任何恢复（`START_NOT_STICKY` + 无标记机制） |
+
+### 加固后复测（ISSUE-050）
+
+| 验证项 | 结果 |
+|---|---|
+| 电池白名单引导 | 21:09 点「允许后台运行」→ 系统豁免对话框实拍 `_scratch/o3_ui3.xml`；加白后 `dumpsys deviceidle whitelist` 含 pipocket；引擎页卡片翻绿（`_scratch/o3_resume.png`）✅ |
+| 切后台存活 | 21:10:34 切后台 → 21:41:04 仍存活 **≈30 分钟**（对照：修复前 26 秒被杀）；期间无新增 `am_kill pipocket` ✅ |
+| force-stop 自动恢复（C 层） | 21:41:12 `am force-stop` → 重开 App → 21:41:38 **引擎自动拉起**（app 26306 / pi 13937 子进程 / `isForeground=1`）✅ |
+| `START_STICKY`（B 层） | 加白后系统不再杀进程 → **未触发**（如实记录，不判 PASS） |
+| 采样证据 | `_scratch/o3_sample.log`（20:19–21:41，含被杀/加白后存活/force-stop 三段） |
+| 分场景长测（息屏/断网 30m） | **用户拍板跳过**（核心风险已由上述覆盖） |
+| 静态检查 | `dart analyze` 零问题；逻辑测试 7/7 退出码 0 ✅ |
 
 ## 真机验收记录（二期小项，2026-09-21）
 
@@ -331,23 +365,24 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 还是「读错了键」**，留作待查。
 
 
-## 交付物同步状态（phase-48 · 2026-09-23 对账）
+## 交付物同步状态（phase-49 · 2026-09-23）
 
-- `releases/pipocket-v1.0.0-arm64-release.apk`：57,488,882 B（54.8MB），mtime 09-22 20:24。
-  **已核验含 phase-48**：反查 `libapp.so` 字符串，phase-48 新文案（「安装来源目前仅支持 npm 包名与
-  本地路径」「git 系列因沙盒无 git 不可用」）utf-16le 命中，phase-47 前的旧 ssh 写法 0 命中；
-  包内 `engine_manifest.json` = `assetVersion 3`，jniLibs 无 `libgit.so` 残留（ISSUE-048 回滚干净）。
-  → **O1「重打 APK 追平 HEAD」关闭**，phase-46 仅删测试、phase-47/48 无未入包代码。
+- `releases/pipocket-v1.0.0-arm64-release.apk`：**57,491,314 B（54.8MB），mtime 09-23 21:07**，
+  已含 ISSUE-050（电池白名单卡 / `START_STICKY` / `engine_active` 自动恢复）；源文件 mtime
+  20:56~20:58 < 构建时间 21:07，**无未入包代码改动**。21:08 同签名覆盖安装 OPPO（凭证保留），
+  并完成真机验收（见上节）。引擎资产未动（`assetVersion` 仍为 3），无需重装。
+- 上一版（57,488,882 B，09-22 20:24）经产物反查含 phase-48 文案与 `assetVersion 3`、
+  jniLibs 无 `libgit.so` 残留（ISSUE-048 回滚干净）→ 当时的 O1「重打 APK 追平 HEAD」已关闭。
 - 签名 SHA-256 `450abf95…0b556` 未变，同签名覆盖升级；APK 由 `.gitignore` 排除不入库。
 - 真机 OPPO PMA110（`3B1647011PA00000`，Android 16 / ColorOS）已安装，凭证保留
-  （deepseek + moonshotai-cn）。
-- 真机小米平板（`25053RP5CC`）phase-45 全链路 PASS；phase-46~48 未连机回归
-  （改动为测试删除 / 对话框文案，不影响引擎与布局路径）。
+  （deepseek + moonshotai-cn），引擎当前运行中（force-stop 实验后自动恢复）。
+- 真机小米平板（`25053RP5CC`）phase-45 全链路 PASS；phase-46~49 未连机回归
+  （改动为测试删除 / 对话框文案 / 保活路径，不影响平板布局与引擎路径）。
 
-## 未闭环问题清单（截至 2026-09-23，phase-48）
+## 未闭环问题清单（截至 2026-09-23，phase-49）
 
 > 结论：**没有阻塞主线的已知 bug**，以下均为「需人工 / 权限 / 可选 / 未测」类。
-> ⚠️ 但有两项是**从没关过的门**：D4（长时间稳定性）与 D5（bash 环境无 node）。
+> ⚠️ 仍有一项**从没关过的门**：D5（bash 环境无 node）；D4（长时间稳定性）已随 phase-49 关闭。
 
 ### A. 需真机人工操作
 | # | 事项 | 依据 |
@@ -372,10 +407,9 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 ### D. 本轮核查新留（2026-09-23）
 | # | 事项 |
 |---|---|
-| D4 | ⚠️ **`ISSUE-017-D` 引擎长时间稳定性从未测**——闸门 A/B/C 全 PASS，唯独 D 在 `acceptance.md` 里挂 ⬜ 挂了 48 个 phase。B1 架构的卖点就是"手机上当服务端跑"，长稳是它唯一未被验证的核心假设。建议挂机 2h + 断网/回前台/息屏各若干轮，然后正式关掉这个门 |
 | D5 | ⚠️ **bash 工具环境无 `node`**（`node: command not found`）→ 依赖 node 的 skill 工具链在设备上只能走 LLM fallback。修法（`BASH_ENV` 注入）已记 ISSUE-049，**未实施且未经真机实测**——按 ISSUE-048 的教训，"看起来能行"不算数 |
 | D6 | ✅ ~~重打 release APK 追平 HEAD~~ → **已用反查产物方式关闭（2026-09-23）**：APK 实测已含 phase-48 文案与 `assetVersion 3`，无需重打，详见「交付物同步状态」 |
-| D7 | 纪律漏项：phase-46/47/48 无真机验收行。phase-48 含用户可见文案变更，本轮以 APK 字符串反查补偿，但**装机视觉确认仍缺**（下次连机时顺手截一张安装对话框） |
+| D7 | 纪律漏项：phase-46/47/48 无真机验收行。phase-48 含用户可见文案变更，本轮以 APK 字符串反查补偿，但**装机视觉确认仍缺**（下次连机时顺手截一张安装对话框）。phase-49 起真机验收行恢复 |
 
 ### 已关闭（历史留档）
 | # | 事项 |
@@ -383,6 +417,7 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 | D1 | ~~平板（Xiaomi Pad）未连机抽查 phase-42 宽屏 rail 与 phase-43 滚动行为~~ → **已验收（2026-09-22，phase-45）**：小米 25053RP5CC 全链路 PASS，详见「小米平板全链路」验收记录 |
 | D2 | ~~`docs/app-improvement-plan-2026-09-21.md` 仍未跟踪~~ → **已入库（phase-44，commit `984c265` 起跟踪）** |
 | D3 | ~~观察：libbash.so 的 `libiconv.so` 找不到~~ → **已查实并修复（ISSUE-044）**：资产错命名 + 工具卡输出从不回填，两个 bug 互相掩盖；已加 `tools/check-engine-libs.dart` 守护 |
+| D4 | ~~`ISSUE-017-D` 引擎长时间稳定性从未测~~ → **已关闭（2026-09-23，phase-49）**：O3 首轮实测抓到 ColorOS `o-stop` 26 秒杀进程 → ISSUE-050 三层加固后真机复测（加白后后台 ≈30min 存活 + force-stop 自动恢复 PASS）；分场景长测（息屏/断网 30m）**用户拍板跳过** |
 
 **明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行（pi 单 runtime 不支持）。
 
@@ -401,8 +436,10 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
   ⚠️ 二者**不在 PATH**，跑测试需先 `export PATH="/f/flutter-sdk/bin:$PATH"` 或用
   `tools/run-logic-tests.ps1`（它硬编码 `F:\flutter-sdk\bin\cache\dart-sdk\bin\dart.exe`）
 - `dart analyze` → No issues found ✅ ｜ `run-logic-tests.ps1` → 7/7 全绿退出码 0 ✅
-  ｜ `check-engine-libs.dart` → 22 个 ELF 自洽 ✅
-- adb ✅ 在线设备：OPPO PMA110 `3B1647011PA00000`（平板 `25053RP5CC` 本会话未连）
+  ｜ `check-engine-libs.dart` → 22 个 ELF 自洽 ✅（phase-49 代码改动后已复验 analyze + 测试；
+  引擎资产未动故未重跑 ELF 守护）
+- adb ✅ 在线设备：OPPO PMA110 `3B1647011PA00000`，引擎运行中（ISSUE-050 保活加固后，
+  电池白名单已授权）；平板 `25053RP5CC` 本会话未连
 - 本机 **无 graphviz**（`dot` 不在 PATH），架构类文本图只能产出源文件，渲染需另装
 
 ### 历史快照（批次1 实测，2026-09-19，保留作溯源）
