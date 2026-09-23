@@ -1,59 +1,95 @@
 # PiPocket 验收记录（PRD §8）
 
-> 逐条 PASS/FAIL。真机：Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36，serial 02888C1205441540）。
-> 更新日期：2026-09-20
+> 逐条 PASS/FAIL。真机：Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36，serial 02888C1205441540）
+> 与 OPPO PMA110（3B1647011PA00000，Android 16 / ColorOS，360dp 手机）。
+> 更新日期：**2026-09-23**，同步到 git `a88851e`（phase-48）。
+> 本文件只记**验收结论**；逐 phase 的过程叙述与真机验收明细在 `docs/progress.md`。
 
 ## 1. 主线闸门（B1 纯本机架构，ISSUE-017~021）
 
 | # | 验收项 | 结果 | 证据 |
 |---|--------|------|------|
-| ISSUE-017 A | ARM64 node 26.4.0 在真机跑通 | ✅ PASS | 闸门实测（phase-04） |
+| ISSUE-017 A | ARM64 node 在真机跑通 | ✅ PASS | 闸门实测（phase-04） |
 | ISSUE-017 B | pi 0.85.1 RPC 模式真机跑通 | ✅ PASS | 同上 |
 | ISSUE-017 C | App 沙盒内 exec node 成功 | ✅ PASS | phase-05 |
-| ISSUE-017 D | 长时间稳定性 | ⬜ 待测 | 批次4 补充 |
-| ISSUE-018 | 引擎资产入 APK（393→59MB 裁剪）+ 首启落盘 + 通信实测 | ✅ PASS | phase-08，APK 130MB，flash/off 通信成功 |
-| ISSUE-019 | 引擎服务化 + 聊天页 E2E（流式渲染/统计条/停止） | ✅ PASS | phase-09 |
-| ISSUE-020 | key 录入页 → 写私有目录 auth.json + 供应商状态 | ✅ PASS | phase-09/10 |
-| ISSUE-021 | 内置 bash 工具链（libbash.so + shellPath 刷新）工具调用闭环 | ✅ PASS | phase-10 |
+| **ISSUE-017 D** | **长时间稳定性** | ⬜ **仍未测** | 48 个 phase 后**唯一从没关过的闸门**。见 §6 O3 |
+| ISSUE-018 | 引擎资产入 APK + 首启落盘 + 通信实测 | ✅ PASS | phase-08；后续 ISSUE-032 加了 `assetVersion` 版本判定，当前资产 = 3 |
+| ISSUE-019 | 引擎服务化 + 聊天页 E2E（流式/统计/停止） | ✅ PASS | phase-09 |
+| ISSUE-020 | key 录入 → 写私有目录 auth.json + 供应商状态 | ✅ PASS | phase-09/10；供应商目录已扩到 37 家（phase-13 + ISSUE-024 补 moonshotai） |
+| ISSUE-021 | 内置 bash 工具链工具调用闭环 | ⚠️ **结论修正：见 ISSUE-044** | phase-10 当时判 PASS **是误判**——`libiconv.so` 错命名使 bash 一直链接失败，且工具卡实时输出从不上屏，两个 bug 互相掩盖。phase-44 真机修复并 E2E 复验（工具卡显示真实 `bash-link-fixed-99`），另加 `tools/check-engine-libs.dart` 守护 |
 
 ## 2. 页面验收（PRD §2）
 
 | 页面 | 验收项 | 结果 | 备注 |
 |------|--------|------|------|
-| P1 引擎页 | 引擎状态卡 / key 一次性录入（不回显）/ 工作目录选择 | ✅ PASS | 远程桥接已移除（B1 拍板） |
-| P2 会话列表 | 真数据列表 / 继续 / 新建 | ✅ PASS | phase-10 |
-| P2 会话列表 | 删除 / 重命名 / 导出 HTML / 分叉 | ⬜ 批次3待做 | ISSUE-012 余项 |
-| P3 聊天页 | 流式渲染 / 发送 / 停止 / 模型与思考双 chip 切换 / 用量费用条 | ✅ PASS | phase-09/10 |
-| P3 聊天页 | 工具调用折叠卡（bash 实测闭环） | ✅ PASS | phase-10 |
-| P3 聊天页 | steer/followUp 询问、附件、长按分叉、立即压缩 | ⬜ 批次3待做 | ISSUE-010/011 余项 |
-| P4 设置页 | 8 工具开关 + 自动压缩（真实 settings.json 读写） | ✅ PASS | phase-11 修复渲染假数据 bug |
-| P4 设置页 | PRD §5 全部 42 项映射 | ⬜ 批次3待做 | ISSUE-013 |
-| P5 关于页 | 版权说明 / 版本 | ⬜ 批次3待做 | - |
+| P1 引擎页 | 引擎状态卡 / key 一次性录入（不回显）/ 工作目录选择 | ✅ PASS | 远程桥接已移除（B1 拍板）；工作目录经 `switch_session` 实现（cwd 无法由 RPC 直设） |
+| P1 引擎页 | 状态文案随引擎启停如实翻转 | ✅ PASS | phase-45（ISSUE-045）平板真机双向复验 |
+| P2 会话列表 | 真数据列表 / 继续 / 新建 / 搜索 | ✅ PASS | 搜索为 phase-36（ISSUE-040） |
+| P2 会话列表 | 删除 / 重命名 / 导出 HTML / 克隆 / 分叉 | ✅ 代码已落地 | phase-16（ISSUE-012）全量实现（`session_manager.dart`）；**fork/compact/steer 的在线回归仍待用户 key**（§6 O4） |
+| P3 聊天页 | 流式渲染 / 发送 / 停止 / 模型与思考双 chip / 用量费用条 | ✅ PASS | phase-09/10，打字机与平滑跟随由 phase-30（ISSUE-025）补强 |
+| P3 聊天页 | 工具调用折叠卡显示实时输出 | ✅ PASS | **phase-44 才是真 PASS**（见 §1 ISSUE-021 修正）；按 `toolCallId` 精确回填 |
+| P3 聊天页 | steer/followUp 询问、立即压缩、长按分叉 | ✅ 代码已落地 | 交互与询问通道 phase-16/35 已接；**在线回归待 key**（§6 O4） |
+| P3 聊天页 | 附件：文本内联 + 图片 base64 + PDF/Office 明确拒绝 | ✅ 文本通道 PASS | phase-35（ISSUE-028）真机端到端 PASS；图片的**模型描述实测**未做（§6 O5） |
+| P3 聊天页 | 本地命令 `/cd /pwd /ws /help` | ✅ PASS | phase-28（ISSUE-029 阶段 2） |
+| P3 聊天页 | 复制最后回复 / 连通性自检 | ✅ PASS | phase-35（ISSUE-037/039），自检 0.9s 回复 OK |
+| P4 设置页 | PRD §5 全部 42 项映射（12 分组，无空白项） | ✅ PASS | phase-15（ISSUE-013）+ `engine_args.json` 启动参数机制，真机验证 |
+| P4 设置页 | 扩展与技能安装面板文案如实 | ❌ **半不实**：`./local/path` 真机 PASS，但 `npm:` 不可用 | 2026-09-23 实测：`pi install pipocket-pkg-probe` → `Installed`（退出码 0）；`pi install npm:lodash` → **`spawn npm ENOENT`**（退出码 1）。→ 只该列本地路径，或按 §6 O8 把 npm 接上 |
+| 「关于」 | 版权说明 / 真实 pi 版本 | ✅ PASS | 设置页内联卡（`settings_page.dart`），版本号经内嵌 node 实探；PRD 原列的独立 P5 由该卡承载 |
+| 全平台 | 窄屏 <700dp 自适应（底部 NavigationBar） | ✅ PASS | phase-42（ISSUE-042）OPPO 360dp 四页真机无裁切；宽屏 NavigationRail 平板 PASS |
 
 ## 3. 工程质量
 
 | 项 | 结果 | 证据 |
 |----|------|------|
-| `dart analyze` 零错误零警告 | ✅ PASS | phase-11（5 error / 2 warning 全部修复） |
+| `dart analyze` 零错误零警告（含 strict-casts/inference/raw-types） | ✅ **2026-09-23 复验 PASS** | 本机 Flutter SDK `F:\flutter-sdk`（Dart 3.13.4）执行 → `No issues found!` |
+| 纯逻辑测试 7 文件全绿 | ✅ **2026-09-23 复验 PASS** | `tools/run-logic-tests.ps1` → `7/7 全部通过`，退出码 0 |
+| 引擎资产守护 | ✅ **2026-09-23 复验 PASS** | `dart run tools/check-engine-libs.dart` → 扫描 22 个 ELF，文件名/SONAME/DT_NEEDED 自洽 |
 | EngineService 去 God Object | ✅ PASS | phase-11 拆出 SessionManager / SettingsManager |
-| 前台 Service 保活（切后台不中断引擎） | ✅ PASS（真机回归） | phase-11 真机实测：引擎启动后 `isForeground=true`（specialUse，持续静默通知 channel=pipocket_engine_channel），pi 子进程正常拉起 |
-| debug APK 构建（含 phase-11 改动） | ✅ PASS | 09-20 14:00，147.7MB，已装真机并验证 |
-| 签名 release APK | ✅ PASS | phase-12：`releases/pipocket-v1.0.0-arm64-release.apk` 54.8MB，自签名 CN=PiPocket，apksigner 验签 + zipalign + 真机回归全通过 |
-| README 终稿 | ✅ PASS | phase-13 收尾：根 README（能力/架构/上手/供应商/构建）+ app/README（结构与约定） |
-| docs/install.md | ✅ PASS | 安装、首次启动、权限、卸载与数据、debug↔release 不可互装提醒 |
+| 前台 Service 保活（切后台不中断引擎） | ✅ PASS（真机回归） | specialUse 静默通知 channel=`pipocket_engine_channel`；返回键退后台 pi 存活已在两 ROM 复验（phase-29/ISSUE-030） |
+| 崩溃自愈（指数退避 1/2/4s，上限 3 次） | ⚠️ 逻辑 PASS / 真机不可验 | release 无 run-as、未 root，kill 模拟被拒；`restart_policy` 纯函数 10 断言兜底（ISSUE-031/041） |
+| 诊断包 key 脱敏 | ✅ PASS | phase-33（ISSUE-034）三层脱敏，真机包内 grep 不到 key 原文 |
+| **已交付 APK 与 HEAD 一致性** | ✅ **2026-09-23 对账 PASS** | APK mtime 09-22 20:24 早于 phase-48 commit 20:59，故反查产物：`libapp.so` 内**含** phase-48 新文案（utf-16le），**不含** phase-47 前的旧 ssh 写法；`assetVersion=3`；jniLibs 无 `libgit.so` 残留 → APK 确已含 phase-48，无需重打 |
+| README / docs/install.md | ✅ PASS | phase-13/16 收尾 |
 
 ## 4. 构建与安装记录
 
 | 时间 | 动作 | 结果 |
 |------|------|------|
 | 09-20 03:46 | debug APK（phase-10 后） | ✅ 147.7MB，已装真机 |
-| 09-20 14:00 | debug APK（phase-11 后） | ✅ 147.7MB，安装 Success；启动无崩溃；引擎运行中（node 26.4.0 · pi 0.85.1）；前台 Service `isForeground=true` |
-| 09-20 14:38 | release APK v1.0.0（phase-12，签名） | ✅ 54.8MB，apksigner 验签通过（SHA-256 `450abf95…10b556`），zipalign 通过 |
-| 09-20 15:05 | release 真机回归（卸载 debug 换装 release） | ✅ 安装 Success；启动无崩溃；资产安装+自检完成；引擎运行中（pi 子进程 pid 10333）；前台 Service `isForeground=true`（channel=pipocket_engine_channel） |
+| 09-20 14:38 | release APK v1.0.0（phase-12，签名） | ✅ apksigner 验签（SHA-256 `450abf95…10b556`），zipalign 通过 |
+| 09-22（phase-42/44/45） | release 覆盖安装重打 | ✅ 54.8~55.0MB，同签名，凭证保留；OPPO + 小米平板双 ROM PASS |
+| 09-22 20:24 | **当前交付 APK** | ✅ `releases/pipocket-v1.0.0-arm64-release.apk` 57,488,882 B；`.gitignore` 排除不入库 |
+| 09-23 | APK ↔ HEAD 对账 | ✅ 见 §3 末行：已含 phase-48，**未重打**（phase-46 只删测试，phase-47/48 的文案改动已在包内） |
 
 ## 5. 已知限制（实话实说）
 
-- 会话删除/重命名/导出/分叉、压缩入口、附件输入尚未做（批次3范围）。
-- 设置页仅落地 42 项中的工具开关与压缩，其余按 ISSUE-013 排期。
-- 远程桥接（ISSUE-001~005）已降级为可选迭代，不在本次交付。
-- OAuth 订阅登录无法 App 内完成（PRD §6），仅展示凭证状态。
+- **`pi install` 的四种来源，设备上目前只有一条活着**：
+  | 来源 | 状态 | 证据 |
+  |---|---|---|
+  | `git:` / `https:` / `ssh:` | ❌ 不可用 | `spawn git EACCES`（ISSUE-047 真机三测）；补 git 判 NO-GO（ISSUE-048） |
+  | `npm:` | ❌ **不可用（2026-09-23 真机实测）** | `pi install npm:lodash` → `[stderr] Error: spawn npm ENOENT`，退出码 1，耗时 0s。根因同 git：`pi` 的 `core/package-manager.js` 里 `getNpmCommand()` 默认返回裸 `{command:"npm"}`，而 `pi.tgz` 资产**不含 npm**、引擎沙盒 PATH 不含任何 App 目录（与 ISSUE-049 的 `node: command not found` 同源） |
+  | `./local/path`（含裸相对名） | ✅ **可用（2026-09-23 真机实测 PASS）** | `pi install pipocket-pkg-probe` → `Installed pipocket-pkg-probe`（退出码 0）；`pi list` 显示已注册进 `User packages`；`pi remove` 后回到 `No packages installed.`。**不需要 npm、不需要 git** |
+  | 设置页 `skills/extensions/prompts/themes` 本地路径 | ✅ 可用 | archify 经 skills 路径加载，官方 showcase 9/9（ISSUE-049） |
+- **因此 phase-48 的「只列 `npm:` 与 `./local/path`」文案仍偏乐观**：`npm:` 实际不可用。要么删掉 `npm:` 只留本地路径，要么按 §6 O8 把 npm 真接上。
+- ⚠️ **装包后设置页 `packages（npm/git 包）` 计数不刷新**：本轮 `pi install` 成功后该行的 `pi list` 已显示 1 个包，但行内仍写「0 项」（未离开页面，无法区分是「CLI 操作后不重读 settings」还是「读错了键」）。属观感问题，不影响安装本身。
+- **bash 工具环境里没有 `node`**：任何依赖 node 的 skill 工具链在设备上跑不了，模型只能走 LLM fallback（ISSUE-049，修法未实施）。
+- **多会话并行不支持**（pi 单 runtime）；**OAuth 订阅类登录无法 App 内完成**（PRD §6），仅展示凭证状态。
+- **远程桥接（ISSUE-001~005）** 已降级为可选迭代，未实现。
+- 侧载分发，非 Play 上架（不为上架改 SAF）。
+
+## 6. 未闭环清单（本轮核查后，按性价比排序）
+
+| # | 事项 | 性质 | 依据 |
+|---|------|------|------|
+| O8 | 把 npm 真接上 | 未验证：`npmCommand = [<nativeLibraryDir>/libnode.so, <npm-cli.js 绝对路径>]` 理论上等价 `node npm-cli.js install <spec>`（`libnode.so` 是唯一确定可 exec 的东西）；代价是 npm 的 JS 包约 5MB 入资产 + bump `assetVersion`。**必须先真机实测**（ISSUE-048 的教训） | 2026-09-23 源码分析 |
+| O9 | ~~`pi install ./local/path` 真机验成~~ | ✅ **已关闭（2026-09-23 真机 PASS）**：包放进引擎 cwd 后用**裸相对名**输入即成功（`Installed` + `pi list` 有记录 + `pi remove` 可撤）。绕开输入法污染的办法见 `progress.md`：**别以 `/` 开头**，搜狗英文联想会把 `/` 补成它学过的路径 | 2026-09-23 实测 |
+| O10 | 装包对话框对输入法污染无防护 | 新发现：`_cliInstall()` 每次新建空 controller（代码已确认），但**粘贴/自动补全进来的内容用户未必看得见**（框只显示尾部）。建议安装前把最终 target 原样回显一次再确认 | 2026-09-23 |
+| O7 | 无障碍 TalkBack 全面覆盖、SAF 单目录授权 | 主动降级为可选 | 二期小项 / ISSUE-029 阶段 3 |
+| O6 | 崩溃自愈 kill 模拟真机回归 | 权限受限（需 debug 构建或 root） | ISSUE-031/041 |
+| O5 | 图片附件的模型描述实测 | 待用户日常使用 | ISSUE-028 余项 |
+| O4 | fork/compact/steer 与 steering/followUp 即时生效的在线回归 | 待用户 key（真实多轮会话） | ISSUE-012/013 |
+| O3 | `ISSUE-017-D` 长时间稳定性 | **唯一从没关过的闸门**，建议挂机 2h + 断网/回前台/息屏 | §1 |
+| O2 | ISSUE-049「bash 无 node」`BASH_ENV` 注入 | 未实施，**必须先真机实测** | `ISSUE-049.md` |
+| O1 | 重打 release APK 追平 HEAD | **已关闭**（§3 对账证明已同步） | 2026-09-23 |
+
+**明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行。

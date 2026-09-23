@@ -1,13 +1,18 @@
 # PiPocket 进度表
 
+> 当前代码基线：**phase-48 `a88851e`（2026-09-22 20:59）**；其后 2026-09-23 核查仅更新文档（本表 + `acceptance.md`），工作树干净。
 > 每 issue / 阶段一 commit（`phase-XX: 描述`），完成后在本表记录 PASS/FAIL 与 commit hash。
+> 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-48）；本文件是过程与真机明细。
 
 | # | 里程碑 | 状态 | 结果 | commit |
 |---|--------|------|------|--------|
 | 1 | 批次1：实话实说 + RPC 实测记录 + A1 PRD + A3 issue 列表 + git init | ✅ 完成 | PASS | 见下方 |
-| 2 | 批次2：3 套风格 mockup → 用户选定 → A2 规范 + Flutter 静态页 | 🔄 进行中：ISSUE-006 补测 PASS，3 套 mockup 待选定 | - | - |
-| 3 | 批次3：ISSUE-001~014 逐个开发 | 🔄 进行中：ISSUE-013 ✅ / ISSUE-012 部分（余项待 key 回归） | 部分 PASS | - |
+| 2 | 批次2：3 套风格 mockup → 用户选定 → A2 规范 + Flutter 静态页 | ✅ 完成（**风格 C Material You 于 phase-07 锁定**，A2 v1.0；A/B 淘汰，mockup 选型不再是待办） | PASS | - |
+| 3 | 批次3：ISSUE-001~014 逐个开发 | ✅ 完成（ISSUE-012 会话操作全量 / ISSUE-013 42 项落地；**余项为 fork·compact·steer 在线回归，待用户 key**） | PASS（含待回归） | - |
 | 4 | 批次4：ISSUE-015~016 链路走查 + 交付 | ✅ 完成（ISSUE-016 全部交付物） | PASS | `13057ae` |
+| 5 | 批次5：移动应用工程评审三连（A 可信 / B 底座观感 / C 功能缺口）+ 二期小项 | ✅ 完成（phase-29~36，ISSUE-030~041） | PASS | - |
+| 6 | 批次6：手机窄屏适配 + 滚动/bash 双修 + 平板验收 | ✅ 完成（phase-42~45，ISSUE-042~046） | PASS（两 ROM 真机） | `984c265` |
+| 7 | 批次7：插件生态实测（git 来源 / archify / heretic） | ✅ 完成（phase-47~48）：ISSUE-048 补 git 判 **NO-GO 全量回滚**，ISSUE-049 archify 经 skills 路径装成（showcase 9/9） | 结论性完成（开放项见未闭环清单 D4/D5） | `a88851e` |
 
 ## commit 记录
 
@@ -94,6 +99,20 @@
   `_installMsg` 引擎启动后常驻 —— 已修（订阅接线 + 非运行时才显示安装提示），
   平板真机双向复验（启动翻文案/停止恢复）；另修 `tools/run-logic-tests.ps1` 缺 BOM
   导致 PowerShell 5.1 解析失败，官方 runner 恢复 7/7 全绿（退出码 0）
+- （批次5）phase-46: **ISSUE-046** 删冗余测试（`clipboard_key_test` 与 `key_parse_test` 重复、
+  `widget_test` 本机 flutter_test 起不来）——3 条独有用例收编后 22 断言全绿（`acc80f9`）
+- （批次7）phase-47: **ISSUE-047** 用户指定两插件实测装不上——`git:`/`https:` 系列全灭
+  （`spawn git EACCES`）+ 两仓库本非 pi 包；只记录不修（`836ac0c`）
+- （批次7）phase-48: **ISSUE-048/049** 补 git 判 **NO-GO 全量回滚**（AGP 只打包 `.so` 后缀 +
+  SELinux 拒 exec 私有目录文件）；archify 改走 pi 原生 skills 路径**真机装成**（官方 showcase
+  9/9、0 warnings）；heretic 判不可行；新发现 gap「bash 无 node」记 ISSUE-049 待拍板；
+  UI 文案止损（安装对话框只列 `npm:` 与 `./local/path`）（`a88851e`）
+- （核查）2026-09-23: 用本机 Flutter SDK（`F:\flutter-sdk`，Dart 3.13.4）**复验**：
+  `dart analyze` → No issues found；`tools/run-logic-tests.ps1` → 7/7 全绿退出码 0；
+  `dart run tools/check-engine-libs.dart` → 22 个 ELF 自洽。并从已交付 APK 反查确认其
+  **已含 phase-48 文案**（`libapp.so` 内 utf-16le 新文案命中、旧 ssh 写法 0 命中、
+  `assetVersion` 3、jniLibs 无 `libgit.so`）→ 交付物无需重打。
+  同步修 `docs/acceptance.md`（原冻结在 phase-13）与本表批次2/3 状态行。
 
 ## 真机验收记录（二期小项，2026-09-21）
 
@@ -244,18 +263,91 @@ release 54.9MB，同签名覆盖安装（数据保留），真机 Xiaomi Pad 7S 
 
 设备当前状态：引擎已停止，凭证保留（deepseek + moonshotai-cn），资产为最新版本（assetVersion=2）。
 
-## 交付物同步状态（phase-42）
+## 真机验收记录（`pi install` 来源通道实测，2026-09-23）
 
-- `releases/pipocket-v1.0.0-arm64-release.apk`：55.0MB，**含 phase-13 起至 phase-42 全部改动**
-  （含手机窄屏自适应）。签名 SHA-256 `450abf95…0b556` 未变，同签名覆盖升级。
+设备 OPPO PMA110（`3B1647011PA00000`），装机版本 `lastUpdateTime=2026-09-22 14:07`
+（**早于 phase-48 的 20:59**，所以对话框里看到的还是旧的五行写法——不影响 `pi install` 行为本身）。
+引擎**未启动**的冷状态，走设置页「扩展与技能」CLI 面板。
+
+| # | 验证项 | 结果 |
+|---|---|---|
+| 1 | `pi list` 基线 | ✅ `No packages installed.`（退出码 0，0s），设备干净 |
+| 2 | **`pi install npm:lodash`** | ❌ **`> pi install npm:lodash` → `Installing npm:lodash...` → `[stderr] Error: spawn npm ENOENT`（退出码 1，0s）** |
+| 3 | 收尾复核 | ✅ 再点「列出已安装」仍 `No packages installed.`；探针目录 `/sdcard/pipocket-pkg-probe` 已删；输入法已恢复搜狗 |
+
+**测 2 的根因（源码级，与 ISSUE-048 同源）**：pi `core/package-manager.js` 的
+`getNpmCommand()` 在 `npmCommand` 未配置时返回裸 `{ command: "npm" }`，从 PATH 找 npm；
+而 ① `pi.tgz` 资产解包后只有 pi 自身 + 它的依赖，**不含 npm 包**；
+② 引擎沙盒 env 是 `Platform.environment` + `LD_LIBRARY_PATH/HOME/PI_CODING_AGENT_DIR`，
+PATH 里没有任何 App 目录；③ ISSUE-049 早已实证同一件事：bash 里 `node: command not found`。
+→ **`npm:` 与 `git:` 是一类死法**。phase-48 把文案收成「只列 `npm:` 与 `./local/path`」**仍然偏乐观**。
+
+**出路（未验证，见 acceptance §6 O8）**：`npmCommand` 是 argv 数组且设置页已有输入框，
+pi 会在其后拼 `install <spec>` → 设成 `[<nativeLibraryDir>/libnode.so, <npm-cli.js 绝对路径>]`
+即等价 `node npm-cli.js install <spec>`；`libnode.so` 是唯一确定可 exec 的东西（引擎就这么跑起来的）。
+代价：npm 的 JS 包入资产 + bump `assetVersion`。**必须先真机实测，别又想当然。**
+
+### ⚠️ 测试脚手架坑（本轮新增，值得记死）
+
+`adb shell input text` 打**路径**进这个框**不可信**，三次尝试全被输入法改写：
+
+| 尝试 | 结果 |
+|---|---|
+| 搜狗（英文模式） | 发出的是 `pi install C:/Users/12648/.qoder-cn/bin/git/sdcard/pipocket-pkg-probe` —— **搜狗把剪贴板内容当自动补全灌进了行首**，而框里只显示尾部，看着是干净的 |
+| AOSP Latin | Latin 处于**拼音子类型**，`/sdcard/pipocket-pkg-probe` 被组字成 `card / 皮pocket - 偏开关 -` |
+| `input keyboard text` | **不绕开输入法**，拼音组字照旧 |
+
+两个可复用的手法：
+- **清框必须先把光标移到行尾再退格**：`keyevent 123`（MOVE_END）→ N×`67`（DEL）。
+  本轮先 `122`（HOME）再退格，退的是行首、删不掉任何东西，误判成「没清干净」。
+- **判断实际发出了什么，看 CLI 面板的 `> pi install …` 回显，不要信输入框截图**
+  （框是单行、只显示尾部）。测 2 之所以可信，就是因为回显与输入完全一致。
+- 副作用记录：那次污染输入让 pi 打印了
+  `Path does not exist: /storage/emulated/0/test/A5-Alignment/C:/Users/…`
+  ——顺带确认了本机引擎当前 cwd 是 `/storage/emulated/0/test/A5-Alignment`。
+
+### ✅ 测 C 后续：`./local/path` 真机 PASS（同日第二轮）
+
+**绕开输入法污染的办法：别让输入以 `/` 开头。** 搜狗的英文联想会把 `/` 补全成它学过的路径
+（实测补成 `C:/Users/12648/.qoder-cn/...`），而裸名字与 `npm:lodash` 一样能干净输入。
+pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已记），于是把探针包
+直接放进引擎 cwd `/storage/emulated/0/test/A5-Alignment/`，只输包名：
+
+| # | 操作 | 结果 |
+|---|---|---|
+| 1 | `pi install pipocket-pkg-probe` | ✅ `Installing …` → **`Installed pipocket-pkg-probe`**（退出码 0，0s） |
+| 2 | `pi list` 复核 | ✅ `User packages:` 下列出该包（相对 + 绝对两行），确认**已持久化注册**，不只是打印成功 |
+| 3 | `pi remove pipocket-pkg-probe` | ✅ 再 `pi list` → `No packages installed.`，设备复原 |
+
+探针包结构（无 `pi` manifest，走 pi 的**约定目录**）：
+`pipocket-pkg-probe/package.json` + `pipocket-pkg-probe/skills/probe-skill/SKILL.md`（frontmatter 必须有 `description`）。
+
+→ **四条来源的最终结论**：`git:` ❌ EACCES ｜ `npm:` ❌ ENOENT ｜
+**本地路径 ✅ 可用（唯一活着的 `pi install` 通道，不需要 npm/git）** ｜
+设置页 `skills/extensions/prompts/themes` 本地路径 ✅（archify 已装成）。
+
+⚠️ 新发现的小观感问题：`pi install` 成功后，设置页 `packages（npm/git 包）` 行仍显示「0 项」，
+而同一时刻 `pi list` 已能列出该包。本轮未离开页面，**无法区分是「CLI 操作后不重读 settings」
+还是「读错了键」**，留作待查。
+
+
+## 交付物同步状态（phase-48 · 2026-09-23 对账）
+
+- `releases/pipocket-v1.0.0-arm64-release.apk`：57,488,882 B（54.8MB），mtime 09-22 20:24。
+  **已核验含 phase-48**：反查 `libapp.so` 字符串，phase-48 新文案（「安装来源目前仅支持 npm 包名与
+  本地路径」「git 系列因沙盒无 git 不可用」）utf-16le 命中，phase-47 前的旧 ssh 写法 0 命中；
+  包内 `engine_manifest.json` = `assetVersion 3`，jniLibs 无 `libgit.so` 残留（ISSUE-048 回滚干净）。
+  → **O1「重打 APK 追平 HEAD」关闭**，phase-46 仅删测试、phase-47/48 无未入包代码。
+- 签名 SHA-256 `450abf95…0b556` 未变，同签名覆盖升级；APK 由 `.gitignore` 排除不入库。
 - 真机 OPPO PMA110（`3B1647011PA00000`，Android 16 / ColorOS）已安装，凭证保留
   （deepseek + moonshotai-cn）。
-- 真机 Xiaomi Pad 7S Pro（`02888C1205441540`）此前各 phase 均覆盖安装 PASS；
-  phase-42 未连机回归（宽屏 rail 分支代码路径未变）。
+- 真机小米平板（`25053RP5CC`）phase-45 全链路 PASS；phase-46~48 未连机回归
+  （改动为测试删除 / 对话框文案，不影响引擎与布局路径）。
 
-## 未闭环问题清单（截至 2026-09-22，phase-42）
+## 未闭环问题清单（截至 2026-09-23，phase-48）
 
-> 结论：**没有阻塞主线的已知 bug**，以下均为「需人工 / 权限 / 可选」类。
+> 结论：**没有阻塞主线的已知 bug**，以下均为「需人工 / 权限 / 可选 / 未测」类。
+> ⚠️ 但有两项是**从没关过的门**：D4（长时间稳定性）与 D5（bash 环境无 node）。
 
 ### A. 需真机人工操作
 | # | 事项 | 依据 |
@@ -277,7 +369,15 @@ release 54.9MB，同签名覆盖安装（数据保留），真机 Xiaomi Pad 7S 
 | C2 | 远程桥接（原操控电脑 pi） | ISSUE-001~005 |
 | C3 | 无障碍（TalkBack）全面覆盖 | 二期小项 |
 
-### D. 本次新留
+### D. 本轮核查新留（2026-09-23）
+| # | 事项 |
+|---|---|
+| D4 | ⚠️ **`ISSUE-017-D` 引擎长时间稳定性从未测**——闸门 A/B/C 全 PASS，唯独 D 在 `acceptance.md` 里挂 ⬜ 挂了 48 个 phase。B1 架构的卖点就是"手机上当服务端跑"，长稳是它唯一未被验证的核心假设。建议挂机 2h + 断网/回前台/息屏各若干轮，然后正式关掉这个门 |
+| D5 | ⚠️ **bash 工具环境无 `node`**（`node: command not found`）→ 依赖 node 的 skill 工具链在设备上只能走 LLM fallback。修法（`BASH_ENV` 注入）已记 ISSUE-049，**未实施且未经真机实测**——按 ISSUE-048 的教训，"看起来能行"不算数 |
+| D6 | ✅ ~~重打 release APK 追平 HEAD~~ → **已用反查产物方式关闭（2026-09-23）**：APK 实测已含 phase-48 文案与 `assetVersion 3`，无需重打，详见「交付物同步状态」 |
+| D7 | 纪律漏项：phase-46/47/48 无真机验收行。phase-48 含用户可见文案变更，本轮以 APK 字符串反查补偿，但**装机视觉确认仍缺**（下次连机时顺手截一张安装对话框） |
+
+### 已关闭（历史留档）
 | # | 事项 |
 |---|---|
 | D1 | ~~平板（Xiaomi Pad）未连机抽查 phase-42 宽屏 rail 与 phase-43 滚动行为~~ → **已验收（2026-09-22，phase-45）**：小米 25053RP5CC 全链路 PASS，详见「小米平板全链路」验收记录 |
@@ -294,12 +394,21 @@ release 54.9MB，同签名覆盖安装（数据保留），真机 Xiaomi Pad 7S 
 - **注意：验证首启引导时执行过 `pm clear`**，设备上 App 数据（含凭证）已清空，
   当前引擎资产已重新安装完毕。
 
-## 环境基线（批次1实测）
+## 环境基线
 
+### 当前（2026-09-23 实测复验）
+- Flutter **3.47.5 stable** @ `F:\flutter-sdk`，**Dart 3.13.4** ✅（`flutter --version`）
+  ⚠️ 二者**不在 PATH**，跑测试需先 `export PATH="/f/flutter-sdk/bin:$PATH"` 或用
+  `tools/run-logic-tests.ps1`（它硬编码 `F:\flutter-sdk\bin\cache\dart-sdk\bin\dart.exe`）
+- `dart analyze` → No issues found ✅ ｜ `run-logic-tests.ps1` → 7/7 全绿退出码 0 ✅
+  ｜ `check-engine-libs.dart` → 22 个 ELF 自洽 ✅
+- adb ✅ 在线设备：OPPO PMA110 `3B1647011PA00000`（平板 `25053RP5CC` 本会话未连）
+- 本机 **无 graphviz**（`dot` 不在 PATH），架构类文本图只能产出源文件，渲染需另装
+
+### 历史快照（批次1 实测，2026-09-19，保留作溯源）
 - pi 0.85.1 ✅（Node v24.21.0 ✅）
 - Android SDK：platforms android-35、build-tools 34/35 ✅（%LOCALAPPDATA%\Android\Sdk）
 - JDK 22.0.2 ✅
-- adb：小米平板 25053RP5CC 已连接且已授权 ✅
 - Flutter：**未安装** → 批次2开工前安装（下载 stable SDK 解压 + 配置 android-sdk 路径）
 - git：不在 PATH → 使用 pi 自带 `C:\Users\12648\.pi\agent\win-git-bash\bin\git.exe`（2.55.0）
 - 模拟器：本机无 → 用户已允许，直接用真机测试
