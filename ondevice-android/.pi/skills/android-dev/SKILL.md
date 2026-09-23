@@ -5,18 +5,23 @@ description: Build and install a Java or Kotlin Android APK entirely on this dev
 
 # Android 开发（设备内构建）
 
-本机没有 Gradle，构建由 Termux 工具链完成（aapt → javac/kotlinc → d8 → zipalign → apksigner）。
-支持 **Java 和 Kotlin**（Kotlin 2.4 已装，stdlib 自动打进 dex）。
+本机有两条构建路线（都在 Termux 里完成，无需电脑）：
+
+| 路线 | 适用 | 脚本 | 能力 |
+|---|---|---|---|
+| 轻量（默认） | 框架 API 就够 | `~/bin/android-build.sh` | Java/Kotlin + 框架 API；无 androidx |
+| Gradle/AGP | 要 androidx/标准工程 | `~/bin/gradle-build.sh` | AGP 9 + Kotlin + androidx（AAR/资源合并） |
+
 你（AI）负责写代码 + 触发构建 + 读日志修错 + 让用户装包。
 
 ## 环境事实
 
 - 工作区根：`/sdcard/AndroidDev`（通常就是当前 cwd）
-- 构建脚本（Termux 侧）：`/data/data/com.termux/files/home/bin/android-build.sh <项目目录>`
+- 构建脚本（Termux 侧）：`~/bin/android-build.sh`（轻量）/ `~/bin/gradle-build.sh`（Gradle）
 - 构建日志：`<项目>/.build/build.log`；退出码：`<项目>/.build/last_exit`
 - 产物：`<项目>/build/app-debug.apk`（debug 签名，可直接安装）
-- 编译用 **API 36** 的 android.jar（`/sdcard/AndroidDev/.tools/android-36.jar`），minSdk 24 / targetSdk 28
-- 只支持 **Java/Kotlin + 框架 API**（无 androidx / AAR / Gradle）
+- 轻量路线编译用 **API 36** 的 android.jar（`.tools/android-36.jar`），minSdk 24 / targetSdk 28
+- Gradle 路线用伪 SDK `~/android-sdk`（已就绪，别动；`~/bin/setup-gradle-sdk.sh --force` 可重建）
 
 ## 标准流程
 
@@ -43,6 +48,35 @@ am broadcast --user 0 -n com.pipocket.pipocket/.TermuxBridgeReceiver -a com.pipo
 ```
    - 若没弹出安装器：确认 PiPocket 在前台（后台启动 Activity 受限），或让用户到文件管理器手动点装
 
+## Gradle 工程（标准 Android 工程，支持 androidx）
+
+**什么时候用**：用户要 androidx / Material / 标准 Android 工程结构，或工程里已有
+`settings.gradle.kts`。只需要框架 API 的简单 App 用上面的轻量路线（更快）。
+
+1. 新建：`cp -r template-gradle MyGradleApp`（改 `namespace`/`applicationId` 与包目录）
+2. 触发构建（与轻量路线同一条桥，只换脚本）：
+```
+am broadcast --user 0 -n com.pipocket.pipocket/.TermuxBridgeReceiver -a com.pipocket.pipocket.TERMUX_RUN --es path /data/data/com.termux/files/usr/bin/bash --esa args "-c,/data/data/com.termux/files/home/bin/gradle-build.sh /sdcard/AndroidDev/MyGradleApp" --es workdir /sdcard/AndroidDev/MyGradleApp
+```
+   - 工程在 `/sdcard` 时会自动暂存到 Termux 私有目录构建，产物回写 `<项目>/build/app-debug.apk`
+3. 轮询（**首次构建要下载依赖 1~2 分钟；增量 10~30 秒**）：
+```
+sleep 60; cat /sdcard/AndroidDev/MyGradleApp/.build/last_exit; tail -n 80 /sdcard/AndroidDev/MyGradleApp/.build/build.log
+```
+4. 安装：同轻量路线（`INSTALL_APK` 广播）
+
+**硬性约定（改了会坏）**：
+- **不要加 `org.jetbrains.kotlin.android` 插件**：AGP 9 内置 Kotlin，加了直接报错
+- 不要删 `gradle.properties` 里的 `android.aapt2FromMavenOverride`（AGP 自带的 aapt2 是 x86_64）
+- Compose **未验证**，先别用；NDK / 多模块也不支持
+- 依赖下载需要设备能访问 google()/mavenCentral()（直连或代理）；下载失败就回退轻量路线
+- **Gradle 需要 127.0.0.1 回环**：若开着 FlClash 等 VPN 且未放行 Termux，构建会以
+  exit 4 失败（脚本自检）。处理：请用户关闭 VPN 或把 Termux 加入分应用代理白名单，然后重试。
+  轻量路线（android-build.sh）不受 VPN 影响。
+
+**回退规则**：Gradle 构建失败且 10 分钟内修不好，或用户只要框架 API → 改用
+`template` / `template-kotlin` + `android-build.sh`。
+
 ## 错误码
 
 | exit | 步骤 | 常见原因 |
@@ -54,6 +88,11 @@ am broadcast --user 0 -n com.pipocket.pipocket/.TermuxBridgeReceiver -a com.pipo
 | 15 | zipalign | 少见 |
 | 16/17/18 | 签名/校验 | keystore 问题 |
 | 19 | kotlinc（Kotlin 编译） | Kotlin 语法/类型错误（日志里有文件名与行号）|
+| 2 | gradle-build：不是 Gradle 工程 | 工程缺 `settings.gradle.kts`（框架-only 工程请用 `android-build.sh`）|
+| 3 | gradle-build：SDK 未就绪 | 跑 `~/bin/setup-gradle-sdk.sh` |
+| 4 | gradle-build：回环被 VPN 阻断 | 请用户关 FlClash 或把 Termux 加白名单（Gradle 守护进程要走 127.0.0.1）|
+| 11 | gradle-build：assembleDebug 失败 | 看日志里 Gradle 输出（依赖下载/语法/资源错误）|
+| 12 | gradle-build：APK 未生成 | 少见（Gradle 报成功但没产物）|
 
 ## 注意事项
 
@@ -66,5 +105,6 @@ am broadcast --user 0 -n com.pipocket.pipocket/.TermuxBridgeReceiver -a com.pipo
 - 混编（同一工程 Java + Kotlin）：只支持 **Kotlin 调用 Java**；Java 引用 Kotlin 类会编译失败，
   拆分时避免这种方向
 - **Kotlin 构建慢**：kotlinc 启动约 20~40 秒属正常，别当成卡死；首次触发后等 30 秒再开始轮询
+- Gradle 构建产物路径与轻量路线一致（`<项目>/build/app-debug.apk`），安装命令不用变
 - 本机读不到其它 App 的 logcat：装好后让用户描述现象/截图
 - 需要用户操作时（装包确认、授权），明确告诉用户要做什么

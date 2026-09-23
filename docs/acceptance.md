@@ -152,3 +152,15 @@ Kotlin 调用 Java；Kotlin 构建 30~120s；Termux 需保持运行；安装需�
 **关键配方**：`android.aapt2FromMavenOverride` 指 Termux aapt2（AGP 自带 aapt2 是 x86_64）；
 AGP 9 内置 Kotlin，**不要**加 `org.jetbrains.kotlin.android` 插件。
 **未验证**：Compose、AIDL 实际使用、NDK、多模块、release 签名。详见 `issues/ISSUE-053.md`。
+
+## 10. 设备端 Gradle 产品化（ISSUE-054 / phase-53，档 3 落地）
+
+| # | 验收项 | 结果 | 证据 |
+|---|--------|------|------|
+| 1 | `setup-gradle-sdk.sh --force` 一键组装伪 SDK | ✅ | platform 36 + build-tools 36.0.0 + licenses 齐全（`SDK ready`） |
+| 2 | `gradle-build.sh` 模板工程构建 | ✅ | `BUILD SUCCESSFUL in 22s`，APK 3,220,906 B，`last_exit=0` |
+| 3 | 回环自检（VPN 阻断场景） | ✅ | FlClash 开启时提前 exit 4 + 处理指引（实测） |
+| 4 | 桥路径（PiPocket 触发 /sdcard Gradle 工程） | ⏸ 待验收 | 需用户用 pi 跑一次；构建时须关 FlClash 或放行 Termux 回环 |
+
+**已知限制**：Gradle 构建要求 127.0.0.1 回环可用（VPN 需放行 Termux）；首次构建下载依赖 1~2 分钟；
+Compose/NDK/多模块/release 签名未验证。轻量路线不受 VPN 影响。详见 `issues/ISSUE-054.md`。

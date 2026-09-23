@@ -174,6 +174,7 @@ O3 长时间稳定性首轮实测（2026-09-23，**已完成**，phase-49）：
 | ISSUE-051 | PiPocket ↔ Termux 桥：AI 在设备上建/构建/安装 Java App（广播接收器替代 `am` CLI + FileProvider 安装桥 + Termux 构建脚本 + android-dev skill） | 无 ✅ **端到端真机 PASS**（AI 写的 App 构建→安装→运行，`Hello AI from PiPocket`）；限制：仅 Java+框架 API、无 Gradle/Kotlin、Termux 需保持运行 |
 | ISSUE-052 | 设备端 Kotlin 支持（档 1）：kotlinc 安装 + API36 android.jar + core-lambda-stubs + 构建脚本/skill/模板升级 | 无 ✅ **真机 PASS（Kotlin/Java 双回归 + 装机运行）**；桥路径（PiPocket 触发）待用户验收 |
 | ISSUE-053 | 设备端 Gradle/AGP 探针（档 3）：gradle 9.7.1 + 伪 SDK（API36 jar + Termux build-tools + aapt2 override）+ AGP 9.1.0 + androidx + 内置 Kotlin | 无 ✅ **探针全链路 PASS（构建 + 装机运行）**；未做 Compose/NDK/多模块 |
+| ISSUE-054 | 设备端 Gradle 产品化：`setup-gradle-sdk.sh` 一键组装伪 SDK + `gradle-build.sh`（/sdcard 暂存构建 + 回环自检 exit 4）+ `template-gradle` + skill/文档 | 无 ✅ **真机 PASS（setup --force 重建 + 模板工程 BUILD SUCCESSFUL 22s）**；桥路径待用户验收；Gradle 需 VPN 放行回环 |
 
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
 引入第三方插件（项目风格是自写 MethodChannel）、多会话并行（pi 单 runtime 不支持）。

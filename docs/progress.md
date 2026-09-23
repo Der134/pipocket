@@ -222,6 +222,38 @@
 - `pm grant com.android.shell com.termux.permission.RUN_COMMAND` 无效（该权限 prot=dangerous 但 shell 未申请）→ shell 无法直接触发 Termux RunCommandService
 - kotlinc 首次运行报 jansi `libc.so.6` 警告（无害，`-version` rc=0）；Kotlin 构建整体 30~60s
 
+## 真机验收记录（设备端 Gradle 产品化 ISSUE-054 · 档 3 落地，2026-09-24，小米平板 25053RP5CC）
+
+目标：把 ISSUE-053 探针配方产品化——一键 SDK 组装 + 与轻量路线同约定的 Gradle 构建脚本 + 模板 + skill。
+
+### 交付
+
+| 文件 | 作用 |
+|---|---|
+| `setup-gradle-sdk.sh` | 从 `.tools/sdk-meta` 一键组装 `~/android-sdk`（幂等，`--force` 重建；缺 gradle/aidl/元数据时明确报错） |
+| `gradle-build.sh` | `/sdcard` 工程暂存 `~/gradle-work/` 构建（setsid 跑 Gradle），产物回写；**回环自检**；退出码 0/2/3/4/11/12 |
+| `template-gradle/` | AGP 9.1.0 + Kotlin（内置）+ androidx appcompat 模板 |
+| skill / README / AGENTS | 双路线选择、硬性约定（aapt2 override、不加 kotlin 插件、jvmargs 不能删）、回退规则、VPN 提示 |
+
+### 真机测试
+
+| 用例 | 结果 |
+|---|---|
+| `setup-gradle-sdk.sh --force` 从零重建 | PASS（platform 36 + build-tools 36.0.0 + licenses 齐全）✅ |
+| `gradle-build.sh` 模板工程 | `BUILD SUCCESSFUL in 22s`，APK 3,220,906 B，`last_exit=0` ✅ |
+| 回环自检 | FlClash VPN 开启时提前报 exit 4 + 指引（对照：之前是晦涩的 `Could not connect to the Gradle daemon`）✅ |
+| 桥路径（PiPocket 触发 /sdcard 工程） | ⏸ 待用户用 pi 验收 |
+
+### 本轮新踩的坑（重要）
+
+1. **FlClash VPN 阻断 Termux 回环**：VPN 开启期间 Termux 的 127.0.0.1 TCP 全部超时
+   （进程内 socket 也超时；shell UID 正常）→ Gradle 守护进程连不上。处理：关 VPN 或把
+   Termux 加分应用代理白名单。**轻量路线（android-build.sh）不受影响。**
+2. **`am force-stop com.termux` 会掐掉它的网络**（stopped 状态）——诊断时曾被误判为
+   "VPN 残留规则"；启动一次 Termux 即恢复（外网/回环 200）。
+3. Gradle `--no-daemon` 仍会 fork 单次守护进程，**必须在 setsid 会话里跑**，否则前台
+   adb shell 下连接失败（探针成功正是无意中用了 setsid）。
+
 ## 真机验收记录（设备端 Gradle/AGP 探针 ISSUE-053 · 档 3，2026-09-24，小米平板 25053RP5CC）
 
 目标：验证 Gradle + AGP 能否在平板（Termux/aarch64）构建标准工程（androidx + Kotlin）。
