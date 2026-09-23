@@ -172,7 +172,7 @@ Compose/NDK/多模块/release 签名未验证。轻量路线不受 VPN 影响。
 | 1 | Compose 工程构建（AGP 内置 Kotlin 2.2.10 + compose 插件 2.2.10 + UI 1.11.4） | ✅ | `BUILD SUCCESSFUL in 1m 1s`，APK 10,762,822 B |
 | 2 | 装机运行 | ✅ | 界面 `Compose on device!` / `AGP 9 + Kotlin 2.2 + Compose 1.11`（`_scratch/tab_compose_probe.png`） |
 | 3 | 产品化 `template-compose` | ✅ | 模板真机构建 `BUILD SUCCESSFUL in 19s`（APK 10,762,810 B）；skill/README/AGENTS 已更新部署 |
-| 4 | 桥路径（pi 用 template-compose 建工程） | ⏸ 待验收 | 需用户用 pi 跑一次 |
+| 4 | 桥路径（pi 用 template-compose 建工程） | ✅ | pi 建 `ComposeDemo`（计数器）→ `BUILD SUCCESSFUL in 18s` → `OK install` → 装机运行；点按 3 次计数到 3（`_scratch/tab_compose_bridge_e2e.png`、`_scratch/tab_compose_counter3.png`） |
 
 **关键配方**：compose 插件版本必须 = AGP 内置 Kotlin 版本（2.2.10）；compileSdk 36 只能用
 Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可）。**产品化待拍板**。

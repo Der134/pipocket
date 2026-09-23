@@ -23,12 +23,14 @@
       （`_scratch/tab_compose_probe.png`）
 - [x] 产品化：`template-compose/`（版本锁定）+ skill/README/AGENTS 更新并部署；
       模板工程真机构建 `BUILD SUCCESSFUL in 19s`（APK 10,762,810 B）
-- [ ] 桥路径：pi 用 `template-compose` 建工程 → 构建 → 安装（待用户验收）
+- [x] 桥路径：pi 用 `template-compose` 建 `ComposeDemo`（计数器界面）→ `BUILD SUCCESSFUL in 18s`
+      → `OK install` → 装机运行；交互验证：点「点我 +1」3 次计数到 3
+      （`_scratch/tab_compose_bridge_e2e.png`、`_scratch/tab_compose_counter3.png`）
 - [x] 文档同步（本 issue + INDEX + acceptance + progress + 项目记忆）
 
 ## 【被什么阻塞】
 
-无（探针与产品化均通过）。桥路径验收待用户/pi 跑一次。
+无。探针、产品化、桥路径全部验收通过。
 
 ## 产品化（phase-55）
 

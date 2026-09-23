@@ -232,7 +232,7 @@
 | 装机运行 | `adb install` Success → 界面 `Compose on device!` / `AGP 9 + Kotlin 2.2 + Compose 1.11`（`_scratch/tab_compose_probe.png`）✅ |
 | 版本对齐 | compose 插件 **2.2.10** = AGP 内置 Kotlin（缓存 `kotlin-compiler-embeddable/2.2.10` 核实）；UI **1.11.4**（compileSdk 36 上限，1.12+ 需 37）；material3 1.4.0；activity-compose 1.11.0 |
 | 产品化 `template-compose` | 模板真机构建 `BUILD SUCCESSFUL in 19s`（APK 10,762,810 B）；skill 路线表加 Compose 行 + 版本锁定约定；已部署 `/sdcard/AndroidDev/template-compose` ✅ |
-| 桥路径（pi 用 template-compose 建工程） | ⏸ 待用户验收 |
+| 桥路径（pi 用 template-compose 建工程） | ✅ **用户真机验收 PASS（03:20）**：pi 建 ComposeDemo（计数器）→ `BUILD SUCCESSFUL in 18s` → `OK install` → 装机运行；点按 3 次计数到 3（`_scratch/tab_compose_bridge_e2e.png`、`tab_compose_counter3.png`） |
 
 **结论**：Compose 可行（构建 1 分钟级、APK 10.8MB），已产品化为 `template-compose`。
 
