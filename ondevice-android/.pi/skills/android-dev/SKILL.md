@@ -112,4 +112,6 @@ sleep 60; cat /sdcard/AndroidDev/MyGradleApp/.build/last_exit; tail -n 80 /sdcar
 - **Kotlin 构建慢**：kotlinc 启动约 20~40 秒属正常，别当成卡死；首次触发后等 30 秒再开始轮询
 - Gradle 构建产物路径与轻量路线一致（`<项目>/build/app-debug.apk`），安装命令不用变
 - 本机读不到其它 App 的 logcat：装好后让用户描述现象/截图
+- **禁删清单**：`~/.gradle`、`~/android-sdk`、`~/bin`、`~/.android/debug.keystore` 都不要清理
+  （详见工作区 `AGENTS.md`）；清理测试工程只删明确目录，别用通配符删 home
 - 需要用户操作时（装包确认、授权），明确告诉用户要做什么
