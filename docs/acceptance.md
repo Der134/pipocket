@@ -164,3 +164,14 @@ AGP 9 内置 Kotlin，**不要**加 `org.jetbrains.kotlin.android` 插件。
 
 **已知限制**：Gradle 构建要求 127.0.0.1 回环可用（VPN 需放行 Termux）；首次构建下载依赖 1~2 分钟；
 Compose/NDK/多模块/release 签名未验证。轻量路线不受 VPN 影响。详见 `issues/ISSUE-054.md`。
+
+## 11. 设备端 Jetpack Compose 探针（ISSUE-055 / phase-54）
+
+| # | 验收项 | 结果 | 证据 |
+|---|--------|------|------|
+| 1 | Compose 工程构建（AGP 内置 Kotlin 2.2.10 + compose 插件 2.2.10 + UI 1.11.4） | ✅ | `BUILD SUCCESSFUL in 1m 1s`，APK 10,762,822 B |
+| 2 | 装机运行 | ✅ | 界面 `Compose on device!` / `AGP 9 + Kotlin 2.2 + Compose 1.11`（`_scratch/tab_compose_probe.png`） |
+
+**关键配方**：compose 插件版本必须 = AGP 内置 Kotlin 版本（2.2.10）；compileSdk 36 只能用
+Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可）。**产品化待拍板**。
+详见 `issues/ISSUE-055.md`。

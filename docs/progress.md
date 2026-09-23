@@ -222,6 +222,18 @@
 - `pm grant com.android.shell com.termux.permission.RUN_COMMAND` 无效（该权限 prot=dangerous 但 shell 未申请）→ shell 无法直接触发 Termux RunCommandService
 - kotlinc 首次运行报 jansi `libc.so.6` 警告（无害，`-version` rc=0）；Kotlin 构建整体 30~60s
 
+## 真机验收记录（设备端 Jetpack Compose 探针 ISSUE-055，2026-09-24，小米平板 25053RP5CC）
+
+目标：验证平板上能否编译并运行 Jetpack Compose（AGP 9 内置 Kotlin 路线）。
+
+| 用例 | 结果 |
+|---|---|
+| Compose 工程构建 | `BUILD SUCCESSFUL in 1m 1s`（35 tasks，含依赖下载），APK 10,762,822 B，`last_exit=0` ✅ |
+| 装机运行 | `adb install` Success → 界面 `Compose on device!` / `AGP 9 + Kotlin 2.2 + Compose 1.11`（`_scratch/tab_compose_probe.png`）✅ |
+| 版本对齐 | compose 插件 **2.2.10** = AGP 内置 Kotlin（缓存 `kotlin-compiler-embeddable/2.2.10` 核实）；UI **1.11.4**（compileSdk 36 上限，1.12+ 需 37）；material3 1.4.0；activity-compose 1.11.0 |
+
+**结论**：Compose 可行（构建 1 分钟级、APK 10.8MB）。产品化（`template-compose` + skill）待拍板。
+
 ## 真机验收记录（设备端 Gradle 产品化 ISSUE-054 · 档 3 落地，2026-09-24，小米平板 25053RP5CC）
 
 目标：把 ISSUE-053 探针配方产品化——一键 SDK 组装 + 与轻量路线同约定的 Gradle 构建脚本 + 模板 + skill。
