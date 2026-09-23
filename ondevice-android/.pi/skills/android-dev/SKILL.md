@@ -11,6 +11,7 @@ description: Build and install a Java or Kotlin Android APK entirely on this dev
 |---|---|---|---|
 | 轻量（默认） | 框架 API 就够 | `~/bin/android-build.sh` | Java/Kotlin + 框架 API；无 androidx |
 | Gradle/AGP | 要 androidx/标准工程 | `~/bin/gradle-build.sh` | AGP 9 + Kotlin + androidx（AAR/资源合并） |
+| Compose | 要 Jetpack Compose UI | `~/bin/gradle-build.sh` | 同上 + Compose（用 `template-compose`，版本已锁） |
 
 你（AI）负责写代码 + 触发构建 + 读日志修错 + 让用户装包。
 
@@ -53,7 +54,8 @@ am broadcast --user 0 -n com.pipocket.pipocket/.TermuxBridgeReceiver -a com.pipo
 **什么时候用**：用户要 androidx / Material / 标准 Android 工程结构，或工程里已有
 `settings.gradle.kts`。只需要框架 API 的简单 App 用上面的轻量路线（更快）。
 
-1. 新建：`cp -r template-gradle MyGradleApp`（改 `namespace`/`applicationId` 与包目录）
+1. 新建：`cp -r template-gradle MyGradleApp`（改 `namespace`/`applicationId` 与包目录）；
+   **要 Jetpack Compose 就用 `cp -r template-compose MyComposeApp`**（版本已锁，别升级依赖）
 2. 触发构建（与轻量路线同一条桥，只换脚本）：
 ```
 am broadcast --user 0 -n com.pipocket.pipocket/.TermuxBridgeReceiver -a com.pipocket.pipocket.TERMUX_RUN --es path /data/data/com.termux/files/usr/bin/bash --esa args "-c,/data/data/com.termux/files/home/bin/gradle-build.sh /sdcard/AndroidDev/MyGradleApp" --es workdir /sdcard/AndroidDev/MyGradleApp
@@ -68,7 +70,10 @@ sleep 60; cat /sdcard/AndroidDev/MyGradleApp/.build/last_exit; tail -n 80 /sdcar
 **硬性约定（改了会坏）**：
 - **不要加 `org.jetbrains.kotlin.android` 插件**：AGP 9 内置 Kotlin，加了直接报错
 - 不要删 `gradle.properties` 里的 `android.aapt2FromMavenOverride`（AGP 自带的 aapt2 是 x86_64）
-- Compose **未验证**，先别用；NDK / 多模块也不支持
+- **`template-compose` 的版本别动**：compose 插件必须 = AGP 内置 Kotlin 版本（2.2.10）；
+  Compose UI 1.11.4 是 compileSdk 36 的上限（1.12+ 要 37）；material3 1.4.0 / activity-compose 1.11.0
+- Compose 构建更慢（首次含下载约 1 分钟、增量 20~60 秒），APK 约 10MB——别当成卡死
+- NDK / 多模块不支持
 - 依赖下载需要设备能访问 google()/mavenCentral()（直连或代理）；下载失败就回退轻量路线
 - **Gradle 需要 127.0.0.1 回环**：若开着 FlClash 等 VPN 且未放行 Termux，构建会以
   exit 4 失败（脚本自检）。处理：请用户关闭 VPN 或把 Termux 加入分应用代理白名单，然后重试。

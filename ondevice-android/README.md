@@ -17,6 +17,7 @@
 | `template/` | 最小 **Java** 轻量模板 | 工作区 `/sdcard/AndroidDev/template/` |
 | `template-kotlin/` | 最小 **Kotlin** 轻量模板 | 工作区 `/sdcard/AndroidDev/template-kotlin/` |
 | `template-gradle/` | **Gradle + androidx + Kotlin** 模板 | 工作区 `/sdcard/AndroidDev/template-gradle/` |
+| `template-compose/` | **Gradle + Jetpack Compose** 模板（版本已锁） | 工作区 `/sdcard/AndroidDev/template-compose/` |
 | （共享存储）`.tools/android-36.jar` | 编译用 API 36 android.jar（26.5MB） | `/sdcard/AndroidDev/.tools/` |
 | （共享存储）`.tools/core-lambda-stubs.jar` | javac 编译 lambda 所需（AGP 同款，16.7KB） | `/sdcard/AndroidDev/.tools/` |
 | （共享存储）`.tools/sdk-meta/` | 伪 SDK 元数据（platform/build-tools/licenses，PC 侧从 SDK 复制） | `/sdcard/AndroidDev/.tools/` |
@@ -75,7 +76,9 @@ Gradle 工程把上面 `android-build.sh` 换成 `gradle-build.sh` 即可（触�
 
 - 轻量路线：仅 Java/Kotlin + 框架 API（无 androidx/AAR）；混编只支持 Kotlin 调用 Java；
   Kotlin 构建 30~120s
-- Gradle 路线（ISSUE-054）：支持 androidx；**Compose / NDK / 多模块 / release 签名未验证**；
+- Gradle 路线（ISSUE-054）：支持 androidx；**Compose 已支持**（`template-compose`，
+  ISSUE-055，版本锁：compose 插件 2.2.10 / UI 1.11.4 / material3 1.4.0）；
+  **NDK / 多模块 / release 签名未验证**；
   首次构建需下载依赖（1~2 分钟）；AGP 9 内置 Kotlin（不要加 kotlin-android 插件）；
   aapt2 必须走 `android.aapt2FromMavenOverride`
 - Termux 需保持运行（MIUI/HyperOS 不允许外部冷启动它；被冻结时让用户打开一次 Termux）

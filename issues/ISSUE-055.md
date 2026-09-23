@@ -21,12 +21,22 @@
 - [x] Compose 工程构建：`BUILD SUCCESSFUL in 1m 1s`，APK 10,762,822 B，`last_exit=0`
 - [x] 装机运行：界面 `Compose on device!` / `AGP 9 + Kotlin 2.2 + Compose 1.11`
       （`_scratch/tab_compose_probe.png`）
+- [x] 产品化：`template-compose/`（版本锁定）+ skill/README/AGENTS 更新并部署；
+      模板工程真机构建 `BUILD SUCCESSFUL in 19s`（APK 10,762,810 B）
+- [ ] 桥路径：pi 用 `template-compose` 建工程 → 构建 → 安装（待用户验收）
 - [x] 文档同步（本 issue + INDEX + acceptance + progress + 项目记忆）
-- [ ] 产品化（`template-compose` + skill 说明）——**待用户拍板**，本轮只做探针
 
 ## 【被什么阻塞】
 
-无（探针范围内全通过）。产品化与否待拍板。
+无（探针与产品化均通过）。桥路径验收待用户/pi 跑一次。
+
+## 产品化（phase-55）
+
+- `template-compose/`：AGP 9.1.0 + 内置 Kotlin + compose 插件 2.2.10 + UI 1.11.4 +
+  material3 1.4.0 + activity-compose 1.11.0；系统主题（无需 appcompat）；带计数器示例
+- skill：路线表加 Compose 行；Gradle 段加 `template-compose` 与"版本别动"硬性约定
+- README/AGENTS 同步；部署到 `/sdcard/AndroidDev/template-compose`
+- 模板真机构建 `BUILD SUCCESSFUL in 19s`（依赖已缓存）
 
 ## 关键配方（三条，版本必须对齐）
 

@@ -231,8 +231,10 @@
 | Compose 工程构建 | `BUILD SUCCESSFUL in 1m 1s`（35 tasks，含依赖下载），APK 10,762,822 B，`last_exit=0` ✅ |
 | 装机运行 | `adb install` Success → 界面 `Compose on device!` / `AGP 9 + Kotlin 2.2 + Compose 1.11`（`_scratch/tab_compose_probe.png`）✅ |
 | 版本对齐 | compose 插件 **2.2.10** = AGP 内置 Kotlin（缓存 `kotlin-compiler-embeddable/2.2.10` 核实）；UI **1.11.4**（compileSdk 36 上限，1.12+ 需 37）；material3 1.4.0；activity-compose 1.11.0 |
+| 产品化 `template-compose` | 模板真机构建 `BUILD SUCCESSFUL in 19s`（APK 10,762,810 B）；skill 路线表加 Compose 行 + 版本锁定约定；已部署 `/sdcard/AndroidDev/template-compose` ✅ |
+| 桥路径（pi 用 template-compose 建工程） | ⏸ 待用户验收 |
 
-**结论**：Compose 可行（构建 1 分钟级、APK 10.8MB）。产品化（`template-compose` + skill）待拍板。
+**结论**：Compose 可行（构建 1 分钟级、APK 10.8MB），已产品化为 `template-compose`。
 
 ## 真机验收记录（设备端 Gradle 产品化 ISSUE-054 · 档 3 落地，2026-09-24，小米平板 25053RP5CC）
 
