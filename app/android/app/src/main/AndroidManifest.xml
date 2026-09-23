@@ -18,6 +18,18 @@
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage"/>
+    <!-- ISSUE-051：设备上做安卓开发（Termux 桥）。
+         AI 的 bash 工具用 `am startservice` 调 Termux RunCommandService 执行构建脚本，
+         Termux 侧要求调用方持有此权限（dangerous 级，安装后需 pm grant 或用户授权）。
+         配套：allow-external-apps=true 写在 Termux 的 ~/.termux/termux.properties。 -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
+    <!-- ISSUE-051：构建产物 APK 需要拉起系统安装器（Android 8+ 要求调用方持有此权限）。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- ISSUE-051：Termux 桥接收器只允许同签名 App（即本 App 自己）触发。 -->
+    <permission
+        android:name="com.pipocket.pipocket.permission.TERMUX_BRIDGE"
+        android:protectionLevel="signature"/>
+    <uses-permission android:name="com.pipocket.pipocket.permission.TERMUX_BRIDGE"/>
     <application
         android:label="PiPocket"
         android:name="${applicationName}"
@@ -56,6 +68,29 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Running pi coding agent engine for AI-assisted coding"/>
         </service>
+        <!-- ISSUE-051：Termux 桥接收器。AI 的 bash 工具发同 App 内广播触发，
+             由原生代码以本 App 身份启动 Termux 的 RunCommandService
+             （`am startservice` 会因包名/UID 不匹配被系统拒绝，真机实测见 ISSUE-051）。 -->
+        <receiver
+            android:name=".TermuxBridgeReceiver"
+            android:exported="true"
+            android:permission="com.pipocket.pipocket.permission.TERMUX_BRIDGE">
+            <intent-filter>
+                <action android:name="com.pipocket.pipocket.TERMUX_RUN"/>
+                <action android:name="com.pipocket.pipocket.INSTALL_APK"/>
+            </intent-filter>
+        </receiver>
+        <!-- ISSUE-051：安装桥用 FileProvider（content:// 拉起系统安装器；
+             file:// 会被 targetSdk 拦截，且 `am start` 从 App UID 调用会被包名归属检查拒绝）。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.pipocket.pipocket.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths"/>
+        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

@@ -1,8 +1,8 @@
 # PiPocket 进度表
 
-> 当前代码基线：**phase-49（ISSUE-050 后台保活加固，2026-09-23）**；此前 phase-48 `a88851e` + `e2abbc2`（文档全量核查）。
+> 当前代码基线：**phase-50（ISSUE-051 设备端安卓开发桥，2026-09-24）**；此前 phase-49 `ea536c2`（ISSUE-050 后台保活）。
 > 每 issue / 阶段一 commit（`phase-XX: 描述`），完成后在本表记录 PASS/FAIL 与 commit hash。
-> 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-49）；本文件是过程与真机明细。
+> 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-50）；本文件是过程与真机明细。
 
 | # | 里程碑 | 状态 | 结果 | commit |
 |---|--------|------|------|--------|
@@ -14,6 +14,7 @@
 | 6 | 批次6：手机窄屏适配 + 滚动/bash 双修 + 平板验收 | ✅ 完成（phase-42~45，ISSUE-042~046） | PASS（两 ROM 真机） | `984c265` |
 | 7 | 批次7：插件生态实测（git 来源 / archify / heretic） | ✅ 完成（phase-47~48）：ISSUE-048 补 git 判 **NO-GO 全量回滚**，ISSUE-049 archify 经 skills 路径装成（showcase 9/9） | 结论性完成（开放项见未闭环清单 D5） | `a88851e` |
 | 8 | 批次8：O3 长时间稳定性首轮实测 → ISSUE-050 后台保活三层加固 | ✅ 完成（phase-49）：加白后后台存活 ≈30min（对照修复前 26 秒被杀）+ force-stop 自动恢复 PASS；分场景长测用户拍板跳过 | PASS（核心风险已验） | `ea536c2` |
+| 9 | 批次9：设备端安卓开发（用户拍板 Termux 路线）→ ISSUE-051 PiPocket ↔ Termux 桥 | ✅ 完成（phase-50）：Termux 工具链 + 无 Gradle 构建脚本 + 广播桥/安装桥 + android-dev skill；**AI 从零建 App → 构建 → 安装 → 运行全链路真机 PASS** | PASS | 本次提交 |
 
 ## commit 记录
 
@@ -121,6 +122,17 @@
   `engine_active` 标记（用户停止才删，重开 App 自动恢复；自愈放弃时同步删标记）；
   真机复测：加白后后台存活 **≈30 分钟**（对照修复前 26 秒），`am force-stop` 模拟进程死亡后
   重开 App **引擎自动拉起 PASS**；分场景长测用户拍板跳过（`ea536c2`）
+- （批次9）phase-50: **ISSUE-051 设备端安卓开发桥**——用户拍板走 Termux 路线（已装 Termux）：
+  ① Termux 工具链就位（openjdk-17/21、aapt/aapt2、d8、ecj、dx、apksigner、zipalign；
+  设备 DNS 故障 → PC 代下 47 个 .deb 本地安装，后配 FlClash 代理 `127.0.0.1:7890`）；
+  ② `~/bin/android-build.sh` 无 Gradle 流水线（aapt→javac→d8→zipalign→apksigner，
+  日志/退出码落盘；Termux 的 android.jar 无框架资源 → 用设备自带 framework-res.apk 当 -I）；
+  ③ 桥：`am startservice`/`am start` 从 App UID 调用被系统拒（`com.android.shell` 归属不符），
+  改为 App 内 `TermuxBridgeReceiver`（签名级权限）+ 原生 `startForegroundService`，
+  AI 用 `am broadcast --user 0` 触发；安装走 FileProvider + 系统安装器；
+  ④ 工作区 `/sdcard/AndroidDev`（模板工程 + 项目级 `android-dev` skill）；
+  ⑤ **端到端真机 PASS**：AI 从零建 App → 设备内构建 → 安装 → 运行（界面 `Hello AI from PiPocket`）；
+  资产入库 `ondevice-android/`（脚本/模板/skill/README）
 
 ## 真机验收记录（O3 长时间稳定性首轮实测 + ISSUE-050 后台保活，2026-09-23）
 
@@ -147,6 +159,38 @@
 | 采样证据 | `_scratch/o3_sample.log`（20:19–21:41，含被杀/加白后存活/force-stop 三段） |
 | 分场景长测（息屏/断网 30m） | **用户拍板跳过**（核心风险已由上述覆盖） |
 | 静态检查 | `dart analyze` 零问题；逻辑测试 7/7 退出码 0 ✅ |
+
+## 真机验收记录（设备端安卓开发 ISSUE-051，2026-09-23/24，小米平板 25053RP5CC）
+
+目标：用 PiPocket 的 AI 在设备上写 Java App，构建与安装全在设备内完成（Termux 工具链）。
+
+### 准备与关键实测
+
+| 项 | 结果 |
+|---|---|
+| Termux 工具链 | openjdk-17/21、ecj、dx、d8、aapt、aapt2、apksigner、zipalign 全部可用（设备 DNS 直连不通 → PC 代下 47 个 .deb 本地安装；后配 FlClash 代理 `127.0.0.1:7890`，`apt update` 通）✅ |
+| 构建脚本 | `~/bin/android-build.sh`（aapt→javac→d8→zipalign→apksigner）；`~/hello` 试跑 `last_exit=0`、v2+v3 签名 ✅ |
+| 探针 App 三路对照 | `native startService` ✅ / `native startForegroundService` ✅ / `am startservice` ❌ `Can't start from invalid source` ✅（结论性） |
+| Termux 侧门槛 | 首败：`RunCommandService requires allow-external-apps=true`（运行中进程未重载）→ 重启 Termux 进程后通过 ✅ |
+
+### 端到端（AI 全流程）
+
+| 步骤 | 结果 |
+|---|---|
+| AI 建工程 | 读 skill → `cp -r template MyApp` → 改标题文案 ✅ |
+| AI 触发构建 | `am broadcast --user 0 … TERMUX_RUN` → `bridge.log: OK fgs …` → `.build/last_exit=0` → `MyApp/build/app-debug.apk`（12,691 B）✅ |
+| AI 触发安装 | `am broadcast --user 0 … INSTALL_APK` → `bridge.log: OK install …` → `com.miui.packageinstaller` 拉起 → `com.example.myapp` 装机 ✅ |
+| 运行 | 界面为 AI 写的 `Hello AI from PiPocket`（`_scratch/tab_ai_e2e.png`）✅ |
+| 证据 | `_scratch/tab_ai_bridge.log`、`_scratch/tab_ai_build.log`；探针结论见 `ISSUE-051.md` |
+
+### 本轮踩的坑（值得记）
+
+- App UID 调 `am broadcast` **必须显式 `--user 0`**（默认 user -2 触发跨用户权限拒绝；AI 自己发现并修好）
+- `am` CLI 从 App UID 用不了：`am startservice` → invalid source；`am start` → `package=com.android.shell does not belong to uid`（都因 am 硬编码 shell 包名）
+- MIUI 的 `adb install` 要求「USB 安装」开关 + **屏幕解锁**（锁屏时 `INSTALL_FAILED_USER_RESTRICTED`）
+- Java 代码不能用 lambda/方法引用（javac + stub `android.jar` 找不到 `LambdaMetafactory`）→ 用匿名内部类
+- Termux 的 `android.jar` 只有 class 没有框架资源 → aapt 用 `/system/framework/framework-res.apk` 当 `-I`
+- MIUI 不允许外部冷启动被 `am kill` 的 Termux → 桥依赖「Termux 保持运行」，失败写 bridge.log 提示用户打开 Termux
 
 ## 真机验收记录（二期小项，2026-09-21）
 
@@ -365,19 +409,19 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 还是「读错了键」**，留作待查。
 
 
-## 交付物同步状态（phase-49 · 2026-09-23）
+## 交付物同步状态（phase-50 · 2026-09-24）
 
-- `releases/pipocket-v1.0.0-arm64-release.apk`：**57,491,314 B（54.8MB），mtime 09-23 21:07**，
-  已含 ISSUE-050（电池白名单卡 / `START_STICKY` / `engine_active` 自动恢复）；源文件 mtime
-  20:56~20:58 < 构建时间 21:07，**无未入包代码改动**。21:08 同签名覆盖安装 OPPO（凭证保留），
-  并完成真机验收（见上节）。引擎资产未动（`assetVersion` 仍为 3），无需重装。
-- 上一版（57,488,882 B，09-22 20:24）经产物反查含 phase-48 文案与 `assetVersion 3`、
-  jniLibs 无 `libgit.so` 残留（ISSUE-048 回滚干净）→ 当时的 O1「重打 APK 追平 HEAD」已关闭。
+- `releases/pipocket-v1.0.0-arm64-release.apk`：**57,493,030 B（54.8MB），mtime 09-24 00:06**，
+  已含 ISSUE-051（`TermuxBridgeReceiver` + FileProvider + RUN_COMMAND/REQUEST_INSTALL_PACKAGES，
+  aapt2 校验在包内）；小米平板覆盖安装（凭证/会话保留）并完成端到端验收（见上节）。
+  引擎资产未动（`assetVersion` 仍为 3）。
+- 上一版（57,491,314 B，09-23 21:07）含 ISSUE-050 保活三层加固，OPPO 真机验收 PASS。
 - 签名 SHA-256 `450abf95…0b556` 未变，同签名覆盖升级；APK 由 `.gitignore` 排除不入库。
-- 真机 OPPO PMA110（`3B1647011PA00000`，Android 16 / ColorOS）已安装，凭证保留
-  （deepseek + moonshotai-cn），引擎当前运行中（force-stop 实验后自动恢复）。
-- 真机小米平板（`25053RP5CC`）phase-45 全链路 PASS；phase-46~49 未连机回归
-  （改动为测试删除 / 对话框文案 / 保活路径，不影响平板布局与引擎路径）。
+- 真机 OPPO PMA110（`3B1647011PA00000`，Android 16 / ColorOS）装有 phase-49 版，凭证保留。
+- 真机小米平板（`25053RP5CC`）phase-50 端到端 PASS；工作区 `/sdcard/AndroidDev` 保留
+  （模板 + skill + MyApp 示例 + bridge 日志）。
+- 设备端开发资产已入库：`ondevice-android/`（`android-build.sh`、`template/`、
+  `.pi/skills/android-dev/SKILL.md`、README 含部署步骤）。
 
 ## 未闭环问题清单（截至 2026-09-23，phase-49）
 
@@ -419,7 +463,8 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 | D3 | ~~观察：libbash.so 的 `libiconv.so` 找不到~~ → **已查实并修复（ISSUE-044）**：资产错命名 + 工具卡输出从不回填，两个 bug 互相掩盖；已加 `tools/check-engine-libs.dart` 守护 |
 | D4 | ~~`ISSUE-017-D` 引擎长时间稳定性从未测~~ → **已关闭（2026-09-23，phase-49）**：O3 首轮实测抓到 ColorOS `o-stop` 26 秒杀进程 → ISSUE-050 三层加固后真机复测（加白后后台 ≈30min 存活 + force-stop 自动恢复 PASS）；分场景长测（息屏/断网 30m）**用户拍板跳过** |
 
-**明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行（pi 单 runtime 不支持）。
+**明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行（pi 单 runtime 不支持）、
+设备端 Kotlin/Gradle/Compose（需 Termux+proot 与数 GB 环境，投入产出不划算；ISSUE-051 已如实记录）。
 
 ## 已知环境坑（构建）
 
@@ -438,8 +483,10 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 - `dart analyze` → No issues found ✅ ｜ `run-logic-tests.ps1` → 7/7 全绿退出码 0 ✅
   ｜ `check-engine-libs.dart` → 22 个 ELF 自洽 ✅（phase-49 代码改动后已复验 analyze + 测试；
   引擎资产未动故未重跑 ELF 守护）
-- adb ✅ 在线设备：OPPO PMA110 `3B1647011PA00000`，引擎运行中（ISSUE-050 保活加固后，
-  电池白名单已授权）；平板 `25053RP5CC` 本会话未连
+- adb ✅ 在线设备：小米平板 `25053RP5CC`（phase-50 端到端验收）；OPPO PMA110
+  `3B1647011PA00000` 装有 phase-49 版（电池白名单已授权）
+- 平板 Termux（0.119.0-beta.3）：安卓开发工具链已就位（`~/bin/android-build.sh`）；
+  `allow-external-apps=true`；apt 代理 `127.0.0.1:7890`（FlClash）；工作区 `/sdcard/AndroidDev`
 - 本机 **无 graphviz**（`dot` 不在 PATH），架构类文本图只能产出源文件，渲染需另装
 
 ### 历史快照（批次1 实测，2026-09-19，保留作溯源）

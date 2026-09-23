@@ -167,5 +167,11 @@ O3 长时间稳定性首轮实测（2026-09-23，**已完成**，phase-49）：
 |------|------|-----------|
 | ISSUE-050 | 后台保活加固（O3 实测抓到 ColorOS 切后台 26 秒 `o-stop` 杀进程，前台 Service 无效）：电池白名单卡 + `START_STICKY` + `engine_active` 自动恢复 | 无 ✅ **OPPO 真机：加白后后台存活 ≈30min（对照 26 秒被杀）；force-stop 后重开 App 自动恢复引擎 PASS**。分场景长测用户拍板跳过 |
 
+设备端安卓开发（2026-09-23/24 用户拍板走 Termux 路线，**已实现并真机验证**，phase-50）：
+
+| 编号 | 标题 | 被什么阻塞 |
+|------|------|-----------|
+| ISSUE-051 | PiPocket ↔ Termux 桥：AI 在设备上建/构建/安装 Java App（广播接收器替代 `am` CLI + FileProvider 安装桥 + Termux 构建脚本 + android-dev skill） | 无 ✅ **端到端真机 PASS**（AI 写的 App 构建→安装→运行，`Hello AI from PiPocket`）；限制：仅 Java+框架 API、无 Gradle/Kotlin、Termux 需保持运行 |
+
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
 引入第三方插件（项目风格是自写 MethodChannel）、多会话并行（pi 单 runtime 不支持）。

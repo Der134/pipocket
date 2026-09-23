@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ISSUE-051：Termux 桥安装 APK 用的 FileProvider 路径（共享存储根 = /storage/emulated/0）。 -->
+<paths>
+    <external-path name="sdcard" path="."/>
+</paths>

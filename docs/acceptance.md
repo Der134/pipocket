@@ -2,7 +2,7 @@
 
 > 逐条 PASS/FAIL。真机：Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36，serial 02888C1205441540）
 > 与 OPPO PMA110（3B1647011PA00000，Android 16 / ColorOS，360dp 手机）。
-> 更新日期：**2026-09-23**，同步到 **phase-49 `ea536c2`**（ISSUE-050 后台保活加固）。
+> 更新日期：**2026-09-24**，同步到 **phase-50**（ISSUE-051 设备端安卓开发桥）。
 > 本文件只记**验收结论**；逐 phase 的过程叙述与真机验收明细在 `docs/progress.md`。
 
 ## 1. 主线闸门（B1 纯本机架构，ISSUE-017~021）
@@ -61,7 +61,8 @@
 | 09-22（phase-42/44/45） | release 覆盖安装重打 | ✅ 54.8~55.0MB，同签名，凭证保留；OPPO + 小米平板双 ROM PASS |
 | 09-22 20:24 | release APK（phase-48 交付版，已被 09-23 21:07 取代） | ✅ `releases/pipocket-v1.0.0-arm64-release.apk` 57,488,882 B；`.gitignore` 排除不入库 |
 | 09-23 | APK ↔ HEAD 对账 | ✅ 见 §3 末行：已含 phase-48，**未重打**（phase-46 只删测试，phase-47/48 的文案改动已在包内） |
-| 09-23 21:07 | **当前交付 APK**（phase-49 / ISSUE-050 重打） | ✅ 57,491,314 B；源文件 mtime 20:56~20:58 < 构建时间，无未入包改动；21:08 同签名覆盖安装 OPPO（凭证保留）；`assetVersion` 仍为 3，无需重装资产 |
+| 09-23 21:07 | release APK（phase-49 / ISSUE-050 重打） | ✅ 57,491,314 B；源文件 mtime 20:56~20:58 < 构建时间，无未入包改动；21:08 同签名覆盖安装 OPPO（凭证保留）；`assetVersion` 仍为 3，无需重装资产 |
+| 09-24 00:06 | **当前交付 APK**（phase-50 / ISSUE-051 桥） | ✅ 57,493,030 B；新增 `TermuxBridgeReceiver` + FileProvider + RUN_COMMAND/REQUEST_INSTALL_PACKAGES 权限（aapt2 校验在包内）；小米平板覆盖安装（凭证/会话保留），已用于端到端验收 |
 
 ## 5. 已知限制（实话实说）
 
@@ -97,3 +98,22 @@
 | O1 | 重打 release APK 追平 HEAD | **已关闭**（§3 对账证明已同步） | 2026-09-23 |
 
 **明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行。
+
+## 7. 设备端安卓开发（ISSUE-051 / phase-50）
+
+在安卓设备上用 PiPocket 的 AI 写 Java App，构建与安装全在设备内完成（Termux 工具链），
+**不需要电脑、不需要 Gradle**。真机：小米平板 25053RP5CC（Android 16 / HyperOS）。
+
+| # | 验收项 | 结果 | 证据 |
+|---|--------|------|------|
+| 1 | Termux 工具链（openjdk-17/21、aapt、aapt2、d8、ecj、dx、apksigner、zipalign） | ✅ | 47 个 .deb 本地安装（PC 代下绕开设备 DNS）；`apt` 已配 FlClash 代理 |
+| 2 | 设备端构建流水线（aapt → javac → d8 → zipalign → apksigner） | ✅ | `~/hello` 与 `MyApp` 均 `last_exit=0`，`apksigner verify` v2+v3 |
+| 3 | 桥接（AI 触发 Termux） | ✅ | `am` CLI 被系统拒（invalid source）；改为广播接收器 + 原生 startForegroundService，`bridge.log: OK fgs` |
+| 4 | 安装桥（content:// + 系统安装器） | ✅ | `bridge.log: OK install`，`com.miui.packageinstaller` 拉起，`com.example.myapp` 装机 |
+| 5 | **端到端：AI 建 App → 构建 → 安装 → 运行** | ✅ | AI 写的界面 `Hello AI from PiPocket` 运行截图 `_scratch/tab_ai_e2e.png`；日志 `_scratch/tab_ai_bridge.log`、`_scratch/tab_ai_build.log` |
+| 6 | 项目级 skill 自动加载（`.pi/skills/android-dev`） | ✅ | pi 0.85.1 源码确认只查 cwd 的 `.pi/skills`；工作区设为 `/sdcard/AndroidDev` 后 AI 按 skill 执行 |
+
+**已知限制（如实）**：仅 Java + 框架 API（无 androidx/AAR、无 Kotlin、无 Gradle）；
+Java 不能用 lambda（stub `android.jar` 无 `LambdaMetafactory`）；Termux 需保持运行
+（MIUI 不允许外部冷启动）；安装需用户点确认；设备上读不到别的 App 的 logcat。
+详见 `issues/ISSUE-051.md` 与 `ondevice-android/README.md`。
