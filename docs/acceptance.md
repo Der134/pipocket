@@ -113,7 +113,25 @@
 | 5 | **端到端：AI 建 App → 构建 → 安装 → 运行** | ✅ | AI 写的界面 `Hello AI from PiPocket` 运行截图 `_scratch/tab_ai_e2e.png`；日志 `_scratch/tab_ai_bridge.log`、`_scratch/tab_ai_build.log` |
 | 6 | 项目级 skill 自动加载（`.pi/skills/android-dev`） | ✅ | pi 0.85.1 源码确认只查 cwd 的 `.pi/skills`；工作区设为 `/sdcard/AndroidDev` 后 AI 按 skill 执行 |
 
-**已知限制（如实）**：仅 Java + 框架 API（无 androidx/AAR、无 Kotlin、无 Gradle）；
+**已知限制（如实，phase-50 时点）**：仅 Java + 框架 API（无 androidx/AAR、无 Kotlin、无 Gradle）；
 Java 不能用 lambda（stub `android.jar` 无 `LambdaMetafactory`）；Termux 需保持运行
 （MIUI 不允许外部冷启动）；安装需用户点确认；设备上读不到别的 App 的 logcat。
 详见 `issues/ISSUE-051.md` 与 `ondevice-android/README.md`。
+（**Kotlin 与 Java lambda 限制已于 phase-51 解除，见 §8**。）
+
+## 8. 设备端 Kotlin（ISSUE-052 / phase-51，档 1）
+
+目标：无 Gradle 流水线支持 Kotlin + 编译换 API 36 android.jar（不引入 Gradle/androidx）。
+
+| # | 验收项 | 结果 | 证据 |
+|---|--------|------|------|
+| 1 | Kotlin 2.4.20 安装（离线 `.deb`，apt 代理未开） | ✅ | `kotlinc -version` → `kotlinc-jvm 2.4.20 (JRE 21.0.12)` |
+| 2 | API 36 android.jar + core-lambda-stubs 部署 | ✅ | `/sdcard/AndroidDev/.tools/`（26.5MB + 16.7KB） |
+| 3 | Kotlin 工程构建（`template-kotlin`） | ✅ | `last_exit=0`，APK 672,147 B，`apksigner verify` v2+v3 |
+| 4 | Java 回归（`template` + LambdaProbe 含 lambda） | ✅ | `last_exit=0`，APK 12,691 B（与 phase-50 一致） |
+| 5 | 装机运行 | ✅ | `adb install` Success → 界面 `KOTLIN · ON-DEVICE · BUILD`（lambda 运行正确），截图 `_scratch/tab_kt_e2e.png` |
+| 6 | 桥路径（PiPocket AI 触发构建 + 安装） | ✅ | pi 建 `KotlinDemo` → `bridge.log: OK fgs` → `last_exit=0`（APK 672,147 B）→ `OK install`；装机界面 `来自 PiPocket 的 Kotlin`（`_scratch/tab_kt_bridge_e2e.png`） |
+
+**当前限制（如实）**：仅 Java/Kotlin + 框架 API（无 androidx/AAR、无 Gradle）；混编只支持
+Kotlin 调用 Java；Kotlin 构建 30~120s；Termux 需保持运行；安装需用户点确认。
+详见 `issues/ISSUE-052.md` 与 `ondevice-android/README.md`。

@@ -1,15 +1,18 @@
-# 设备端安卓开发（PiPocket + Termux，ISSUE-051）
+# 设备端安卓开发（PiPocket + Termux，ISSUE-051/052）
 
-在安卓设备上用 PiPocket 的 AI（pi coding agent）写 Java App，**构建与安装全部在设备内完成**，
+在安卓设备上用 PiPocket 的 AI（pi coding agent）写 Java/Kotlin App，**构建与安装全部在设备内完成**，
 不需要电脑、不需要 Gradle。
 
 ## 组成
 
 | 文件 | 作用 | 部署位置 |
 |---|---|---|
-| `android-build.sh` | 无 Gradle 构建流水线（aapt → javac → d8 → zipalign → apksigner），日志/退出码落盘 | Termux `~/bin/android-build.sh` |
+| `android-build.sh` | 无 Gradle 构建流水线（aapt → javac/kotlinc → d8 → zipalign → apksigner），日志/退出码落盘 | Termux `~/bin/android-build.sh` |
 | `.pi/skills/android-dev/SKILL.md` | 教 AI 建工程 / 触发构建 / 读错误 / 装包（pi 从 cwd 的 `.pi/skills/` 自动加载） | 工作区 `/sdcard/AndroidDev/.pi/skills/android-dev/` |
-| `template/` | 最小 Java 工程模板（`cp -r template MyApp` 起步） | 工作区 `/sdcard/AndroidDev/template/` |
+| `template/` | 最小 **Java** 工程模板（`cp -r template MyApp` 起步） | 工作区 `/sdcard/AndroidDev/template/` |
+| `template-kotlin/` | 最小 **Kotlin** 工程模板（`cp -r template-kotlin MyApp` 起步） | 工作区 `/sdcard/AndroidDev/template-kotlin/` |
+| （共享存储）`.tools/android-36.jar` | 编译用 API 36 android.jar（26.5MB，PC 侧从 SDK 复制） | `/sdcard/AndroidDev/.tools/` |
+| （共享存储）`.tools/core-lambda-stubs.jar` | javac 编译 lambda 所需（AGP 同款做法，16.7KB） | `/sdcard/AndroidDev/.tools/` |
 
 PiPocket 侧（已随 App 内置，见 `issues/ISSUE-051.md`）：
 
@@ -23,6 +26,9 @@ PiPocket 侧（已随 App 内置，见 `issues/ISSUE-051.md`）：
 
 1. **Termux**（GitHub/F-Droid 版）：`pkg install openjdk-17 aapt aapt2 apksigner d8 ecj zipalign`
    （工具链明细与安装过程见 `docs/progress.md` phase-50；离线环境可用 PC 代下 .deb 再本地安装）
+   - Kotlin（ISSUE-052）：`pkg install kotlin`（2.4.20，87.7MB .deb，依赖 openjdk-21；
+     代理不通时同样走「PC 代下 → `dpkg -i`」，注意 `run-as` 进程读不了 `/sdcard`，
+     .deb 要放 `/data/local/tmp`）
 2. Termux `~/.termux/termux.properties` 写入 `allow-external-apps=true`，并让 Termux 进程重载
    （`termux-reload-settings` 或重启 Termux）
 3. 部署脚本与工作区：
@@ -51,9 +57,10 @@ am broadcast --user 0 -n com.pipocket.pipocket/.TermuxBridgeReceiver -a com.pipo
 
 ## 限制（如实）
 
-- 仅 **Java + 框架 API**：无 androidx/AAR（缺 AGP 级资源合并）、无 Kotlin、无 Gradle
-- Java 代码不能用 lambda / 方法引用（stub `android.jar` 无 `LambdaMetafactory`）
+- 仅 **Java/Kotlin + 框架 API**：无 androidx/AAR（缺 AGP 级资源合并）、无 Gradle
+- 混编只支持 Kotlin 调用 Java，不支持 Java 调用 Kotlin
+- Kotlin 构建较慢（kotlinc 启动 20~40s，整体 30~120s）
 - Termux 需保持运行（MIUI/HyperOS 不允许外部冷启动它；被冻结时让用户打开一次 Termux）
 - 安装需用户在系统安装器上点确认（Android 安全模型如此）
 - 设备上读不到别的 App 的 logcat；调试靠约定写文件
-- 构建资源：Termux 侧约 560MB（openjdk 及依赖），工作区在共享存储
+- 构建资源：Termux 侧约 1.7GB（含 kotlin 95MB），工作区在共享存储

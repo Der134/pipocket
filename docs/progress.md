@@ -192,6 +192,36 @@
 - Termux 的 `android.jar` 只有 class 没有框架资源 → aapt 用 `/system/framework/framework-res.apk` 当 `-I`
 - MIUI 不允许外部冷启动被 `am kill` 的 Termux → 桥依赖「Termux 保持运行」，失败写 bridge.log 提示用户打开 Termux
 
+## 真机验收记录（设备端 Kotlin 开发 ISSUE-052 · 档 1，2026-09-24，小米平板 25053RP5CC）
+
+目标：设备端无 Gradle 流水线支持 **Kotlin** + 编译换 **API 36 android.jar**（不引入 Gradle/androidx）。
+
+### 交付
+
+| 项 | 结果 |
+|---|---|
+| Kotlin 2.4.20 | `dpkg -i` 离线安装（apt 代理未开 → PC 代下 87.7MB .deb；`run-as` 读不了 /sdcard，.deb 经 `/data/local/tmp` 中转）✅ |
+| API 36 android.jar | PC SDK `platforms/android-36/android.jar`（26.5MB）→ `/sdcard/AndroidDev/.tools/android-36.jar` ✅ |
+| core-lambda-stubs.jar | build-tools 36.0.0（16.7KB）→ `.tools/`；javac 编译 lambda 必需（AGP 同款做法）✅ |
+| android-build.sh | 支持 Java/Kotlin：新增 kotlinc 步骤、stdlib 自动 dex 进包、`classes*.dex`；新增 exit 19；`TOOLS` 可用环境变量覆盖 ✅ |
+| skill / AGENTS / 模板 | SKILL.md 增 Kotlin 流程/错误码 19/混编方向限制；新增 `template-kotlin/`；AGENTS.md 更新 ✅ |
+
+### 真机测试（Termux UID，与线上脚本/工具完全一致）
+
+| 用例 | 结果 |
+|---|---|
+| Kotlin 工程构建（template-kotlin） | `last_exit=0`，APK **672,147 B**（含 stdlib），`apksigner verify` 通过 ✅ |
+| Java 回归（template + LambdaProbe 含 lambda） | `last_exit=0`，APK **12,691 B**（与 phase-50 一致）；**Java lambda 编译通过（旧限制解除）** ✅ |
+| 装机运行 | `adb install` Success → 启动 → 界面 `KOTLIN · ON-DEVICE · BUILD`（lambda `joinToString{}` 运行正确），截图 `_scratch/tab_kt_e2e.png` ✅ |
+| 桥路径（PiPocket 触发） | ✅ **用户真机验收 PASS（01:26）**：pi 建 KotlinDemo → `bridge.log: OK fgs`（01:25:50）→ `last_exit=0`，APK 672,147 B → `OK install`（01:26:31）→ 装机界面 `来自 PiPocket 的 Kotlin`（`_scratch/tab_kt_bridge_e2e.png`） |
+
+### 新踩的坑
+
+- `run-as com.termux` 进程**读/写都碰不了 /sdcard**（存储挂载隔离；phase-50 只记了"写不行"）→ 中转一律 `/data/local/tmp`
+- Termux（untrusted_app）**写不了 `/data/local/tmp`**（SELinux `shell_data_file`）→ 可写目录用 Termux 私有目录
+- `pm grant com.android.shell com.termux.permission.RUN_COMMAND` 无效（该权限 prot=dangerous 但 shell 未申请）→ shell 无法直接触发 Termux RunCommandService
+- kotlinc 首次运行报 jansi `libc.so.6` 警告（无害，`-version` rc=0）；Kotlin 构建整体 30~60s
+
 ## 真机验收记录（二期小项，2026-09-21）
 
 | 验证项 | 结果 |
@@ -464,7 +494,8 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 | D4 | ~~`ISSUE-017-D` 引擎长时间稳定性从未测~~ → **已关闭（2026-09-23，phase-49）**：O3 首轮实测抓到 ColorOS `o-stop` 26 秒杀进程 → ISSUE-050 三层加固后真机复测（加白后后台 ≈30min 存活 + force-stop 自动恢复 PASS）；分场景长测（息屏/断网 30m）**用户拍板跳过** |
 
 **明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行（pi 单 runtime 不支持）、
-设备端 Kotlin/Gradle/Compose（需 Termux+proot 与数 GB 环境，投入产出不划算；ISSUE-051 已如实记录）。
+设备端 Gradle/Compose/androidx（数 GB 环境与构建耗时，投入产出不划算；ISSUE-051 已如实记录）。
+**设备端 Kotlin 已支持**（ISSUE-052，kotlinc 无 Gradle 流水线）。
 
 ## 已知环境坑（构建）
 
@@ -485,8 +516,9 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
   引擎资产未动故未重跑 ELF 守护）
 - adb ✅ 在线设备：小米平板 `25053RP5CC`（phase-50 端到端验收）；OPPO PMA110
   `3B1647011PA00000` 装有 phase-49 版（电池白名单已授权）
-- 平板 Termux（0.119.0-beta.3）：安卓开发工具链已就位（`~/bin/android-build.sh`）；
-  `allow-external-apps=true`；apt 代理 `127.0.0.1:7890`（FlClash）；工作区 `/sdcard/AndroidDev`
+- 平板 Termux（0.119.0-beta.3）：安卓开发工具链已就位（`~/bin/android-build.sh`，Java+Kotlin）；
+  **Kotlin 2.4.20 已装**（ISSUE-052）；`allow-external-apps=true`；apt 代理 `127.0.0.1:7890`（FlClash，
+  未开时代下 .deb 离线装）；工作区 `/sdcard/AndroidDev`（`.tools/` 放 API36 android.jar + lambda stubs）
 - 本机 **无 graphviz**（`dot` 不在 PATH），架构类文本图只能产出源文件，渲染需另装
 
 ### 历史快照（批次1 实测，2026-09-19，保留作溯源）

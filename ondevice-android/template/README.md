@@ -21,4 +21,5 @@ cp -r template MyApp
 
 产物：`MyApp/build/app-debug.apk`；日志：`MyApp/.build/build.log`。
 
-限制：只能 Java + 框架 API（无 androidx / Kotlin / Gradle），minSdk 24 / targetSdk 28。
+限制：Java/Kotlin + 框架 API（无 androidx / AAR / Gradle），minSdk 24 / targetSdk 28。
+Kotlin 工程用 `template-kotlin`；Java 现可用 lambda（构建脚本已补 core-lambda-stubs）。
