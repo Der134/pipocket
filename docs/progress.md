@@ -16,7 +16,8 @@
 | 7 | 批次7：插件生态实测（git 来源 / archify / heretic） | ✅ 完成（phase-47~48）：ISSUE-048 补 git 判 **NO-GO 全量回滚**，ISSUE-049 archify 经 skills 路径装成（showcase 9/9） | 结论性完成（开放项见未闭环清单 D5） | `a88851e` |
 | 8 | 批次8：O3 长时间稳定性首轮实测 → ISSUE-050 后台保活三层加固 | ✅ 完成（phase-49）：加白后后台存活 ≈30min（对照修复前 26 秒被杀）+ force-stop 自动恢复 PASS；分场景长测用户拍板跳过 | PASS（核心风险已验） | `ea536c2` |
 | 9 | 批次9：设备端安卓开发（用户拍板 Termux 路线）→ ISSUE-051 PiPocket ↔ Termux 桥 | ✅ 完成（phase-50）：Termux 工具链 + 无 Gradle 构建脚本 + 广播桥/安装桥 + android-dev skill；**AI 从零建 App → 构建 → 安装 → 运行全链路真机 PASS** | PASS | `2453926` |
-| 10 | phase-56：引擎资产升级 0.85.1→0.87.1（assetVersion 4，photon 恢复）+ ISSUE-057 用户消息复制/选取 | ✅ 完成（2026-09-24，18:00 设备窗口内）：两机升级提示→重装→启动全通；平板端到端对话 PASS（0.32% 上下文/$0.0015，无额外 token）；用户气泡双图标+「已复制全文」toast 真机确认 | PASS | - |
+| 10 | phase-56：引擎资产升级 0.85.1→0.87.1（assetVersion 4，photon 恢复）+ ISSUE-057 用户消息复制/选取 | ✅ 完成（2026-09-24，18:00 设备窗口内）：两机升级提示→重装→启动全通；平板端到端对话 PASS（0.32% 上下文/$0.0015，无额外 token）；用户气泡双图标+「已复制全文」toast 真机确认 | PASS | `4cbd072` |
+| 11 | phase-57/58/59：ISSUE-056 extension_ui 桥 + 渲染层一期 | ✅ 完成（2026-09-24 晚间，OPPO 真机）：信任开关根因修复（此前是 UI 摆设）、jiti 加载 TS 扩展安卓实测可用、/uidemo 转发、select→confirm→input→notify→setStatus→setWidget 六连全通、零 token（$0.0000）；markdown 子集渲染一期落地（9/9 测试）。平板侧回归与 D12/13/15 留下轮 | PASS（OPPO 单机） | `1e12227` `56a61a0` `7854d55` |
 
 ## commit 记录
 
