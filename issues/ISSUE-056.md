@@ -170,3 +170,23 @@ RPC 模式下 `ctx.mode == "rpc"` 且 `ctx.hasUI == true`（dialog 与 fire-and-
   `chord/pi-agent-core/pi-ai/pi-telemetry/pi-tui`）；`jiti`、`typebox` 在裁剪资产里保留 ✓。
 - **未验证**：jiti 在安卓沙盒里对扩展的值导入解析链；`ctx.ui` 各方法在真机上的时延与前台 Service 下的弹出表现；
   引擎阻塞等待 `input` 时 OPPO/小米后台查杀是否叠加影响（与 ISSUE-050 相关）。这些留真机阶段测。
+
+## 【进度记录】phase-57（2026-09-24 17:5x，设备窗口末段）
+
+已完成（代码 + 单测 + 构建 + 装机）：
+- A 传输层：`engine_service.dart` `_onLine` 增 `extension_ui_request` 分支（不进 events）；
+  `replyExtensionUi`（独立 stdin 帧 + EngineLog 落盘）；`stop()` 写 cancelled 帧、`_scheduleAutoRestart()` 清表。
+- B 纯逻辑桥：`extension_ui.dart`（9 method 解析、未知容错、pending/reply/cancelAll、setStatus/setWidget 清除语义）。
+  新测试 `test/logic/extension_ui_test.dart` 全绿；`run-logic-tests.ps1` 153 PASS 退出码 0；analyze 零告警。
+- C 宿主：`extension_ui_host.dart` 挂 `MaterialApp.builder` + `rootNavigatorKey`；
+  select→bottomSheet、confirm→AlertDialog、input/editor→文本框（multiline+prefill）、notify→三色 SnackBar。
+  setStatus/setWidget/setTitle/set_editor_text 状态已落 bridge，**上屏呈现未做**（D11/D14 下期）。
+- E/F 未动：`/` 命令转发（E16-18）、设置页扩展区（D12-15）未实施。
+
+**真机验收结果 = 阻塞**（平板，0.87.1 资产 + fixtures/uidemo.ts 放 /sdcard/AndroidDev/.pi/extensions/）：
+发 "run bash command: echo uidemo" → bash 正常执行返回 `uidemo`，**tool_call 钩子对话框没弹** →
+说明扩展根本没加载（不是桥的问题：桥没收到任何 extension_ui_request 帧）。
+候选根因（下期按序排）：① 项目级 `.pi/extensions` 扫描路径/cwd 语义；② jiti 在安卓沙盒对 TS/`import type` 的解析
+（issue 原文就标注"开工第一步真机实测"）；③ `@earendil-works/pi-coding-agent` 包别名缺失（re-export shim 未打）；
+④ 加载失败静默 —— 恰好是 D14「已加载 N 个扩展」可见性要做的事，**本轮实测证明了它的必要性**。
+排查抓手：引擎页「导出诊断包」（pages.dart:348）→ 看 stderr 里的资源告警。

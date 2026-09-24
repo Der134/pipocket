@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 
 import 'chat_page.dart';
 import 'engine_service.dart';
+import 'extension_ui_host.dart';
 import 'pages.dart';
 import 'settings_page.dart';
 import 'theme.dart';
@@ -57,6 +58,9 @@ class _PiPocketAppState extends State<PiPocketApp> {
             title: 'PiPocket',
             debugShowCheckedModeBanner: false,
             theme: palette.theme(),
+            // ISSUE-056：扩展对话框可能出现在任意 Tab，挂全局宿主防「没人应答 → agent 挂死」。
+            navigatorKey: rootNavigatorKey,
+            builder: (context, child) => ExtensionUiHost(child: child!),
             home: const Shell(),
           ),
         );

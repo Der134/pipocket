@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 
 import 'engine_log.dart';
 import 'engine_setup.dart';
+import 'extension_ui.dart';
 import 'restart_policy.dart';
 import 'workspace_manager.dart';
 
@@ -276,6 +277,8 @@ class EngineService {
   /// 只在用户显式 start/stop 时归零。
   /// 决策逻辑抽在 RestartPolicy（ISSUE-041，可被纯 dart 测试断言）。
   void _scheduleAutoRestart() {
+    // ISSUE-056：进程已死，未答请求写不出去了——清表防止宿主给死进程弹对话框。
+    extUi.cancelAll();
     _restartAttempts++;
     autoRestartCount.value = _restartAttempts;
     final delay = RestartPolicy.nextRestartDelay(
@@ -370,9 +373,38 @@ class EngineService {
     if (obj['type'] == 'response' && obj['id'] != null) {
       final c = _pending.remove(obj['id'] as String);
       if (c != null && !c.isCompleted) c.complete(obj);
+    } else if (obj['type'] == 'extension_ui_request') {
+      // ISSUE-056：扩展 UI 子协议不进 _events 广播 —— 对话框是引擎侧阻塞等待的，
+      // 页面级订阅漏处理就会死锁；统一由 ExtensionUiBridge + 全局宿主应答。
+      // 未知 method（handle 返回 null）只落盘不崩，兼容未来 pi 加新帧。
+      final r = extUi.handle(obj);
+      final sp = _supportPath;
+      if (sp != null) {
+        EngineLog.append(sp, r == null ? '[ext-ui unknown] $line' : '[ext-ui ${r.method}] $line');
+      }
     } else {
       _events.add(obj);
     }
+  }
+
+  /// ISSUE-056：扩展 UI 桥。service 层不碰 BuildContext，只解析与排队。
+  final ExtensionUiBridge extUi = ExtensionUiBridge();
+  Stream<ExtUiRequest> get extensionUi => extUi.stream;
+
+  /// 回一帧 extension_ui_response。走独立 stdin 写入，**不能**套 rpc()：
+  /// 我们回的是被请求的应答帧，pi 侧不会按我们的 id 回响应，套上只会等超时。
+  Future<void> replyExtensionUi(String id, Map<String, dynamic> payload) async {
+    final frame = extUi.reply(id, payload);
+    if (frame == null) return; // 已被取消/重复应答：幂等丢弃
+    final sp = _supportPath;
+    final proc = _proc;
+    if (sp != null) EngineLog.append(sp, '[ext-ui reply] ${jsonEncode(frame)}');
+    if (proc == null) {
+      return; // 进程已死：pending 已在 reply() 里清掉，无悬挂
+    }
+    try {
+      proc.stdin.writeln(jsonEncode(frame));
+    } catch (_) {} // exit 竞态下 stdin 可能刚关：吞掉，扩展侧由新进程接管
   }
 
   /// 发送 RPC 命令并等待其 response（prompt/steer 等命令响应快，事件走 events 流）。
@@ -401,6 +433,13 @@ class EngineService {
     await _setActiveMarker(false);
     if (_proc == null) return;
     status.value = EngineStatus.stopped; // 先置位，exit 回调不再标记崩溃
+    // ISSUE-056：用户停止前把所有未答对话框回 cancelled —— 否则扩展侧 await 永久挂起，
+    // 且新会话里同 id 语义已失效。趁 stdin 还活着写出去。
+    try {
+      for (final f in extUi.cancelAll()) {
+        _proc?.stdin.writeln(jsonEncode(f));
+      }
+    } catch (_) {}
     try {
       _proc!.stdin.writeln(jsonEncode({'type': 'abort'}));
       await Future<void>.delayed(const Duration(milliseconds: 300));
