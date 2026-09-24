@@ -662,3 +662,18 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 6. 值导入扩展回归：把 `_scratch/ext-test/.pi/extensions/valueimport.ts` 推进工作区 →
    卡上出现 `/vi-check`（证明 shim 在安卓沙盒同样生效）。
 7. 平板侧全量回归（phase-56~60 均只 OPPO 复验过 mindmap 以外的项，平板欠一轮）。
+
+## phase-61 装机验收结果（2026-09-24 23:0x – 09-25 00:0x，两机全 PASS）
+
+- **OPPO PMA110**：① v1.0.1 装 → 停止后升级提示（4→5）→ 重装 → 启动 ✅；② 信任弹窗（路径列表+警告+双按钮）✅；
+  ③ `/uidemo` 补全 chip → select→confirm→input→notify 全链（"uidemo 完成: select=选项A confirm=true input=phase61-ok"，$0.0000）✅；
+  ④ 设置页扩展组（添加/开关/警告文案）+ 关发现重启后 /uidemo 消失、状态保留 ✅；
+  ⑤ mindmap 真机出树（Breakfast→Drinks/Sides→四叶，贝塞尔+分层配色+深色主题，$0.0001 为提问费）✅；
+  ⑥ **值导入扩展 /vi-check 加载**——shim 在安卓沙盒生效，ISSUE-056 最后疑问关闭 ✅。
+- **小米平板 25053RP5CC**：装 v1.0.1 → 升级提示 → 重装 → 启动 → 卡片"扩展 2 · 命令 4"（/uidemo 全路径显示）→
+  `/uidemo` select→confirm→**input 取消** → "uidemo 完成: … input=(cancelled)"，无超时误报、agent 不挂 ✅。
+- **本轮抓出两个待修小项**（不阻塞，记入 phase-62）：
+  1. 信任弹窗时序：启动时 refreshCommands 可能早于卡片监听注册（ListView 未滚动到 → 未 mounted）→ 弹窗错过一次；
+     修法：initState 后 addPostFrameCallback 主动查一次。
+  2. 引擎运行中资产过期无提示（needsUpdate 仅停止态显示）→ 运行态也应提示"下次重启生效"。
+  3. mindmap 树宽超视口需手动平移 → 应自动缩放到适配宽度（fit-content）。
