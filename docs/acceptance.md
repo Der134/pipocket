@@ -92,7 +92,7 @@
 | O7 | 无障碍 TalkBack 全面覆盖、SAF 单目录授权 | 主动降级为可选 | 二期小项 / ISSUE-029 阶段 3 |
 | O6 | 崩溃自愈 kill 模拟真机回归 | 权限受限（需 debug 构建或 root） | ISSUE-031/041 |
 | O5 | 图片附件的模型描述实测 | 待用户日常使用 | ISSUE-028 余项 |
-| O4 | fork/compact/steer 与 steering/followUp 即时生效的在线回归 | 待用户 key（真实多轮会话） | ISSUE-012/013 |
+| O4 | ~~fork/compact/steer 与 steering/followUp 即时生效的在线回归~~ | ✅ **已关闭（2026-09-25 phase-64，小米平板 v1.0.4，deepseek-v4.1-flash · 思考 max）**：**steer** = 让模型跑 `sleep 40` 的 bash 工具调用，中途发消息选 steer → 工具跑完打印 `SLEPT-40-DONE`，**同一次轮次内**下一次模型调用直接改口答我 steer 的内容；**followUp** = 同样造 `sleep 30` 窗口选 followUp → 本轮把 `SLEPT-30-DONE` 答完才把追问作为新一轮投递，且接住了上一轮"斯大林格勒第一"的上下文；**fork** = 用户气泡尾部「从此处分叉」→ 确认框（"将以「Run exactly…」为起点创建新分支，当前分支保留"）→ 新分支 17 条/$0.0287，原分支 25 条/$0.0382 仍在，会话列表两条并列；**compact** = 菜单「立即压缩上下文」→ 对话框（可填自定义指令）→ 回执「压缩完成」，计费一次，压缩后仍能答对压缩前的排名历史（摘要生效）。compact 的两处**效果不可观测**缺陷另立 ISSUE-060 | ISSUE-012/013/060 |
 | O3 | ~~`ISSUE-017-D` 长时间稳定性~~ | ✅ **已关闭（2026-09-23，phase-49）**：O3 首轮实测抓到 ColorOS `o-stop` 26 秒杀进程 → ISSUE-050 修复后真机复测（加白后后台 ≈30min 存活 + force-stop 自动恢复 PASS）；分场景长测（息屏/断网 30m）用户拍板跳过 | §1、ISSUE-050 |
 | O2 | ISSUE-049「bash 无 node」`BASH_ENV` 注入 | 未实施，**必须先真机实测** | `ISSUE-049.md` |
 | O1 | 重打 release APK 追平 HEAD | **已关闭**（§3 对账证明已同步） | 2026-09-23 |
