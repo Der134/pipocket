@@ -39,6 +39,8 @@ const List<ProviderSpec> kProviders = [
       ],
       note: '端点也可用下方 Base URL（AZURE_OPENAI_BASE_URL 等价），自动归一化 /openai/v1'),
   ProviderSpec('xai', 'xAI (Grok)', 'xai-…'),
+  ProviderSpec('meta', 'Meta (Muse Spark)', 'Meta API Key…',
+      note: '0.86.1+ 支持；订阅交互式登录（/login meta）仅桌面端，App 用 API Key'),
   ProviderSpec('openrouter', 'OpenRouter', 'sk-or-…'),
   ProviderSpec('mistral', 'Mistral', '…'),
   ProviderSpec('groq', 'Groq', 'gsk_…'),

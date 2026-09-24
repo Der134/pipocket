@@ -63,6 +63,24 @@ class EngineService {
   /// ISSUE-031：本轮崩溃系列已自动重启的次数（引擎页展示「已自动重启 N 次」）。
   final ValueNotifier<int> autoRestartCount = ValueNotifier(0);
 
+  /// ISSUE-056（D14/E17）：`get_commands` 缓存。piCommands 为原始 data.commands 列表；
+  /// commandsVersion 在每次刷新后 +1，供 UI（引擎页可见性卡 / `/` 补全）监听。
+  List<Map<String, dynamic>> piCommands = const [];
+  final ValueNotifier<int> commandsVersion = ValueNotifier(0);
+
+  /// 拉取并缓存 pi 侧命令表（extension/prompt/skill 三类来源）。失败静默：
+  /// 引擎未跑/超时不该把 UI 打挂，保持旧缓存即可。
+  Future<void> refreshCommands() async {
+    try {
+      final r = await rpc({'type': 'get_commands'}, timeout: const Duration(seconds: 10));
+      piCommands = ((r['data'] as Map?)?['commands'] as List?)
+              ?.map((e) => Map<String, dynamic>.from(e as Map))
+              .toList() ??
+          const [];
+      commandsVersion.value++;
+    } catch (_) {}
+  }
+
   bool get isRunning => status.value == EngineStatus.running;
   Stream<Map<String, dynamic>> get events => _events.stream;
 
@@ -197,6 +215,12 @@ class EngineService {
         for (final e in ((extra['namedArgs'] as Map?) ?? const {}).entries)
           ...[e.key.toString(), e.value.toString()],
       ];
+      // ISSUE-056 根因修复：引擎页「信任该项目」此前是纯 UI 摆设（phase-57 实测：
+      // 无 --approve 时项目级 .pi/extensions 根本不加载，本地对照实验证实）。
+      // 语义：args 显式带 --no-approve = 用户关掉；没表态 = 默认信任（与 UI 承诺一致）。
+      if (!extraArgs.contains('--no-approve') && !extraArgs.contains('--approve')) {
+        extraArgs.insert(0, '--approve');
+      }
       final extraEnv = {
         for (final e in ((extra['env'] as Map?) ?? const {}).entries)
           e.key.toString(): e.value.toString(),
@@ -215,6 +239,9 @@ class EngineService {
         },
       );
       status.value = EngineStatus.running;
+      // ISSUE-056（D14）：加载可见性 —— 启动成功即拉一次 pi 命令表，
+      // 静默失败不再是黑盒（扩展没加载在引擎页直接可见）。
+      unawaited(refreshCommands());
       // ISSUE-050：引擎已真实运行 → 写恢复标记（进程被杀后重开 App 自动恢复）
       await _setActiveMarker(true);
 

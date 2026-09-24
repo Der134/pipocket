@@ -15,6 +15,7 @@ import 'attach.dart';
 import 'chat_reducer.dart';
 import 'dir_picker.dart';
 import 'engine_service.dart';
+import 'extension_ui.dart';
 import 'local_commands.dart';
 import 'scroll_follow.dart';
 import 'session_manager.dart';
@@ -90,6 +91,7 @@ class _ChatPageState extends State<ChatPage>
   final _input = TextEditingController();
   final _listCtrl = ScrollController();
   StreamSubscription<Map<String, dynamic>>? _sub;
+  StreamSubscription<ExtUiRequest>? _extSub;
 
   /// 事件状态机（ISSUE-033）：消息/块的组装与错误翻译归它，UI 副作用留在本页。
   final ChatReducer _reducer = ChatReducer();
@@ -183,6 +185,10 @@ class _ChatPageState extends State<ChatPage>
   void initState() {
     super.initState();
     _sub = _svc.events.listen(_onEvent);
+    // ISSUE-056：扩展的 set_editor_text 直接落到输入框（其余 fire-and-forget 上引擎页卡）。
+    _extSub = _svc.extensionUi.listen((r) {
+      if (r is SetEditorTextRequest && mounted) _input.text = r.text;
+    });
     _sess.sessionChanged.addListener(_onSessionChanged);
     _svc.status.addListener(_onEngineRunningChanged);
     _input.addListener(_onInputChanged); // ISSUE-029：/ 命令补全提示
@@ -191,6 +197,8 @@ class _ChatPageState extends State<ChatPage>
 
   void _onSessionChanged() {
     if (_svc.isRunning) _refreshState();
+    // ISSUE-056（E17）：会话换了，pi 侧命令表可能随项目不同而不同 —— 重拉一次。
+    _svc.refreshCommands();
   }
 
   /// ISSUE-024：引擎启停会改变「哪些供应商的模型可用」（凭证在启动时读入），
@@ -208,6 +216,7 @@ class _ChatPageState extends State<ChatPage>
     _svc.status.removeListener(_onEngineRunningChanged);
     _input.removeListener(_onInputChanged);
     _sub?.cancel();
+    _extSub?.cancel();
     _input.dispose();
     _listCtrl.dispose();
     super.dispose();
@@ -559,10 +568,29 @@ class _ChatPageState extends State<ChatPage>
         return _cmdCd(cmd.arg);
 
       case '':
-        _note('单独一个 `/` 想做什么？下面是可用的本地命令：\n\n${helpText()}');
+        final extCmds = _svc.piCommands
+            .where((c) => c['source'] != null)
+            .map((c) => '/${c['name']}')
+            .join('、');
+        _note('单独一个 `/` 想做什么？下面是可用的本地命令：\n\n${helpText()}'
+            '${extCmds.isEmpty ? '' : '\n\npi 侧可用命令（直接输入即可转发执行，会产生一次调用）：\n$extCmds'}');
         return true;
 
       default:
+        // ISSUE-056（E17/E18）：先查 pi 命令表（extension/prompt/skill 三类来源）。
+        // 命中 → 以 prompt 帧原样转发，由 pi 解析执行；扩展命令在 pi 进程内跑，
+        // 不必然产生模型调用（如 /uidemo 只弹对话框）。
+        // 不命中 → 维持原政策：不发模型，回本地帮助（未知命令发出去才是静默烧钱）。
+        final hit = _svc.piCommands.any((c) => c['name'] == cmd.name);
+        if (hit) {
+          final msg = '/${cmd.name}${cmd.arg.isNotEmpty ? ' ${cmd.arg}' : ''}';
+          try {
+            await _svc.rpc({'type': 'prompt', 'message': msg});
+          } catch (e) {
+            _note('转发 `$msg` 失败：${friendlyError(e.toString())}');
+          }
+          return true;
+        }
         // 关键：未知命令**不发模型**。发了既没效果又花钱，是最坏的一种"静默失败"。
         final near = commandsMatching(cmd.name);
         _note('未知命令 `/${cmd.name}`。\n'

@@ -8,8 +8,10 @@ import 'dir_picker.dart';
 import 'engine_service.dart';
 import 'engine_setup.dart';
 import 'engine_test.dart';
+import 'extension_ui.dart';
 import 'provider_card.dart';
 import 'session_manager.dart';
+import 'settings_manager.dart';
 import 'widgets.dart';
 import 'workspace_manager.dart';
 
@@ -207,6 +209,7 @@ class _ConnectPageState extends State<ConnectPage> {
         const ProviderKeyCard(),
         const SizedBox(height: 12),
         const _WorkspaceCard(),
+        const _ExtCommandsCard(), // ISSUE-056：加载可见性 + 扩展状态上屏
         const SizedBox(height: 12),
         Text('远程连接电脑上的 pi（原二维码/配对方案）已降级为后续可选迭代；'
               '断线/引擎崩溃会在这里区分「引擎异常 / 模型报错」。',
@@ -626,16 +629,41 @@ class _TrustRow extends StatefulWidget {
 }
 
 class __TrustRowState extends State<_TrustRow> {
-  bool on = true;
+  // ISSUE-056 根因修复：此前 on 只是 setState，从不落盘也不传参 —— 引擎侧
+  // 永远收不到 --approve，项目级 .pi/extensions 静默不加载（phase-57 本地对照实验证实）。
+  // 现在：开 → args 写 --approve；关 → 写 --no-approve；未表态 → 引擎启动时默认注入 --approve。
+  bool _on = true;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SettingsManager.instance.engineArgs().then((j) {
+      final args = (j['args'] as List?)?.map((e) => e.toString()).toList() ?? const [];
+      if (mounted) {
+        setState(() {
+          _on = args.contains('--approve') || !args.contains('--no-approve');
+          _loaded = true;
+        });
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = PaletteScope.of(context);
     return Row(children: [
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('信任该项目（--approve）', style: TextStyle(fontSize: 13.5, color: p.onSurface)),
-        Text('加载项目级 .pi 设置与扩展', style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+        Text(_loaded ? '加载项目级 .pi 设置与扩展 · 重启引擎后生效'
+            : '加载项目级 .pi 设置与扩展',
+            style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
       ])),
-      Switch(value: on, onChanged: (v) => setState(() => on = v)),
+      Switch(value: _on, onChanged: (v) {
+        setState(() { _on = v; });
+        SettingsManager.instance.setEngineFlag('--approve', v);
+        SettingsManager.instance.setEngineFlag('--no-approve', !v);
+      }),
     ]);
   }
 }
@@ -885,5 +913,91 @@ class _SessionsPageState extends State<SessionsPage> {
                   ),
       ),
     ]);
+  }
+}
+
+/// ISSUE-056（D14 + C 呈现）：扩展与命令可见性卡。
+/// 存在理由：phase-57 实测"扩展没加载"是完全静默的 —— 用户 push 文件后毫无反馈。
+/// 本卡把 get_commands 的加载结果 + extension_ui 的 fire-and-forget 状态
+/// （setStatus/setWidget/setTitle）统一上屏；数据不花钱，零模型调用。
+class _ExtCommandsCard extends StatefulWidget {
+  const _ExtCommandsCard();
+  @override
+  State<_ExtCommandsCard> createState() => _ExtCommandsCardState();
+}
+
+class _ExtCommandsCardState extends State<_ExtCommandsCard> {
+  final _svc = EngineService.instance;
+  StreamSubscription<ExtUiRequest>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = _svc.extensionUi.listen((_) {
+      if (mounted) setState(() {}); // setStatus/setWidget/setTitle 到达即刷新
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    return ValueListenableBuilder(
+      valueListenable: _svc.commandsVersion,
+      builder: (context, _, _) {
+        final cmds = _svc.piCommands;
+        final extPaths = {
+          for (final c in cmds)
+            if (c['source'] == 'extension')
+              ((c['sourceInfo'] as Map?)?['path'] as String? ?? '?')
+        };
+        final bridge = _svc.extUi;
+        final running = _svc.isRunning;
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(
+                  child: Text(
+                    running
+                        ? '扩展 ${extPaths.length} 个 · 命令 ${cmds.length} 条'
+                        : '扩展与命令（引擎启动后自动统计）',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.onSurface),
+                  ),
+                ),
+                if (running)
+                  TextButton(onPressed: _svc.refreshCommands, child: const Text('刷新')),
+              ]),
+              if (running && cmds.isEmpty)
+                Text('尚未拉到命令表：点「刷新」，或看上方错误行。',
+                    style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+              for (final c in cmds.where((c) => c['source'] == 'extension'))
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text('• /${c['name']}  ← ${(c['sourceInfo'] as Map?)?['path'] ?? c['sourceInfo']}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+                ),
+              if (bridge.statusText.isNotEmpty || bridge.widgets.isNotEmpty || bridge.lastTitle != null)
+                const SizedBox(height: 8),
+              if (bridge.lastTitle != null)
+                Text('标题：${bridge.lastTitle}', style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+              for (final e in bridge.statusText.entries)
+                Text('状态 ${e.key}：${e.value}', style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
+              for (final w in bridge.widgets.entries)
+                for (final line in w.value)
+                  Text(line, style: TextStyle(fontSize: 11.5, fontFamily: 'monospace', color: p.onSurfaceDim)),
+            ]),
+          ),
+        );
+      },
+    );
   }
 }
