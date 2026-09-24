@@ -177,5 +177,14 @@ O3 长时间稳定性首轮实测（2026-09-23，**已完成**，phase-49）：
 | ISSUE-054 | 设备端 Gradle 产品化：`setup-gradle-sdk.sh` 一键组装伪 SDK + `gradle-build.sh`（/sdcard 暂存构建 + 回环自检 exit 4）+ `template-gradle` + skill/文档 | 无 ✅ **真机 PASS（setup --force 重建 + 模板工程 BUILD SUCCESSFUL 22s + 桥路径 GradleDemo 装机运行）**；Gradle 需 VPN 放行回环 |
 | ISSUE-055 | 设备端 Jetpack Compose 探针：AGP 内置 Kotlin 2.2.10 + compose 插件 2.2.10 + Compose UI 1.11.4 + material3 1.4.0 | 无 ✅ **探针全链路 PASS（构建 1m1s + 装机渲染）**；产品化（template-compose）待拍板 |
 
+引擎版本与扩展能力（2026-09-24 核查桌面 pi 0.87.1 vs 内嵌 0.85.1 后新增）：
+
+| 编号 | 标题 | 被什么阻塞 |
+|------|------|-----------|
+| ISSUE-056 | 扩展钩子上屏：RPC `extension_ui` 桥 + 扩展加载可见性 + `/` 命令转发（协议 0.85.1 就有，App 侧零实现；扩展发现默认开着） | 无硬阻塞；钩子验收需引擎 ≥0.87.0，且资产缺 `@earendil-works/pi-coding-agent` 包别名 → 前置的**引擎资产升级 0.85.1→0.87.1 尚未立 issue** |
+| ISSUE-057 | 聊天复制补全：用户气泡 `Text`→`SelectableText`、fork 长按迁尾部图标、复制全文对齐助手侧 ISSUE-037 | 无 ✅ 改动仅 `chat_page.dart` 用户气泡段；建议与引擎资产升级同轮 APK 验收 |
+
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
-引入第三方插件（项目风格是自写 MethodChannel）、多会话并行（pi 单 runtime 不支持）。
+多会话并行（pi 单 runtime 不支持）。
+**口径变更（2026-09-24 用户拍板）**：引入第三方包已放开——前提是不违反 PRD §0 总原则
+（任何功能零额外 token 消耗）且符合 AGENTS.md；平台通道类仍优先自写 MethodChannel。

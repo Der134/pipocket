@@ -1184,25 +1184,50 @@ class _ChatPageState extends State<ChatPage>
     if (m.role == 'user') {
       return Align(
         alignment: Alignment.centerRight,
-        child: GestureDetector(
-          // 长按分叉（ISSUE-012）：从这条用户消息创建新分支
-          onLongPress: () => _forkFromMessage(m),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 520),
-            margin: const EdgeInsets.symmetric(vertical: 6),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: p.accentSoft,
-              borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(22), topRight: Radius.circular(22),
-                  bottomLeft: Radius.circular(22), bottomRight: Radius.circular(4)),
-            ),
-            child: Text(m.blocks.first.text, style: TextStyle(fontSize: 14.5, color: p.onSurface, height: 1.6)),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 520),
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.fromLTRB(14, 12, 4, 6),
+          decoration: BoxDecoration(
+            color: p.accentSoft,
+            borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(22), topRight: Radius.circular(22),
+                bottomLeft: Radius.circular(22), bottomRight: Radius.circular(4)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              // ISSUE-057：用户消息改 SelectableText 自由选取复制；
+              // 原长按分叉（ISSUE-012）迁到尾部图标，避免与选区长按手势互抢。
+              Flexible(
+                child: SelectableText(m.blocks.first.text,
+                    style: TextStyle(fontSize: 14.5, color: p.onSurface, height: 1.6)),
+              ),
+              IconButton(
+                icon: const Icon(Icons.content_copy, size: 15),
+                tooltip: '复制全文',
+                color: p.onSurfaceDim,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.all(4),
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                onPressed: () => _copyMessage(m),
+              ),
+              IconButton(
+                icon: const Icon(Icons.call_split, size: 15),
+                tooltip: '从此处分叉',
+                color: p.onSurfaceDim,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.all(4),
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                onPressed: () => _forkFromMessage(m),
+              ),
+            ],
           ),
         ),
       );
     }
-    // ISSUE-037：长按助手消息 → 复制全文（用户消息的长按是分叉，ISSUE-012）
+    // ISSUE-037：长按助手消息 → 复制全文（用户消息的复制/分叉见上，ISSUE-057）
     return GestureDetector(
       onLongPress: () => _copyMessage(m),
       child: Column(

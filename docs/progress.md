@@ -1,6 +1,7 @@
 # PiPocket 进度表
 
-> 当前代码基线：**phase-50（ISSUE-051 设备端安卓开发桥，2026-09-24）**；此前 phase-49 `ea536c2`（ISSUE-050 后台保活）。
+> 当前代码基线：**phase-56（引擎资产 0.85.1→0.87.1 + ISSUE-057 用户消息复制，2026-09-24）**；此前 phase-50 `2453926`。
+> ⚠️ 纪律漏项：phase-51~55（设备端 Kotlin/Gradle/Compose，ISSUE-052~055）未在本表登记，仅 git log 与 issues 有记录。
 > 每 issue / 阶段一 commit（`phase-XX: 描述`），完成后在本表记录 PASS/FAIL 与 commit hash。
 > 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-50）；本文件是过程与真机明细。
 
@@ -15,6 +16,7 @@
 | 7 | 批次7：插件生态实测（git 来源 / archify / heretic） | ✅ 完成（phase-47~48）：ISSUE-048 补 git 判 **NO-GO 全量回滚**，ISSUE-049 archify 经 skills 路径装成（showcase 9/9） | 结论性完成（开放项见未闭环清单 D5） | `a88851e` |
 | 8 | 批次8：O3 长时间稳定性首轮实测 → ISSUE-050 后台保活三层加固 | ✅ 完成（phase-49）：加白后后台存活 ≈30min（对照修复前 26 秒被杀）+ force-stop 自动恢复 PASS；分场景长测用户拍板跳过 | PASS（核心风险已验） | `ea536c2` |
 | 9 | 批次9：设备端安卓开发（用户拍板 Termux 路线）→ ISSUE-051 PiPocket ↔ Termux 桥 | ✅ 完成（phase-50）：Termux 工具链 + 无 Gradle 构建脚本 + 广播桥/安装桥 + android-dev skill；**AI 从零建 App → 构建 → 安装 → 运行全链路真机 PASS** | PASS | `2453926` |
+| 10 | phase-56：引擎资产升级 0.85.1→0.87.1（assetVersion 4，photon 恢复）+ ISSUE-057 用户消息复制/选取 | ✅ 完成（2026-09-24，18:00 设备窗口内）：两机升级提示→重装→启动全通；平板端到端对话 PASS（0.32% 上下文/$0.0015，无额外 token）；用户气泡双图标+「已复制全文」toast 真机确认 | PASS | - |
 
 ## commit 记录
 
@@ -573,8 +575,10 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 | D3 | ~~观察：libbash.so 的 `libiconv.so` 找不到~~ → **已查实并修复（ISSUE-044）**：资产错命名 + 工具卡输出从不回填，两个 bug 互相掩盖；已加 `tools/check-engine-libs.dart` 守护 |
 | D4 | ~~`ISSUE-017-D` 引擎长时间稳定性从未测~~ → **已关闭（2026-09-23，phase-49）**：O3 首轮实测抓到 ColorOS `o-stop` 26 秒杀进程 → ISSUE-050 三层加固后真机复测（加白后后台 ≈30min 存活 + force-stop 自动恢复 PASS）；分场景长测（息屏/断网 30m）**用户拍板跳过** |
 
-**明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行（pi 单 runtime 不支持）、
+**明确不做**：Flutter 层抠包体、为上架改 SAF、多会话并行（pi 单 runtime 不支持）、
 设备端 Gradle/Compose/androidx（数 GB 环境与构建耗时，投入产出不划算；ISSUE-051 已如实记录）。
+**2026-09-24 拍板**：第三方包放开（须守 PRD §0 零 token 总原则）；设备端 Gradle 后续已实际产品化
+（ISSUE-053/054/055），此条保留作当时决策记录。
 **设备端 Kotlin 已支持**（ISSUE-052，kotlinc 无 Gradle 流水线）。
 
 ## 已知环境坑（构建）
@@ -582,6 +586,11 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 - 镜像构建目录 `F:\workspace\pipocket-rel-build\` **根下必须有 `releases/pipocket-release.keystore`**：
   `signingConfig` 走 `rootProject.file()` 解析，而 robocopy 只同步 `app/` 子树 ——
   缺了会 `validateSigningRelease` 失败，白跑 6 分钟。重打前先确认该文件存在。
+- **（2026-09-24 新增）PATH 上的 JDK 27 会炸 Gradle 构建**：`jlink` 转换 `android-35/core-for-system-modules.jar`
+  失败（`:jni:compileReleaseJavaWithJavac` → Could not resolve `androidJdkImage`），报错横幅不指向 java。
+  构建前必须 `export JAVA_HOME="C:\Program Files\Java\jdk-22"`（phase-56 实测有效，39s 增量构建通过）。
+- **（2026-09-24 新增）git-bash 下 robocopy `/MIR` 参数被 MSYS 路径转换吃掉**，需 `MSYS2_ARG_CONV_EXCL='*'`；
+  adb 的 `//sdcard/` 同理要双斜杠。
 - **注意：验证首启引导时执行过 `pm clear`**，设备上 App 数据（含凭证）已清空，
   当前引擎资产已重新安装完毕。
 

@@ -127,7 +127,7 @@ class _ConnectPageState extends State<ConnectPage> {
                     const SizedBox(width: 10),
                     Text(statusText, style: TextStyle(fontWeight: FontWeight.w600, color: p.onSurface)),
                   ]),
-                  Text('node 26.4.0 · pi 0.85.1（内置）', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+                  Text('node 26.4.0 · pi 0.87.1（内置）', style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
                 ],
               ),
               const SizedBox(height: 6),

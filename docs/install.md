@@ -10,7 +10,7 @@
 | 安装包 | `releases/pipocket-v1.0.0-arm64-release.apk`（已签名，54.8MB）；开发期可用 `app-debug.apk`（147.7MB） |
 | 包名 | `com.pipocket.pipocket` |
 | 签名 | 自签名证书 CN=PiPocket（SHA-256 `450abf95…10b556`）；keystore 在 `releases/pipocket-release.keystore`（已 gitignore，**务必自行备份**，丢失将无法覆盖升级） |
-| 体积 | 内嵌 node 26.4.0 ARM64 引擎 + pi 0.85.1 + bash 工具链 |
+| 体积 | 内嵌 node 26.4.0 ARM64 引擎 + pi 0.87.1 + bash 工具链 |
 | 系统要求 | Android 8.0（API 26）及以上，arm64-v8a |
 | 目标设备 | Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36）实测通过 |
 

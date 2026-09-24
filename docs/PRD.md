@@ -4,6 +4,16 @@
 > 定位：安卓平板上的图形界面客户端，通过局域网 WebSocket 桥接操控电脑上已装的 pi coding agent。
 > 手机端**不持有任何 API Key**，pi 只跑在电脑端。
 
+## 0. 总原则（2026-09-24 用户拍板，约束所有后续功能）
+
+**任何功能都不能造成额外的 token 消耗，应与桌面端相当。**
+
+- 发给模型的上下文（system prompt、工具声明、会话文本）必须与桌面 TUI 走同一引擎路径；
+  禁止为渲染、排版、交互增强而追加模型调用或改写消息内容。
+- 一切呈现层能力（Markdown、LaTeX、流程图、思维导图、高亮等）只做**客户端本地渲染**：
+  两端消费同一份模型输出文本，渲染差异不产生 token 差异。
+- 违反本条的功能（如"让模型把公式转成图片描述"）一律否决或降级为纯客户端方案。
+
 ## 1. 架构
 
 > ⚠️ 本节为 v1 原始架构（遥控电脑），已被 §9 的 B1 纯本机架构取代，保留作决策溯源；
@@ -174,7 +184,7 @@ stateDiagram-v2
 
 | 项 | 原因 | 替代交互 |
 |----|------|---------|
-| TUI 外观/键位（keybindings、fullscreen*、editorPaddingX、externalEditor） | 手机无终端，无意义 | 不提供；设置页灰字标注“仅桌面 TUI” |
+| TUI 外观/键位（keybindings、fullscreen*、editorPaddingX、externalEditor） | 手机无终端，无意义 | 不提供；设置页灰字标注“仅桌面 TUI”。⚠️ 2026-09-24 更正：**消息渲染不在“不提供”之列**——桌面 TUI 本地渲染 markdown（marked+highlight.js）、LaTeX→Unicode（pi-tui/latex.js）、mermaid 流程图/时序图→字符画（grok-mermaid），App 按 §0 总原则应做客户端等价或更优渲染，不追加 token |
 | 扩展 `ctx.ui.custom()` 自定义组件 | RPC 下返回 `undefined`（文档明示） | 扩展回退到 select/confirm/notify 文本组件，App 按原生对话框渲染 |
 | OAuth 交互式登录（/login 订阅账号） | 需要电脑浏览器与终端交互，桥接不能代签 | 凭证状态页展示“已配置/未配置”＋按钮跳转说明文档，指引电脑端完成；完成后 App 即时可用 |
 | pi 首次启动引导（TUI 交互式 setup） | 非交互模式不触发 | 桥接始终以非交互参数拉起 pi，无此场景 |
