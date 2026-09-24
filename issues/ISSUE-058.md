@@ -1,0 +1,69 @@
+# ISSUE-058 phase-61 装机验收抓出的三个小项：信任弹窗时序 / 运行态资产过期提示 / mindmap 超宽不自适配
+
+> 起因：2026-09-24 深夜 phase-61 两机验收（OPPO PMA110 + 小米平板 25053RP5CC）全 PASS，
+> 但记录里留了三条不阻塞的尾巴（`docs/progress.md`「本轮抓出两个待修小项」实为三条）。
+> 三条都是纯客户端逻辑，零 token，符合 PRD §0。
+
+## 【做什么】
+
+1. **信任弹窗错过一次（时序）** —— `_ExtCommandsCardState` 在 `initState` 里才把
+   `_maybeTrustPrompt` 挂到 `commandsVersion` 上，而本卡在引擎页 `ListView` 折叠线以下时
+   根本不 mounted（`main.dart` 用 `pages[_index]`，切页即 dispose）。于是启动时那一次
+   `refreshCommands` 的版本变化没人接 → 首次信任弹窗（D15）错过，要等下一次刷新才有。
+   修法：`initState` 末尾 `addPostFrameCallback` 按**当前**状态主动补查一次；
+   并加 `_trustChecking` 互斥，防"挂载补查 + 版本监听"同帧弹两次。
+2. **运行态资产过期无提示** —— `needsUpdate`（ISSUE-032）此前只在停止态露出：
+   `notReady = ready == false && !busy`，而 ISSUE-045 又把提示条收进 `notReady` 分支。
+   引擎跑着的时候换 APK，`assetVersion` 已经不一致却毫无提示，用户以为升级已生效。
+   修法：`needsUpdate && busy` 时同样出提示条，文案讲清"本次跑的是旧资产、
+   要停引擎重装、下次启动才生效"。顺手把三段一样的 warn `Container` 收成一个 `_WarnNote`。
+3. **mindmap 超视口需手动平移** —— `MindMapView` 的 child 宽 = 视口宽、框高固定 360，
+   树一宽就得手动平移，小树下方还留一大片空白。修法：把布局从绘制层拆成
+   **纯 Dart 的 `mindmap_layout.dart`**（文本测量走回调注入，可 `dart run` 单测），
+   布局输出内容自然尺寸 → 视图按 `fitScale(视口宽)` 用 `canvas.scale` 整体缩到刚好放得下，
+   框高也收到贴合内容（上限仍是 `maxHeight`）；`InteractiveViewer` 保留，放大看小字仍可行。
+
+## 【验收标准】
+
+- [x] `flutter analyze` 零告警。
+- [x] `tools/run-logic-tests.ps1` 全绿（11 → **12** 套件；新增 `mindmap_layout_test.dart`
+      覆盖列宽/行排布/父居中/内容尺寸/fitScale 边界/深度传递/换行上限/节点不越界）。
+- [ ] 修 3 真机：平板/手机上让模型回一条**宽** mindmap（≥4 层、含长标签），
+      气泡内应**无需平移**即看到整棵树，且小树不再撑出大片空白。
+- [ ] 修 1 真机：需要一个 `ext_trust_ack` 为未 ack 的干净环境才能观测（见【阻塞/风险】）。
+- [ ] 修 2 真机：需要一次 `assetVersion` 不一致（下次引擎资产升级时顺带复验）。
+- [x] 平板侧 phase-61 欠的那一轮全量回归 —— 见【进度】。
+
+## 【被什么阻塞】
+
+无硬阻塞。三条都已落代码并通过本地闸门；真机项里：
+
+- 修 1 的弹窗是**一次性**状态（`SharedPreferences.ext_trust_ack` 写 true 后永不再弹）。
+  两台在用设备（平板 / OPPO）昨晚的验收都可能已把它 ack 掉，而 release 包不可 debug、
+  设备无 root → 读不到也改不了这个键。要真机复验只有两条路，**都动用户数据，需用户拍板**：
+  A. `pm clear com.pipocket.pipocket`（丢 3 家 API Key + 引擎资产重装 + 私有目录会话）；
+  B. 另打一个 `applicationIdSuffix .debug` 的调试包（不碰现装 App 数据，
+     但要在调试包里重装资产、重开信任开关才能加载扩展）。
+- 修 2 的提示只在"APK 内嵌资产比已装的新"时出现；本轮没有资产变更，
+  要么下次升级顺带验，要么临时把 `engine_manifest.json` 的 `assetVersion` 抬一位打探针包。
+
+## 影响面
+
+- `app/lib/pages.dart`：`_ExtCommandsCardState`（挂载补查 + 互斥）、`ConnectPage` 提示条分支、
+  新增 `_WarnNote`。
+- `app/lib/mindmap_layout.dart`（新，纯 Dart）、`app/lib/mindmap_view.dart`（改为消费布局 + 缩放）。
+- `app/test/logic/mindmap_layout_test.dart`（新）。
+- 不动引擎资产、不动 RPC 面、不引入新依赖 → 无需 bump `assetVersion`。
+
+## 进度（2026-09-25 凌晨，phase-62）
+
+- 代码 + 闸门：三项全落，analyze 零告警、逻辑测试 12/12。
+- APK：`releases/pipocket-v1.0.2-arm64-release.apk`（58,585,030 B，versionName 1.0.2 / code 102）。
+  ⚠️ 本机 `java` 现指向 **JDK 27**（`D:\Program Files\Java\jdk-27`，经 Oracle `javapath` 抢占 PATH），
+  AGP 的 `JdkImageTransform`（jlink）在它下面必挂 → 构建须显式
+  `JAVA_HOME="C:/Program Files/Java/jdk-22"`（phase-61 之前没踩到，是这周装的 JDK 27）。
+- 真机（小米平板 25053RP5CC）：v1.0.2 覆盖安装成功、**数据与三家 Key 保留**、引擎自动恢复运行中、
+  扩展卡"扩展 2 个 · 命令 4 条"（/uidemo 全路径 + /llama）正常上屏 ✅。
+  值导入夹具 `valueimport.ts` 已推进工作区，等重启引擎后验 /vi-check。
+- **未完成**：`/uidemo` 六连、mindmap 自适应视觉、发现开关回归 —— 平板被用户本机使用中，
+  自动化操作已停，避免与真人抢设备。

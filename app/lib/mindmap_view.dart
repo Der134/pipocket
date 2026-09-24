@@ -1,6 +1,7 @@
 /// 渲染层三期（Flutter 侧）：mindmap 横向树绘制。
-/// 布局：叶子按行排布，父节点垂直居中于子节点区间；每列宽 = 该深度最宽标签。
-/// 连线：三次贝塞尔（父右缘 → 子左缘）。可缩放平移（InteractiveViewer）。
+/// 布局在 mindmap_layout.dart（纯 Dart 可单测）；这里只做测量注入 + 缩放 + 绘制。
+/// phase-62 修 3：树宽超出气泡可用宽度时按 fit-content 自动缩小到刚好放得下
+/// （以前固定 360 高 + 视口宽，宽树得手动平移，小树下方还留一大片空白）。
 /// 解析失败/不支持 → 调用方回退代码块；全程零 token。
 library;
 
@@ -8,6 +9,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'mindmap_layout.dart';
 import 'mindmap_render.dart';
 
 class MindMapView extends StatelessWidget {
@@ -24,153 +26,135 @@ class MindMapView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Container(
-      width: double.infinity,
-      height: maxHeight,
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InteractiveViewer(
-        maxScale: 4,
-        boundaryMargin: const EdgeInsets.all(80),
-        child: CustomPaint(
-          painter: _MindMapPainter(root: root, base: base, scheme: cs),
+    return LayoutBuilder(builder: (context, c) {
+      // 宽度由外层气泡给定；理论上不会无界，真遇到就退回屏幕宽，别崩。
+      final vpW = c.maxWidth.isFinite
+          ? c.maxWidth
+          : MediaQuery.sizeOf(context).width;
+      final layout = layoutMindmap(root,
+          (label, depth) {
+        final tp = _text(label, base, cs, depth)
+          ..layout(maxWidth: kMindmapLabelMaxWidth);
+        return (tp.width, tp.height);
+      });
+      final fit = layout.fitScale(vpW);
+      final contentH = layout.height * fit;
+      // 内容比框矮时按内容收，不再撑满 maxHeight 留一片空白。
+      final shownH = math.min(maxHeight, contentH);
+      return Container(
+        width: double.infinity,
+        height: shownH,
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: cs.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InteractiveViewer(
+          maxScale: 4,
+          boundaryMargin: const EdgeInsets.all(80),
+          // 适配后仍要能放大看小字；child 至少占满视口宽，缩放发生在 canvas 里。
           child: SizedBox(
-            height: maxHeight,
-            width: MediaQuery.sizeOf(context).width,
+            width: math.max(vpW, layout.width * fit),
+            height: contentH,
+            child: CustomPaint(
+              painter: _MindMapPainter(layout: layout, scale: fit,
+                  base: base, scheme: cs),
+            ),
           ),
         ),
-      ),
-    );
+      );
+    });
   }
 }
 
-class _Laid {
-  _Laid(this.label, this.depth, this.tp);
-  final String label;
-  final int depth;
-  final TextPainter tp;
-  final List<_Laid> kids = [];
-  Size box = Size.zero;
-  Offset center = Offset.zero;
-}
+/// 深度 → 标签样式 / 节点底色。测量与绘制共用，保证框尺寸和实际画出来的字一致。
+TextStyle _styleFor(TextStyle base, ColorScheme scheme, int depth) =>
+    switch (depth) {
+      0 => base.copyWith(fontWeight: FontWeight.w600, color: scheme.onPrimary),
+      1 => base.copyWith(
+          fontWeight: FontWeight.w500, color: scheme.onPrimaryContainer),
+      _ => base.copyWith(color: scheme.onSurface),
+    };
+
+Color _fillFor(ColorScheme scheme, int depth) => switch (depth) {
+      0 => scheme.primary,
+      1 => scheme.primaryContainer,
+      _ => scheme.surfaceContainerHighest,
+    };
+
+TextPainter _text(String label, TextStyle base, ColorScheme scheme, int depth) =>
+    TextPainter(
+      text: TextSpan(text: label, style: _styleFor(base, scheme, depth)),
+      textDirection: TextDirection.ltr,
+    );
 
 class _MindMapPainter extends CustomPainter {
-  _MindMapPainter({required this.root, required this.base, required this.scheme});
-  final MindNode root;
+  _MindMapPainter(
+      {required this.layout,
+      required this.scale,
+      required this.base,
+      required this.scheme});
+
+  final MindmapLayout layout;
+  final double scale;
   final TextStyle base;
   final ColorScheme scheme;
 
-  static const _padX = 10.0, _padY = 5.0, _gapY = 10.0, _colGap = 56.0, _top = 14.0, _left = 12.0;
-
-  TextStyle _style(int depth) => switch (depth) {
-        0 => base.copyWith(fontWeight: FontWeight.w600, color: scheme.onPrimary),
-        1 => base.copyWith(fontWeight: FontWeight.w500, color: scheme.onPrimaryContainer),
-        _ => base.copyWith(color: scheme.onSurface),
-      };
-
-  Color _fill(int depth) => switch (depth) {
-        0 => scheme.primary,
-        1 => scheme.primaryContainer,
-        _ => scheme.surfaceContainerHighest,
-      };
-
   @override
   void paint(Canvas canvas, Size size) {
-    _Laid build(MindNode n, int depth) {
-      final laid = _Laid(n.label, depth, TextPainter(
-        text: TextSpan(text: n.label, style: _style(depth)),
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: 260));
-      laid.box = Size(laid.tp.width + _padX * 2, laid.tp.height + _padY * 2);
-      for (final c in n.children) {
-        laid.kids.add(build(c, depth + 1));
-      }
-      return laid;
-    }
+    // 在自然坐标里画，整体乘 fit-content 缩放比。
+    canvas.save();
+    canvas.scale(scale);
+    _edges(canvas, layout.root);
+    _nodes(canvas, layout.root);
+    canvas.restore();
+  }
 
-    final t = build(root, 0);
-
-    final colW = <int, double>{};
-    void widths(_Laid l, int d) {
-      colW[d] = math.max(colW[d] ?? 0, l.box.width);
-      for (final k in l.kids) {
-        widths(k, d + 1);
-      }
-    }
-
-    widths(t, 0);
-
-    double colX(int depth) {
-      var x = _left;
-      for (var i = 0; i < depth; i++) {
-        x += (colW[i] ?? 0) + _colGap;
-      }
-      return x;
-    }
-
-    var cursorY = _top;
-    void place(_Laid l, int d) {
-      final x = colX(d) + l.box.width / 2;
-      if (l.kids.isEmpty) {
-        l.center = Offset(x, cursorY + l.box.height / 2);
-        cursorY += l.box.height + _gapY;
-      } else {
-        for (final k in l.kids) {
-          place(k, d + 1);
-        }
-        l.center =
-            Offset(x, (l.kids.first.center.dy + l.kids.last.center.dy) / 2);
-      }
-    }
-
-    place(t, 0);
-
+  void _edges(Canvas canvas, MindmapBox l) {
     final edge = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6
       ..color = scheme.outlineVariant;
-    void edges(_Laid l) {
-      for (final k in l.kids) {
-        final p0 = Offset(l.center.dx + l.box.width / 2, l.center.dy);
-        final p1 = Offset(k.center.dx - k.box.width / 2, k.center.dy);
-        canvas.drawPath(
-          Path()
-            ..moveTo(p0.dx, p0.dy)
-            ..cubicTo(p0.dx + _colGap * .5, p0.dy, p1.dx - _colGap * .5, p1.dy, p1.dx, p1.dy),
-          edge,
-        );
-        edges(k);
-      }
-    }
-
-    edges(t);
-
-    void nodes(_Laid l) {
-      final rect = l.center - Offset(l.box.width / 2, l.box.height / 2) & l.box;
-      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(9));
-      canvas.drawRRect(rrect, Paint()..color = _fill(l.depth));
-      canvas.drawRRect(
-        rrect,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1
-          ..color = scheme.outlineVariant,
+    for (final k in l.children) {
+      final p0 = Offset(l.right, l.cy);
+      final p1 = Offset(k.left, k.cy);
+      canvas.drawPath(
+        Path()
+          ..moveTo(p0.dx, p0.dy)
+          ..cubicTo(p0.dx + kMindmapColGap * .5, p0.dy,
+              p1.dx - kMindmapColGap * .5, p1.dy, p1.dx, p1.dy),
+        edge,
       );
-      l.tp.paint(canvas, rect.topLeft + Offset(_padX, (l.box.height - l.tp.height) / 2));
-      for (final k in l.kids) {
-        nodes(k);
-      }
+      _edges(canvas, k);
     }
+  }
 
-    nodes(t);
+  void _nodes(Canvas canvas, MindmapBox l) {
+    final rect = Rect.fromLTWH(l.left, l.top, l.w, l.h);
+    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(9));
+    canvas.drawRRect(rrect, Paint()..color = _fillFor(scheme, l.depth));
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = scheme.outlineVariant,
+    );
+    final tp = _text(l.label, base, scheme, l.depth)
+      ..layout(maxWidth: kMindmapLabelMaxWidth);
+    tp.paint(
+        canvas, rect.topLeft + Offset(kMindmapPadX, (l.h - tp.height) / 2));
+    for (final k in l.children) {
+      _nodes(canvas, k);
+    }
   }
 
   @override
   bool shouldRepaint(_MindMapPainter old) =>
-      old.root != root || old.base != base || old.scheme != scheme;
+      old.layout != layout ||
+      old.scale != scale ||
+      old.base != base ||
+      old.scheme != scheme;
 }

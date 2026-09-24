@@ -677,3 +677,38 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
      修法：initState 后 addPostFrameCallback 主动查一次。
   2. 引擎运行中资产过期无提示（needsUpdate 仅停止态显示）→ 运行态也应提示"下次重启生效"。
   3. mindmap 树宽超视口需手动平移 → 应自动缩放到适配宽度（fit-content）。
+
+---
+
+## phase-62（2026-09-25 00:0x–00:4x，ISSUE-058）三件尾巴全落代码 + v1.0.2 上平板
+
+### 交付
+- **修 1 信任弹窗时序**：`_ExtCommandsCardState.initState` 末尾 `addPostFrameCallback` 按当前
+  `piCommands` 主动补查一次（本卡在 ListView 折叠线以下时压根没 mounted，监听自然错过
+  启动那轮 `refreshCommands`）；加 `_trustChecking` 互斥，防"补查 + 监听"同帧弹两次。
+- **修 2 运行态资产过期提示**：`needsUpdate && busy` 也出提示条，文案讲清
+  "本次跑的是旧资产 → 停引擎重装 → 下次启动生效"；三段一样的 warn `Container` 收成 `_WarnNote`。
+- **修 3 mindmap fit-content**：布局从绘制层拆出 **`mindmap_layout.dart`（纯 Dart，文本测量走
+  回调注入）** → 可 `dart run` 单测；视图按 `layout.fitScale(视口宽)` 用 `canvas.scale` 整体缩到
+  刚好放得下，框高同时收到贴合内容（上限 `maxHeight`），`InteractiveViewer` 保留放大能力。
+- 测试：新增 `mindmap_layout_test.dart`（列宽/行排布/父居中/内容尺寸/fitScale 边界/深度传递/
+  换行上限/节点不越界）。闸门：analyze 零告警、逻辑测试 **12/12**（11→12）。
+- APK：`releases/pipocket-v1.0.2-arm64-release.apk`（58,585,030 B，1.0.2/102）。
+
+### ⚠️ 本轮新坑：JDK 27 打断 APK 构建
+`java` 现在被 Oracle `javapath` 指到 `D:\Program Files\Java\jdk-27`（本周装的），
+`flutter build apk` 在 `:jni:compileReleaseJavaWithJavac` 的 **JdkImageTransform（jlink）** 上必挂，
+Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
+`export JAVA_HOME="C:/Program Files/Java/jdk-22"`（本机已验证 80.7s 出包）。
+
+### 平板真机（小米平板 25053RP5CC，进行中）
+- v1.0.2 **覆盖安装** Success（不再被 MIUI 拦）；数据全保留（deepseek / moonshotai-cn /
+  opencode-go 三家 Key 仍在）、引擎自动恢复"运行中"、扩展卡"扩展 2 个 · 命令 4 条"正常。
+- `valueimport.ts` 已推进 `/storage/emulated/0/AndroidDev/.pi/extensions/`，待重启引擎验 /vi-check。
+- adb 操作要点（本轮实测）：`uiautomator dump` 的 bounds 就是 `input tap` 的坐标系，
+  但**会随屏幕旋转整体换空间**（2136x3200 ↔ 3200x2136），必须"点前 dump、点后截图"；
+  Git Bash 下 adb 的 `/sdcard/...` 参数会被 MSYS 改写成 Windows 路径 → 需 `MSYS_NO_PATHCONV=1`；
+  `input text` 不认 `%2F`，斜杠要直接 `input text /`。
+- **中断原因**：跑到 `/` 补全那一步时，平板被用户本机使用（视频播放器抢到前台、坐标空间已变），
+  自动化随即停止，不与真人抢设备。剩余：`/uidemo` 六连、mindmap 自适应视觉、发现开关回归、
+  修 1/修 2 的干净环境复验（见 ISSUE-058【被什么阻塞】）。
