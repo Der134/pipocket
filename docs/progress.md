@@ -771,8 +771,11 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
    ColorOS 拒绝 shell grant → 手机上的桥必然失败且无提示。v1.0.3 的自动弹窗修掉了它，
    实测 `FAIL SecurityException → PROMPT → 允许 → OK fgs` 一次通过。
 2. ColorOS Hans 在 Termux 退后台 5~25 秒冻结其 uid，冻结期间 `startForegroundService` **静默丢弃**
-   （不排队、唤醒后不补发）。deviceidle 白名单 / standby bucket / termux-wake-lock / 立刻切前台
-   四种绕法全部无效 → 只能请用户在系统设置给 Termux 放行后台活动。
+   （不排队、唤醒后不补发，Termux 侧连 `onStartCommand` 都不进）。deviceidle 白名单 / standby
+   bucket / termux-wake-lock / 立刻切前台四种绕法全部无效 → 只能请用户在系统设置给 Termux
+   放行后台活动。**换包对照已做**：把平板那台 debug 签名同款 APK 装到手机（卸重装，依赖 30 秒装回）
+   没有差异；而在 Termux 前台用 `am -a com.termux.RUN_COMMAND …` 自调用能真跑出产物
+   → 断点只有"跨 App 后台投递"，Termux 自身执行链正常。
 3. 手机工具链已装齐并跑通轻量路线：`android-build.sh` 七步 → 672KB APK → `INSTALL_APK` 桥
    → 系统安装器 → 装好启动（"KOTLIN · ON-DEVICE · BUILD"）。`aapt2` Termux repo 无包，
    手机的 Gradle 路线仍缺这一环。
@@ -849,3 +852,10 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
   所以"打完字必须重新 dump 再点发送"，否则第一下只是收键盘 —— 本轮错过三次才摸清；
   ② SnackBar 存活约 4s，抓瞬时回执要用 2s 轮询（8s 间隔会整条错过，compact 回执就是第一次没抓到）。
 - 会话列表时间戳格式 `9-25 03:02`；fork 出的分支首条消息与原会话相同，靠时间戳区分。
+- **给 Termux 写 RUN_COMMAND 自测脚本时 `-a com.termux.RUN_COMMAND` 不能省**：只写 `-n 组件`
+  会让 action=null，Termux 回 `Invalid intent action to RunCommandService: null`，
+  极易误判成"Termux 坏了"（本轮踩过一次）。这条 errmsg 默认也不打印，
+  需把 `shared_prefs/com.termux_preferences.xml` 的 `log_level` 改成 2（debug 包 `run-as` 可改）。
+- 手机上的 Termux 换成 debug 包后 `adb shell run-as com.termux` 可用：读写它的 home、
+  shared_prefs、直接跑脚本，**比敲终端可靠得多**（但 run-as 看不到 /sdcard，涉及共享存储的
+  步骤仍要在 Termux 里跑）。

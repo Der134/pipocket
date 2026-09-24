@@ -143,3 +143,26 @@ Termux 退后台 **5~25 秒**就被冻结，冻结期间 `startForegroundService
   安装那一步走的是桥。
 - 引擎沙箱里**没有 `bash`**（`bash xxx.sh` → exit 127）：pi 的 bash 工具跑在 App 进程里，
   只有 `/system/bin/sh`。给它的指令要写成 `sh <file>` 或直接一条 `am` 命令。
+
+### 2b）换包对照 + 一次误判的更正（03:0x–03:2x）
+
+为了排除"手机 Termux 包本身有问题"，把平板那台 **debug 签名的同名 APK**（0.119.0-beta.3，
+签名 `db86cf3c` vs 手机 release `7c3fcce`）装到了手机（卸载重装，依赖靠 `setup-phone-dev.sh`
+30 秒装回）。结论：**换包没有任何差异**，桥依旧停在 `OK fgs` 无产物。
+
+真正的分水岭是这条对照：
+
+| 触发方 | Termux 状态 | intent | 结果 |
+|---|---|---|---|
+| PiPocket 接收器（App UID） | 后台（会被 Hans 冻结） | `act=com.termux.RUN_COMMAND` | `startForegroundService` 不抛异常，但 `onStartCommand` **从未被调用**（logcat 里 Termux 侧零日志） |
+| Termux 自己 `am`（前台） | 前台 | 同上 + `-a` | **`INNER5_OK` 写出**，命令真的执行了 |
+
+也就是说：**这台手机的 RUN_COMMAND 执行链本身完全正常**（bash 起、参数对、能写 /sdcard），
+唯一断点是「从后台 App 跨进程投递到被冻结的 Termux」。
+
+⚠️ 中途我误判过一次"Termux 连自己调用都不执行"，原因是 `am start-foreground-service -n 组件`
+**不带 `-a` 时 action 是 null**，Termux 直接回 `Invalid intent action to RunCommandService: null`。
+而且这条 errmsg 默认看不见——要把 `/data/data/com.termux/shared_prefs/com.termux_preferences.xml`
+里的 `log_level` 从 1 改成 2（debug 版可 `run-as` 直接改）才会打全。
+教训：**给 Termux 写任何自测脚本，`-a com.termux.RUN_COMMAND` 不能省**，
+且"没日志"不等于"没执行"，先确认日志级别。
