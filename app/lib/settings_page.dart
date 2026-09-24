@@ -80,6 +80,37 @@ class _SettingsPageState extends State<SettingsPage> {
   String _env(String k) =>
       ((_args['env'] as Map?)?[k]?.toString()) ?? '';
 
+  /// ISSUE-056（D12）：一行已登记的扩展文件路径 + 删除。
+  Widget _extPathRow(String path) {
+    final p = PaletteScope.of(context);
+    final name = path.split('/').last;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(children: [
+        Icon(Icons.extension, size: 16, color: p.onSurfaceDim),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(name, style: TextStyle(fontSize: 13.5, color: p.onSurface)),
+            Text(path,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: p.onSurfaceDim)),
+          ]),
+        ),
+        IconButton(
+          icon: Icon(Icons.delete_outline, size: 18, color: p.danger),
+          onPressed: () async {
+            final list = await _settings.engineExtensions();
+            list.remove(path);
+            await _settings.setEngineExtensions(list);
+            await _reload();
+          },
+        ),
+      ]),
+    );
+  }
+
   // ---------- 通用编辑控件 ----------
 
   Future<void> _setBool(String key, bool v) async {
@@ -612,6 +643,35 @@ class _SettingsPageState extends State<SettingsPage> {
                 hint: '留空不指定（启动参数，重启引擎生效）'),
           ),
           _note('手动压缩在聊天页菜单发起（当前会话）。'),
+        ]),
+        _group('扩展（重启引擎生效）', [
+          // ISSUE-056（D12/D13）：显式扩展文件 + 发现开关。
+          for (final e in ((_args['extensions'] as List?) ?? const [])
+              .map((e) => e.toString()))
+            _extPathRow(e),
+          TextButton.icon(
+            onPressed: () => _editText('扩展文件绝对路径', '', (v) async {
+              final list =
+                  await _settings.engineExtensions();
+              await _settings.setEngineExtensions(
+                  [...list, v].where((e) => e.trim().isNotEmpty).toList());
+              await _reload();
+            }, hint: '如 /storage/emulated/0/AndroidDev/.pi/extensions/foo.ts\n'
+                '（工作区 .pi/extensions 下的文件会被自动发现，无需登记在这里）'),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('添加扩展文件（--extension）', style: TextStyle(fontSize: 13.5)),
+          ),
+          _switch(
+            '自动发现扩展（项目/用户 .pi/extensions）',
+            !_flag("--no-extensions"),
+            (v) async {
+              await _settings.setEngineFlag('--no-extensions', !v);
+              await _reload();
+            },
+            sub: '关闭后只加载上面登记的扩展文件',
+          ),
+          _note('⚠ 扩展与 pi 同权限：可读提示词、工具调用、文件与 App 内明文 API Key。'
+              '只加载你自己放进设备的文件，App 不提供任何在线安装。'),
         ]),
         _group('压缩与重试', [
           _switch(

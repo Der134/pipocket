@@ -214,6 +214,10 @@ class EngineService {
         ...?((extra['args'] as List?)?.map((e) => e.toString())),
         for (final e in ((extra['namedArgs'] as Map?) ?? const {}).entries)
           ...[e.key.toString(), e.value.toString()],
+        // ISSUE-056（D12）：设置页登记的显式扩展文件（与 namedArgs 同理原样拼接）。
+        for (final e in ((extra['extensions'] as List?) ?? const [])
+            .map((e) => e.toString()))
+          if (e.trim().isNotEmpty) ...['--extension', e.trim()],
       ];
       // ISSUE-056 根因修复：引擎页「信任该项目」此前是纯 UI 摆设（phase-57 实测：
       // 无 --approve 时项目级 .pi/extensions 根本不加载，本地对照实验证实）。

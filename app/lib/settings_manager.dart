@@ -148,6 +148,27 @@ class SettingsManager {
     return (j['namedArgs'] as Map<String, dynamic>?)?[name] as String?;
   }
 
+  /// ISSUE-056（D12）：显式扩展文件路径列表 → 启动时拼成多组 `--extension <path>`。
+  /// 与 namedArgs 分开存：同名多值 map 装不下。
+  Future<List<String>> engineExtensions() async {
+    final j = await engineArgs();
+    return ((j['extensions'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .where((e) => e.trim().isNotEmpty)
+        .toList();
+  }
+
+  Future<void> setEngineExtensions(List<String> paths) async {
+    final j = await engineArgs();
+    final cleaned = paths.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    if (cleaned.isEmpty) {
+      j.remove('extensions');
+    } else {
+      j['extensions'] = cleaned;
+    }
+    await _writeEngineArgs(j);
+  }
+
   /// 启动环境变量（PI_SKIP_VERSION_CHECK 等）；value 为空时移除。
   Future<void> setEngineEnv(String key, String? value) async {
     final j = await engineArgs();

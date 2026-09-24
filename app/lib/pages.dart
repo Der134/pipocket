@@ -2,6 +2,8 @@
 library;
 import 'dart:async';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:flutter/material.dart';
 import 'chat_reducer.dart' show friendlyError;
 import 'dir_picker.dart';
@@ -936,11 +938,53 @@ class _ExtCommandsCardState extends State<_ExtCommandsCard> {
     _sub = _svc.extensionUi.listen((_) {
       if (mounted) setState(() {}); // setStatus/setWidget/setTitle 到达即刷新
     });
+    // ISSUE-056（D15）：首次检测到扩展时一次性信任确认（扩展与 pi 同权限）。
+    _svc.commandsVersion.addListener(_maybeTrustPrompt);
+  }
+
+  Future<void> _maybeTrustPrompt() async {
+    final exts = {
+      for (final c in _svc.piCommands)
+        if (c['source'] == 'extension')
+          ((c['sourceInfo'] as Map?)?['path'] as String? ?? '?')
+    };
+    if (exts.isEmpty) return;
+    final sp = await SharedPreferences.getInstance();
+    if (sp.getBool('ext_trust_ack') == true) return;
+    await sp.setBool('ext_trust_ack', true);
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (bc) => AlertDialog(
+        title: const Text('检测到项目扩展', style: TextStyle(fontSize: 15.5)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final e in exts)
+            Text(e, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12)),
+          const SizedBox(height: 8),
+          const Text('扩展与 pi 同权限：可读工具调用、文件与 App 内 API Key。'
+              '如非本人放置，请禁用扩展发现。',
+              style: TextStyle(fontSize: 12.5, height: 1.5)),
+        ]),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(bc);
+              await SettingsManager.instance
+                  .setEngineFlag('--no-extensions', true);
+            },
+            child: const Text('禁用扩展发现'),
+          ),
+          FilledButton(onPressed: () => Navigator.pop(bc), child: const Text('是我放的，继续')),
+        ],
+      ),
+    );
   }
 
   @override
   void dispose() {
     _sub?.cancel();
+    _svc.commandsVersion.removeListener(_maybeTrustPrompt);
     super.dispose();
   }
 

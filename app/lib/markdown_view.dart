@@ -7,6 +7,8 @@ import 'package:flutter_mermaid/flutter_mermaid.dart';
 
 import 'latex_render.dart';
 import 'markdown_render.dart';
+import 'mindmap_render.dart';
+import 'mindmap_view.dart';
 
 /// 助手正文的 markdown 视图。base 为正文基准样式（沿用聊天页字号/行高/颜色）。
 class MarkdownView extends StatelessWidget {
@@ -38,15 +40,7 @@ class MarkdownView extends StatelessWidget {
                   style: base,
                 ),
               ),
-            MdKind.code => b.info.toLowerCase() == 'mermaid'
-                // 渲染层二期：流程图/时序图本地出图（flutter_mermaid，纯 Dart 零依赖）。
-                // 解析失败 → errorBuilder 回退为代码块（与桌面 mermaid off/不支持时一致），
-                // 全程零 token：图是客户端画的，模型只产文本。
-                ? MermaidDiagram(
-                    code: b.text,
-                    errorBuilder: (context, error) => _codeBlock(cs, b.text, base),
-                  )
-                : _codeBlock(cs, b.text, base),
+            MdKind.code => _code(cs, b, base),
             MdKind.math => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: SelectableText(
@@ -83,6 +77,25 @@ class MarkdownView extends StatelessWidget {
           },
       ],
     );
+  }
+
+  /// 围栏代码块的出图路由（渲染层二/三期，全客户端零 token）：
+  /// mermaid → flutter_mermaid 矢量图；mindmap → 自绘横向树；其余/解析失败 → 代码块。
+  static Widget _code(ColorScheme cs, MdBlock b, TextStyle base) {
+    final info = b.info.toLowerCase().trim();
+    // mindmap 先判：flutter_mermaid 不支持该图型，且模型常把它写进 ```mermaid 围栏。
+    if (info == 'mindmap' ||
+        (info == 'mermaid' && b.text.trimLeft().startsWith('mindmap'))) {
+      final tree = parseMindmap(b.text);
+      if (tree != null) return MindMapView(root: tree, base: base);
+    }
+    if (info == 'mermaid') {
+      return MermaidDiagram(
+        code: b.text,
+        errorBuilder: (context, error) => _codeBlock(cs, b.text, base),
+      );
+    }
+    return _codeBlock(cs, b.text, base);
   }
 
   /// 围栏代码块（含 mermaid 解析失败的回退形态）。

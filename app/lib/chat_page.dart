@@ -193,7 +193,13 @@ class _ChatPageState extends State<ChatPage>
     _sess.sessionChanged.addListener(_onSessionChanged);
     _svc.status.addListener(_onEngineRunningChanged);
     _input.addListener(_onInputChanged); // ISSUE-029：/ 命令补全提示
+    // ISSUE-056（E17）：get_commands 缓存更新时重画补全条。
+    _svc.commandsVersion.addListener(_onCommandsChanged);
     if (_svc.isRunning) _refreshState();
+  }
+
+  void _onCommandsChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onSessionChanged() {
@@ -216,6 +222,7 @@ class _ChatPageState extends State<ChatPage>
     _sess.sessionChanged.removeListener(_onSessionChanged);
     _svc.status.removeListener(_onEngineRunningChanged);
     _input.removeListener(_onInputChanged);
+    _svc.commandsVersion.removeListener(_onCommandsChanged);
     _sub?.cancel();
     _extSub?.cancel();
     _input.dispose();
@@ -1178,10 +1185,14 @@ class _ChatPageState extends State<ChatPage>
     ]);
   }
 
-  /// `/` 命令补全条：横向列出匹配的本地命令，点一下补全。
+    /// `/` 命令补全条：本地命令 + pi 侧命令（get_commands 缓存，ISSUE-056 E 段）
+  /// 横向列出匹配项，点一下补全。pi 命令用次级色底区分（它们会转发执行）。
   Widget _cmdHint(Palette p) {
-    final matches = commandsMatching(_cmdQuery);
-    if (matches.isEmpty) return const SizedBox.shrink();
+    final local = commandsMatching(_cmdQuery);
+    final pi = _svc.piCommands
+        .where((c) => (c['name'] as String? ?? '').toLowerCase().startsWith(_cmdQuery))
+        .toList();
+    if (local.isEmpty && pi.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: SizedBox(
@@ -1189,7 +1200,7 @@ class _ChatPageState extends State<ChatPage>
         child: ListView(
           scrollDirection: Axis.horizontal,
           children: [
-            for (final c in matches)
+            for (final c in local)
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ActionChip(
@@ -1197,6 +1208,21 @@ class _ChatPageState extends State<ChatPage>
                       style: const TextStyle(fontSize: 12)),
                   onPressed: () {
                     _input.text = '/${c.name}${c.args.isEmpty ? '' : ' '}';
+                    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+                  },
+                ),
+              ),
+            for (final c in pi)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ActionChip(
+                  backgroundColor: p.surfaceAlt,
+                  // 描述截断，来源放 tooltip（user/project/extension/skill 语义在 description 里）
+                  label: Text('/${c['name']}',
+                      style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
+                  tooltip: c['description'] as String?,
+                  onPressed: () {
+                    _input.text = '/${c['name']} ';
                     _input.selection = TextSelection.collapsed(offset: _input.text.length);
                   },
                 ),
