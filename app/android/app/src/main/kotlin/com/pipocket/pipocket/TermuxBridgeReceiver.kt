@@ -100,7 +100,29 @@ class TermuxBridgeReceiver : BroadcastReceiver() {
                 bridgeLog("OK svc(fallback) $summary")
             } catch (e2: Exception) {
                 bridgeLog("FAIL ${e.javaClass.simpleName}: ${e.message} / fallback ${e2.javaClass.simpleName}: ${e2.message} | $summary")
+                // RUN_COMMAND 是 Termux 声明的 dangerous 运行时权限：没授上就是这条异常。
+                // 手机上 adb 也授不了（ColorOS 拒 shell 的 pm grant），只能让用户点一次「允许」。
+                if (isSecurity(e) && isSecurity(e2)) askRunCommandPermission(context, intent, summary)
             }
+        }
+    }
+
+    private fun isSecurity(e: Exception) = e is SecurityException
+
+    /** 拉起透明的权限申请页；它拿到授权后会把这条广播原样重发。 */
+    private fun askRunCommandPermission(context: Context, intent: Intent, summary: String) {
+        if (intent.getBooleanExtra(EXTRA_PERM_PROMPTED, false)) {
+            bridgeLog("SKIP prompt (already asked once) $summary")
+            return
+        }
+        try {
+            val ask = Intent(intent).setClassName(context.packageName, BridgePermissionActivity::class.java.name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(EXTRA_PERM_PROMPTED, true)
+            context.startActivity(ask)
+            bridgeLog("PROMPT runtime permission com.termux.permission.RUN_COMMAND | $summary")
+        } catch (e: Exception) {
+            bridgeLog("FAIL prompt ${e.javaClass.simpleName}: ${e.message} | $summary")
         }
     }
 
@@ -120,6 +142,8 @@ class TermuxBridgeReceiver : BroadcastReceiver() {
         const val EXTRA_ARGS = "args"
         const val EXTRA_WORKDIR = "workdir"
         const val EXTRA_APK = "apk"
+        /** 权限页重发时带上的标记：接收器据此不再二次拉起弹窗（防环）。 */
+        const val EXTRA_PERM_PROMPTED = "perm_prompted"
         private const val TERMUX_RUN_ACTION = "com.termux.RUN_COMMAND"
         private const val TERMUX_PACKAGE = "com.termux"
         private const val TERMUX_SERVICE = "com.termux.app.RunCommandService"

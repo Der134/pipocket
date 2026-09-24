@@ -38,6 +38,18 @@ am broadcast --user 0 -n com.pipocket.pipocket/.TermuxBridgeReceiver -a com.pipo
    - 参数规则：`--esa args` 按逗号分隔 → 参数里**不能有逗号**；`-c` 与脚本体是同一个参数
    - 启动失败会写 `/sdcard/AndroidDev/.bridge/bridge.log`；若 30 秒内 `last_exit` 都没出现，
      多半是 Termux 被系统冻结 → 请用户打开一次 Termux 再重试
+   - **`bridge.log` 已经是 `OK fgs` 但 `last_exit` 永远不出现**（手机 ColorOS 上实测）：
+     Termux 退后台 5~25 秒会被 Hans 冻结，此时 `startForegroundService` 被**静默丢弃**，
+     不排队、把 Termux 唤回前台也不会补发。唯一解是请用户到
+     设置 → 电池 / 应用启动管理 给 Termux 开「允许后台活动 + 自启动」，然后重跑这条广播。
+     别反复重试，也别自己 `sleep` 等它。
+   - 你自己（引擎的 bash 工具）跑在 App 进程里，**没有 `bash`，只有 `/system/bin/sh`**：
+     广播命令直接执行，或 `sh <脚本文件>`；写 `bash xxx.sh` 会 exit 127。
+   - **bridge.log 里出现 `SecurityException ... without permission com.termux.permission.RUN_COMMAND`**：
+     这是 Termux 的**运行时权限**没授（`dumpsys` 实测它是 dangerous 级，不是 signature）。
+     PiPocket 会自动弹一次系统授权框 → 告诉用户点「允许」，授权成功后桥会自动重发这条广播，
+     不需要你重跑；如果用户错过了弹窗，让他到 设置 → 应用 → PiPocket → 权限 里手动允许
+     （部分国产 ROM 的 adb `pm grant` 会被拒，别指望命令行兜底）
 4. 轮询结果（构建异步；纯 Java 约 5~30 秒，含 Kotlin 约 30~120 秒）：
 ```
 sleep 20; cat /sdcard/AndroidDev/MyApp/.build/last_exit; tail -n 60 /sdcard/AndroidDev/MyApp/.build/build.log

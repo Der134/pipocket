@@ -57,6 +57,17 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- ISSUE-051：Termux 桥的运行时权限申请页（透明无界面）。
+             com.termux.permission.RUN_COMMAND 在 Termux 侧是 dangerous（运行时）权限，
+             只声明 uses-permission 不会生效；ColorOS 又拒绝 shell 的 pm grant，
+             所以只能由 App 自己弹一次系统授权框。由 TermuxBridgeReceiver 在
+             SecurityException 时拉起，授权成功后它重发原广播。 -->
+        <activity
+            android:name=".BridgePermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- 引擎前台 Service：保证 pi 子进程后台不被杀。
              foregroundServiceType="specialUse" 适用于 Android 14+（SDK 34+），
              用于非标准分类的长时间后台任务（此处为 pi coding agent 推理） -->

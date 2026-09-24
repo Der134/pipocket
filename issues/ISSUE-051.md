@@ -85,3 +85,61 @@ Manifest 变更：`com.termux.permission.RUN_COMMAND`、`REQUEST_INSTALL_PACKAGE
   `OK fgs …` / `OK install …`；装机后启动截图
 - 环境坑：MIUI 的 `adb install` 要求「USB 安装」开关 + **屏幕解锁**（锁屏时
   `INSTALL_FAILED_USER_RESTRICTED`）
+
+## 手机端补录（2026-09-25 01:0x–01:5x，OPPO PMA110 / ColorOS）
+
+平板跑通后，同一套桥在手机上**从来没通过**。拆下来是两个独立问题，第一个是 PiPocket 的真 bug：
+
+### 1）`com.termux.permission.RUN_COMMAND` 是运行时权限，App 从不申请（已修，v1.0.3）
+
+`dumpsys package permissions` 两台机器都是 `prot=dangerous`，也就是**运行时权限**——
+manifest 里写 `uses-permission` 并不会自动生效。平板那台是当时用 `adb shell pm grant`
+授上的（`dumpsys package com.pipocket.pipocket` 里 `granted=true`），而 ColorOS 直接拒绝
+shell 的 grant：`SecurityException: Neither user 2000 nor current process has
+android.permission.GRANT_RUNTIME_PERMISSIONS`。结果手机上的桥永远抛
+`SecurityException: Not allowed to start service ... without permission com.termux.permission.RUN_COMMAND`，
+而 App 侧一声不吭，AI 只看到"广播发出去了但没有输出"。
+
+修法（`BridgePermissionActivity` + 接收器 catch）：捕获 SecurityException 后拉起一个透明
+Activity 弹系统授权框，用户点「允许」→ 原样重发那条 TERMUX_RUN 广播（带 `perm_prompted`
+标记防环）。真机时序：`FAIL SecurityException` → `PROMPT runtime permission` → 用户点允许
+→ `OK fgs`，全链路不需要 AI 重试第二轮。
+
+### 2）ColorOS Hans 冻结 Termux：桥发得出、命令跑不了（未解，需用户设置）
+
+授权修好之后 `bridge.log` 已经是 `OK fgs`，但 Termux 侧什么都不执行。logcat 抓到了原因：
+
+```
+01:40:01 OplusHansManager: freeze uid: 10486 com.termux pids: [15918, 12092] scene: LcdOn
+01:40:01 OplusBinderProxy: proxyBinder uid: 10486 pkg: com.termux proxy: true calling: OFreezer
+01:40:46 ActivityManager: Broadcasting TERMUX_RUN …   ← 接收器正常执行，startForegroundService 不抛异常
+```
+
+Termux 退后台 **5~25 秒**就被冻结，冻结期间 `startForegroundService` 被**静默丢弃**：
+既不排队（事后把 Termux 唤回前台也不会补发），也没有任何通知/日志。试过的绕法全部无效：
+
+| 绕法 | 结果 |
+|---|---|
+| `dumpsys deviceidle whitelist +com.termux` | 照冻 |
+| `am set-standby-bucket com.termux 10`（ACTIVE） | 照冻 |
+| Termux 内 `termux-wake-lock`（PARTIAL_WAKE_LOCK） | 照冻（Hans 仍 add wakelock 后冻结） |
+| 触发后立刻把 Termux 切回前台 | 冻结前发出的请求不补发，`.build/` 始终不出现 |
+| `cmd appops set … RUN_ANY_IN_BACKGROUND allow` | shell 无 `MANAGE_APP_OPS_MODES`，ColorOS 拒绝 |
+| 从 adb 直接发桥广播 | 接收器要签名级权限，adb 拿不到 → 静默丢弃（连 bridge.log 都不写） |
+
+结论：**手机上要跑构建路线，必须用户自己在系统设置里给 Termux 放行后台**（设置 → 电池/应用启动管理
+→ Termux → 允许后台活动 + 自启动）。这是设备策略，不是 App 能绕的；SKILL.md 与 AGENTS.md 已写明判据
+（`OK fgs` 但 30 秒无 `last_exit` = Termux 被冻结）。
+
+### 手机端依赖与端到端（本轮实测）
+
+- apt **直连可用**（`packages-cf.termux.dev` 1 秒拿到索引），不需要平板当年的代理/离线 deb 方案。
+- `setup-phone-dev.sh` 装上：openjdk-17（默认 java 走 21.0.12）、ecj、aapt、d8、dx、apksigner、
+  zipalign、aidl、git、kotlin 2.4.20；脚本自拷贝到 `~/bin`。**`aapt2` 在 Termux repo 无包**
+  （平板那台有）→ 手机的 Gradle 路线还差这一环，轻量路线不受影响。
+- 端到端：`android-build.sh` 七步全过 → `/sdcard/AndroidDev/PhoneDemo/build/app-debug.apk`（672KB）
+  → `INSTALL_APK` 广播 → 系统安装器（点「允许 PiPocket 安装应用」）→ 装好并启动，界面显示
+  "KOTLIN · ON-DEVICE · BUILD"。构建那一步本轮是直接敲在 Termux 里跑的（被上面的冻结挡住），
+  安装那一步走的是桥。
+- 引擎沙箱里**没有 `bash`**（`bash xxx.sh` → exit 127）：pi 的 bash 工具跑在 App 进程里，
+  只有 `/system/bin/sh`。给它的指令要写成 `sh <file>` 或直接一条 `am` 命令。

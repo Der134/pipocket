@@ -746,3 +746,43 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
 - `input text` 不认 `%2F`（会原样打进输入框），斜杠直接 `input text /`；空格可 `'...'` 引号包住。
 - 输入法打开时第一次点发送键常常只是收键盘 → 需再点一次（或改用回车键）。
 - `KEYCODE_BACK` 两次会直接退出 App（PopScope 先 moveTaskToBack），别拿它收键盘。
+
+## phase-63（2026-09-25 01:0x–01:5x，手机端）Termux 开发链补全 + 桥权限真 bug
+
+用户报"手机端安卓开发完整依赖没补全，手机端已有 termux"。手机上跑完一轮后拆出两件事，
+其中一件是 PiPocket 的真 bug。
+
+### 交付
+
+- **v1.0.3（`--build-name=1.0.3 --build-number=103`）**：新增 `BridgePermissionActivity`，
+  Termux 桥捕获 `SecurityException` 时自动弹一次系统授权框，授权成功后重发原广播
+  （`perm_prompted` 防环）；`TermuxBridgeReceiver` 与 manifest 同步改动。已装到手机（OPPO PMA110）。
+  平板暂未重装（避免与并行会话抢设备；那台权限早已授上，不受影响）。
+- `ondevice-android/setup-phone-dev.sh` 重写：apt 直连 + 可用性预检 + 一次装齐 + 自拷贝 `~/bin`
+  + 流式日志 `/sdcard/AndroidDev/.probe/setup.log`。清单按平板基线补齐（加 `zipalign`/`aidl`，
+  去掉设备上无用的 `android-tools`）。
+- 手机工作区补齐：`.pi/skills/android-dev/SKILL.md`（此前只有 AGENTS.md 指向它、文件却不存在）、
+  `.tools/sdk-meta/`（从平板 pull 再 push，15 个文件）、`.probe/` 探针脚本。
+- 文档：ISSUE-051 追加「手机端补录」全量证据；SKILL.md 增补权限与冻结两条排错判据。
+
+### 真机结论（详见 ISSUE-051 手机端补录）
+
+1. `com.termux.permission.RUN_COMMAND` 是 **dangerous 运行时权限**，平板靠 `adb pm grant` 蒙对，
+   ColorOS 拒绝 shell grant → 手机上的桥必然失败且无提示。v1.0.3 的自动弹窗修掉了它，
+   实测 `FAIL SecurityException → PROMPT → 允许 → OK fgs` 一次通过。
+2. ColorOS Hans 在 Termux 退后台 5~25 秒冻结其 uid，冻结期间 `startForegroundService` **静默丢弃**
+   （不排队、唤醒后不补发）。deviceidle 白名单 / standby bucket / termux-wake-lock / 立刻切前台
+   四种绕法全部无效 → 只能请用户在系统设置给 Termux 放行后台活动。
+3. 手机工具链已装齐并跑通轻量路线：`android-build.sh` 七步 → 672KB APK → `INSTALL_APK` 桥
+   → 系统安装器 → 装好启动（"KOTLIN · ON-DEVICE · BUILD"）。`aapt2` Termux repo 无包，
+   手机的 Gradle 路线仍缺这一环。
+4. 引擎沙箱内没有 `bash`（exit 127），给 AI 的指令要写 `sh <file>` 或直接 `am` 命令。
+
+### adb 操作要点（本轮新增）
+
+- **IME 收起后 `input text` 会整条静默丢弃**（Termux 尤其明显）→ 敲之前先 `input tap` 终端区域
+  把输入连接带回来；带空格的整句要逐 token 敲、token 间用 `keyevent 62`（`\ ` 会打成字面反斜杠）。
+- 软键盘弹出后输入栏整体上移（2632 → 1808）→ 发送键坐标必须**敲完再 dump 一次**取，不能复用。
+- Termux 的 `$PREFIX/bin` 里有个**同名 `am` 兼容层**，只认 `start|startservice|broadcast`，
+  会把 `start-foreground-service` 直接吐回帮助文本；从 Termux 里测服务要用 `/system/bin/am`，
+  而且要补 `--user 0`（否则 `asks to run as user -2` SecurityException）。
