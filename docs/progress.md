@@ -786,3 +786,29 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
 - Termux 的 `$PREFIX/bin` 里有个**同名 `am` 兼容层**，只认 `start|startservice|broadcast`，
   会把 `start-foreground-service` 直接吐回帮助文本；从 Termux 里测服务要用 `/system/bin/am`，
   而且要补 `--user 0`（否则 `asks to run as user -2` SecurityException）。
+
+---
+
+## phase-63（渲染层，2026-09-25 01:4x–02:0x，ISSUE-059）mindmap 两轴 fit + 取消拖出边界
+
+> 编号与并发会话的 `phase-63(手机端)` 撞车（同一晚两条线），这里按 ISSUE-059 认。
+
+### 交付
+- **修底部裁切**：`fitScale` 从单轴改成两轴 `min(vpW/W, maxH/H)`（某轴传 0/负 = 不设限），
+  框高 = 缩放后内容高 → 整棵树一次看全，不再靠纵向平移。phase-62 只算了宽，
+  真机上 6 分支 × 3 叶的树最后一行只露上半截。
+- **修拖出边界**：`InteractiveViewer.boundaryMargin` 由 80 归零 —— 适配态不可平移
+  （旧值下手指轻微横移就把根节点推出左缘约 30px 且不弹回），放大到 >1 后照常拖动。
+- 测试：`mindmap_layout_test.dart` 的 fitScale 段扩到两轴矩阵（仅超宽 / 仅超高 /
+  两轴都超取更小者 / 某轴不设限 / 视口 0 与负数 / 缩放后两轴都在框内 ×4 组）。
+  闸门：analyze 零告警、逻辑测试 12/12。
+- APK：`releases/pipocket-v1.0.4-arm64-release.apk`（58,585,634 B，1.0.4/104），只装小米平板。
+  ⚠️ 共享工作区打包 → 该包同时含并发会话当时未提交的 Termux 桥改动（已在 ISSUE-059 记明）。
+
+### 真机（小米平板 25053RP5CC，kimi-k2.6，用户补配 opencode-go Key）
+- 让模型回一条 6 分支 × 3 叶、标签 25–35 字符的 25 节点树：**整棵落在框内**，
+  最后一行 `Digital Age Internet Transformed Communication Worldwide` 完整可见，框高贴合内容
+  （`_scratch/v63-1-tall.png`）。$0.0015 为提问费，渲染零额外 token。
+- 对该树左右两次横向拖动后再截图，画面与拖拽前完全一致（根节点左缘完整、无位移）
+  → 适配态拖不出画框（`_scratch/v63-2-afterdrag.png`）。
+- 另两条尾巴（引擎卡模型文案硬编码、扩展卡状态回显跨重启残留）未开工，留在 ISSUE-059。

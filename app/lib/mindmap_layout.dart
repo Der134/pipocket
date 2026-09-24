@@ -56,10 +56,15 @@ class MindmapLayout {
   final double width;
   final double height;
 
-  /// phase-62 修 3：树宽超出可视区时自动缩到适配（fit-content），而不是让用户手动平移。
-  /// 只缩不放（够窄时返回 1），高度方向由视图按返回值再决定要不要继续平移。
-  double fitScale(double maxWidth) =>
-      maxWidth <= 0 || width <= maxWidth ? 1.0 : maxWidth / width;
+  /// phase-62 修 3 起只做宽适配，phase-63 补齐第二轴：宽或高任一方向超出可视区就整体缩小，
+  /// 让整棵树在框内一次看全（旧行为：纵向超 maxHeight 时底部节点被裁一半，得手动平移）。
+  /// 只缩不放；某轴传 0/负数表示该轴不设限。
+  double fitScale(double maxWidth, double maxHeight) {
+    var s = 1.0;
+    if (maxWidth > 0 && width > maxWidth) s = maxWidth / width;
+    if (maxHeight > 0 && height > maxHeight) s = math.min(s, maxHeight / height);
+    return s;
+  }
 }
 
 /// measure(label, depth) → 该标签的**文本**尺寸（不含内边距）。
@@ -110,7 +115,7 @@ MindmapLayout layoutMindmap(
 
   place(t, 0);
 
-  // 内容尺寸取所有节点框的右缘/下缘，再加与左上对称的留白 —— 视图拿它判是否超宽。
+  // 内容尺寸取所有节点框的右缘/下缘，再加与左上对称的留白 —— 视图拿它判两轴要不要缩放。
   var maxRight = 0.0, maxBottom = 0.0;
   void bounds(_Node l) {
     maxRight = math.max(maxRight, l.cx + l.w / 2);

@@ -91,14 +91,30 @@ void main() {
   check(capped.root.w <= kMindmapLabelMaxWidth + kMindmapPadX * 2,
       '列宽受测量器换行上限约束', 'w=${capped.root.w}');
 
-  // ── fitScale：只在超宽时缩，够窄保持 1:1（phase-62 修 3 的判据）────
-  MindmapLayout mk(double width) => MindmapLayout(lay.root, width, 100);
-  check(mk(300).fitScale(360) == 1.0, '未超宽 → 不缩放');
-  check(mk(360).fitScale(360) == 1.0, '恰好等宽 → 不缩放（边界）');
-  check(mk(720).fitScale(360) == 0.5, '超宽一倍 → 缩到 0.5');
-  check(mk(720).fitScale(0) == 1.0 && mk(720).fitScale(-50) == 1.0,
+  // ── fitScale：宽或高任一轴超限就整体缩小，够窄够矮保持 1:1 ──────────
+  MindmapLayout mk(double width, [double height = 100]) =>
+      MindmapLayout(lay.root, width, height);
+  check(mk(300).fitScale(360, 360) == 1.0, '两轴都不超 → 不缩放');
+  check(mk(360, 360).fitScale(360, 360) == 1.0, '两轴恰好等尺寸 → 不缩放（边界）');
+  check(mk(720).fitScale(360, 360) == 0.5, '仅超宽 → 由宽决定');
+  check(mk(300, 800).fitScale(360, 400) == 0.5, '仅超高 → 由高决定（phase-63 修底部裁切）');
+  check(mk(720, 600).fitScale(360, 400) == 0.5, '两轴都超 → 取更小者（宽更紧）');
+  check(mk(720, 900).fitScale(360, 300) == 1 / 3, '两轴都超且高度更紧 → 由高决定');
+  check(mk(720, 900).fitScale(360, 0) == 0.5 &&
+      mk(720, 900).fitScale(360, -1) == 0.5, '高度轴 0/负 → 该轴不设限');
+  check(mk(720).fitScale(0, 360) == 1.0 && mk(720).fitScale(-50, 360) == 1.0,
       '视口宽 0/负 → 拒绝缩放（不画成隐形）');
-  check(mk(720).fitScale(360) * 720 == 360, '缩放后宽度正好铺满视口');
+  void fits(String tag, double w, double h, double vpW, double maxH) {
+    final l = mk(w, h);
+    final s = l.fitScale(vpW, maxH);
+    check(l.width * s <= vpW + 1e-9 && l.height * s <= maxH + 1e-9,
+        '$tag 缩放后两轴都在框内', 's=$s');
+  }
+
+  fits('超宽树', 4000, 100, 360, 360);
+  fits('超高树', 300, 4000, 360, 360);
+  fits('两轴都超', 4000, 4000, 360, 360);
+  fits('小树', 120, 60, 360, 360);
 
   // ── 四层深树：所有内容都在内容框内 → 缩放后不会画出画框 ─────────────
   final deep = parseMindmap('mindmap\n  root\n    渲染优化\n      memo\n        浅比较\n      虚拟列表\n    状态管理')!;
@@ -116,7 +132,11 @@ void main() {
   check(dl.width > lay.width, '更深更宽的树自然宽更大（需要缩放的来源）');
   check(find(dl.root, 'root')!.depth == 0 &&
       find(dl.root, '浅比较')!.depth == 3, '深度沿树递增');
-  check(dl.fitScale(lay.width) < 1.0, '把深树塞进气泡宽度时确实需要缩放');
+  check(dl.fitScale(lay.width, 1e9) < 1.0, '把深树塞进气泡宽度时确实需要缩放');
+  check(dl.fitScale(lay.width, 360) <= dl.fitScale(lay.width, 1e9),
+      '加上 360 高度预算后缩放只增不减 → 底部不会再被裁');
+  check(dl.height * dl.fitScale(lay.width, 360) <= 360 + 1e-9,
+      '深树在 360 框高内完整放得下', 'h=${dl.height}');
 
   if (failures > 0) {
     print('\nmindmap_layout_test: $failures 个失败');

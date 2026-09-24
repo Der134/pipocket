@@ -1,7 +1,7 @@
 /// 渲染层三期（Flutter 侧）：mindmap 横向树绘制。
 /// 布局在 mindmap_layout.dart（纯 Dart 可单测）；这里只做测量注入 + 缩放 + 绘制。
-/// phase-62 修 3：树宽超出气泡可用宽度时按 fit-content 自动缩小到刚好放得下
-/// （以前固定 360 高 + 视口宽，宽树得手动平移，小树下方还留一大片空白）。
+/// phase-62 修 3 + phase-63：树宽或树高超出气泡可视区时按 fit-content 整体缩小到刚好放得下，
+/// 框高同时贴合内容（旧行为：固定 360 高 + 视口宽，宽树要手动平移、长树底部被裁、小树下面一大片空白）。
 /// 解析失败/不支持 → 调用方回退代码块；全程零 token。
 library;
 
@@ -37,13 +37,12 @@ class MindMapView extends StatelessWidget {
           ..layout(maxWidth: kMindmapLabelMaxWidth);
         return (tp.width, tp.height);
       });
-      final fit = layout.fitScale(vpW);
+      final fit = layout.fitScale(vpW, maxHeight);
       final contentH = layout.height * fit;
-      // 内容比框矮时按内容收，不再撑满 maxHeight 留一片空白。
-      final shownH = math.min(maxHeight, contentH);
+      // 两轴一起适配后 contentH 必然 ≤ maxHeight：框高就是内容高，不再出现底部裁切。
       return Container(
         width: double.infinity,
-        height: shownH,
+        height: contentH,
         margin: const EdgeInsets.symmetric(vertical: 6),
         decoration: BoxDecoration(
           color: cs.surfaceContainerLowest,
@@ -53,7 +52,10 @@ class MindMapView extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InteractiveViewer(
           maxScale: 4,
-          boundaryMargin: const EdgeInsets.all(80),
+          // phase-63：适配态不许把树拖出画框（旧值 80 让手指轻微横移就把根节点推出左边界，
+          // 实测约 30px 的裁切且不会弹回）。boundaryMargin 归零后 1:1 时不能平移，
+          // 放大到 >1 仍可正常拖动查看。
+          boundaryMargin: EdgeInsets.zero,
           // 适配后仍要能放大看小字；child 至少占满视口宽，缩放发生在 canvas 里。
           child: SizedBox(
             width: math.max(vpW, layout.width * fit),
