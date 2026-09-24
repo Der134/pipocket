@@ -28,11 +28,14 @@
 - [x] `flutter analyze` 零告警。
 - [x] `tools/run-logic-tests.ps1` 全绿（11 → **12** 套件；新增 `mindmap_layout_test.dart`
       覆盖列宽/行排布/父居中/内容尺寸/fitScale 边界/深度传递/换行上限/节点不越界）。
-- [ ] 修 3 真机：平板/手机上让模型回一条**宽** mindmap（≥4 层、含长标签），
-      气泡内应**无需平移**即看到整棵树，且小树不再撑出大片空白。
-- [ ] 修 1 真机：需要一个 `ext_trust_ack` 为未 ack 的干净环境才能观测（见【阻塞/风险】）。
-- [ ] 修 2 真机：需要一次 `assetVersion` 不一致（下次引擎资产升级时顺带复验）。
-- [x] 平板侧 phase-61 欠的那一轮全量回归 —— 见【进度】。
+- [x] 修 3 真机：平板上 3 层 × 5 分支 × 25–35 字符长标签的树**整体缩放到铺满气泡宽**，
+      右侧无裁切、无需横向平移；小树框高同时贴合内容。✅
+- [x] 修 1 真机（D15 能弹）：`pm clear` 后竖屏、横屏两次干净环境均弹出信任框
+      （路径列表 + 警告 + 双按钮），确认后正常。✅ 平板首次。
+- [ ] 修 1 的"挂载补查"分支本身：UI 上不可与旧监听分支区分（ListView 会提前 build cacheExtent 内
+      离屏子项 → 卡片其实早已 mounted）。phase-61 记的根因假设需修正，见【真机结果】。
+- [ ] 修 2 真机：本轮无资产版本差未露出；同一 `_WarnNote` 的"首启未装"分支已在平板真机渲染正确。
+- [x] 平板侧 phase-61 欠的那一轮全量回归 —— 已补齐（/vi-check、六连、发现开关、mindmap）。
 
 ## 【被什么阻塞】
 
@@ -79,3 +82,22 @@
      等 `refreshCommands` 完成后才下滑到扩展卡 —— 修 1 生效时此刻应弹信任框；
      不弹即说明"弹窗时机已过"的原始症状仍在，判据就是这一步本身。
 - 修 2 复验：本轮无资产变更，挂到下次 `assetVersion` 升级顺带验（或临时抬 `assetVersion` 打探针包，另拍）。
+
+## 真机结果（2026-09-25 00:57–01:3x，小米平板 25053RP5CC / v1.0.2）
+
+- ①②全部执行，细节见 `docs/progress.md` phase-62「平板真机」段。结论：
+  `/vi-check`、六连 + notify、自动发现开关、mindmap fit-content、D15 干净环境弹窗 —— 平板全 PASS；
+  phase-61 欠的那一轮回归补齐。
+- **②的判据设计有缺陷，已修正认知**：ListView 会提前 build cacheExtent 内的离屏子项，
+  所以"停在顶部 → 卡片未 mounted → bump 错过"这一前提在竖屏和横屏下都不成立
+  （两次都是卡片早已 mounted，走监听分支就能看到弹窗，无法归因给补查）。
+  **phase-61 记的根因假设不成立**；真正会让卡片 dispose 的是切走标签页
+  （`main.dart` 用 `pages[_index]`，无 IndexedStack）—— 补查覆盖的正是这条，
+  但它没有可观测差异，只能靠代码路径 + 逻辑测试保证。
+- **设备侧代价（用户已授权，需用户手工恢复）**：三家 API Key 需重录；
+  工作区回到默认 `/storage/emulated/0/Android/data/com.pipocket.pipocket/files`
+  （原 `/storage/emulated/0/AndroidDev` 需重选，`/sdcard/AndroidDev/.pi/extensions/` 里的夹具仍在）；
+  本地会话丢失；主题回到默认亮色。收尾已做：测试夹具从新工作区删除、引擎停止、
+  屏幕旋转设置还原（`accelerometer_rotation=1` / `user_rotation=0`）。
+- 新尾巴四条（mindmap 纵向截断、适配后仍可拖出边界、引擎卡模型文案漂移、
+  扩展卡状态回显跨重启残留）→ 记入 phase-63，见 progress 同段。

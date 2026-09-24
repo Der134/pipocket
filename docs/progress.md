@@ -701,14 +701,48 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
 `export JAVA_HOME="C:/Program Files/Java/jdk-22"`（本机已验证 80.7s 出包）。
 
-### 平板真机（小米平板 25053RP5CC，进行中）
-- v1.0.2 **覆盖安装** Success（不再被 MIUI 拦）；数据全保留（deepseek / moonshotai-cn /
-  opencode-go 三家 Key 仍在）、引擎自动恢复"运行中"、扩展卡"扩展 2 个 · 命令 4 条"正常。
-- `valueimport.ts` 已推进 `/storage/emulated/0/AndroidDev/.pi/extensions/`，待重启引擎验 /vi-check。
-- adb 操作要点（本轮实测）：`uiautomator dump` 的 bounds 就是 `input tap` 的坐标系，
-  但**会随屏幕旋转整体换空间**（2136x3200 ↔ 3200x2136），必须"点前 dump、点后截图"；
-  Git Bash 下 adb 的 `/sdcard/...` 参数会被 MSYS 改写成 Windows 路径 → 需 `MSYS_NO_PATHCONV=1`；
-  `input text` 不认 `%2F`，斜杠要直接 `input text /`。
-- **中断原因**：跑到 `/` 补全那一步时，平板被用户本机使用（视频播放器抢到前台、坐标空间已变），
-  自动化随即停止，不与真人抢设备。剩余：`/uidemo` 六连、mindmap 自适应视觉、发现开关回归、
-  修 1/修 2 的干净环境复验（见 ISSUE-058【被什么阻塞】）。
+### 平板真机（小米平板 25053RP5CC，v1.0.2，2026-09-25 00:57–01:3x）——phase-61 欠的那一轮补齐
+
+覆盖安装 → 数据/三家 Key 保留、引擎自动恢复运行中；随后按用户授权 `pm clear` 做干净环境复验。
+
+- **/vi-check 上屏**：重启引擎后扩展卡"扩展 3 个 · 命令 5 条"，
+  `/uidemo` + `/vi-check` + `/llama` 全列 —— 包别名 shim 在**平板沙盒**同样生效（phase-61 只验过 OPPO）。
+- **`/uidemo` 六连**：`/` 补全 chip 点选 → 填入输入框 → 发送 → select → confirm → input → notify
+  全部弹出并提交；notify 横幅抓到 `uidemo 完成: select=cancelled confirm=true input=(cancelled)`，
+  用量条全程 `$0.0010` 不动 → **零 token 再次实证**；agent 不挂、无超时误报（与 phase-61 平板记录一致）。
+  扩展卡的 `setStatus/setWidget` 回显也在平板上成立（"状态 uidemo：… / --- uidemo widget --- …"）。
+- **自动发现开关**：关 → 重启引擎 → 只剩 `/llama`（inline），项目扩展 0；恢复开 → 重启 → 扩展 3 ✅
+  （设置页扩展组的开关/警告文案在平板渲染正常，phase-61 项 4 补齐）。
+- **修 3 mindmap fit-content**：让模型回一条 3 层 × 5 分支 × 长英文标签（25–35 字符）的树，
+  气泡内**整体缩放到刚好铺满宽度**，右侧无裁切、无需横向平移；框高同时贴合内容
+  （上面那条 Breakfast 小树不再撑出 360dp 空白）。$0.0010 为提问费，渲染零额外 token。
+- **修 1（D15 首启信任弹窗）**：`pm clear` 后两次干净环境（竖屏、横屏）都弹出，
+  路径列表 + 同权限警告 + 「禁用扩展发现 / 是我放的，继续」双按钮齐全，确认后恢复正常。
+  **这是 D15 第一次在平板上验证通过。**
+- ⚠️ **根因假设要修正**（别下轮又按错的找）：ListView 会把 cacheExtent 内的离屏子项提前 build，
+  所以"页面停在引擎页时卡片未 mounted 因而错过 bump"在竖屏和横屏下都**没有复现**；
+  真会 dispose 卡片的是**切走标签页**（`main.dart` 用 `pages[_index]`，无 IndexedStack）。
+  挂载补查正好覆盖这条，但它与旧监听分支在 UI 上不可区分 → 本轮只算"弹窗可用"，
+  不算"补查分支被真机证明"。
+- 修 2 运行态提示条：本轮无资产版本差，未露出；但清数据后首启的"首次使用需先安装引擎资产"
+  提示条走的是同一个 `_WarnNote`，真机渲染正确（半个证据）。
+
+### 本轮抓出的四个新尾巴（记入 phase-63）
+
+1. mindmap 纵向：树高 > `maxHeight`(360dp) 时底部截断，仍需纵向平移 ——
+   是否改 `min(fitW, fitH)` 整体塞进框内（字更小）待用户定视觉标准。
+2. `InteractiveViewer` 适配后仍可把内容拖出边界（`boundaryMargin: 80`）→ 实测根节点左缘被裁约 30px；
+   建议适配后收 boundaryMargin 或 alignment 固定左上。
+3. 引擎卡文案硬编码"默认模型 deepseek-v4-flash · 思考档位 off"，实际会话是 v4.1-flash / low → 漂移。
+4. 扩展卡的"状态 uidemo"回显在引擎重启后仍保留上一轮旧值 → 误导，应在 restart 时清。
+
+### adb 操作要点（本轮实测，踩坑记录）
+
+- `uiautomator dump` 的 bounds 就是 `input tap` 的坐标系，但**随屏幕旋转整体换空间**
+  （2136x3200 ↔ 3200x2136）→ 每次点前重 dump、点后截图核对；目测像素必翻车。
+- 弹窗打开时 dump 只剩对话框窗口 → **不能**用"页面节点不在 dump 里"推断"widget 未 mounted"。
+- Git Bash 把 adb 的 `/sdcard/...` 参数改写成 Windows 路径（push 和 `uiautomator dump` 都中招）
+  → 每条命令先 `export MSYS_NO_PATHCONV=1`（每个 Bash 调用是新 shell，要重复设）。
+- `input text` 不认 `%2F`（会原样打进输入框），斜杠直接 `input text /`；空格可 `'...'` 引号包住。
+- 输入法打开时第一次点发送键常常只是收键盘 → 需再点一次（或改用回车键）。
+- `KEYCODE_BACK` 两次会直接退出 App（PopScope 先 moveTaskToBack），别拿它收键盘。
