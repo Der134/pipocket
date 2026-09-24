@@ -327,6 +327,8 @@ class _SettingsPageState extends State<SettingsPage> {
               padding: const EdgeInsets.all(10),
               child: SingleChildScrollView(
                 reverse: true, // 流式输出：始终看到最新一行
+                // phase-62 修复：同引擎页自检面板——嵌套竖向滚动吞外层手势，禁掉。
+                physics: const NeverScrollableScrollPhysics(),
                 child: SelectableText(
                   _cliLog.join('\n'),
                   style: TextStyle(

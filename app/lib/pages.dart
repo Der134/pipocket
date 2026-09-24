@@ -147,24 +147,21 @@ class _ConnectPageState extends State<ConnectPage> {
               // ISSUE-022 首启引导 / ISSUE-032 升级提示：给出明确下一步，消灭"点了没反应"
               if (notReady) ...[
                 const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: p.warn.withValues(alpha: .12),
-                    borderRadius: BorderRadius.circular(p.radius),
-                  ),
-                  child: Row(children: [
-                    Icon(Icons.info_outline, size: 17, color: p.warn),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(
-                        needsUpdate
-                            ? '本 APK 内嵌的引擎已升级（与已安装资产版本不一致），'
-                              '请点下方「重装引擎资产」更新（约 60MB，从 APK 内解压，不联网）。'
-                            : '首次使用需先安装引擎资产（约 60MB，从 APK 内解压，不联网）。',
-                        style: TextStyle(fontSize: 12, color: p.onSurface, height: 1.5))),
-                  ]),
-                ),
+                _WarnNote(
+                    // ISSUE-032：版本不一致与"从未安装"是两种状态，文案必须区分。
+                    text: needsUpdate
+                        ? '本 APK 内嵌的引擎已升级（与已安装资产版本不一致），'
+                          '请点下方「重装引擎资产」更新（约 60MB，从 APK 内解压，不联网）。'
+                        : '首次使用需先安装引擎资产（约 60MB，从 APK 内解压，不联网）。'),
+              ],
+              // phase-62 修 2：needsUpdate 此前只在停止态露出（ISSUE-045 把提示条收进
+              // notReady 分支）。引擎跑着的时候资产同样可能已过期，但换 APK 不会热更新 ——
+              // 必须在运行态就说清"这次跑的是旧资产、重装要停引擎"，否则用户以为已经升过级。
+              if (needsUpdate && busy) ...[
+                const SizedBox(height: 10),
+                const _WarnNote(
+                    text: '本 APK 内嵌的引擎已升级：当前运行的是旧资产，'
+                        '需停止引擎后「重装引擎资产」，下次启动才生效。'),
               ],
               // ISSUE-045：引擎跑起来后安装提示就过时了，只在停止态显示。
               if (_installMsg.isNotEmpty && !busy) ...[
@@ -219,6 +216,32 @@ class _ConnectPageState extends State<ConnectPage> {
         const SizedBox(height: 20),
         const _EngineProbeTile(),
       ],
+    );
+  }
+}
+
+/// ISSUE-022/032 + phase-62：引擎资产提示条。首启未装、停止态版本落后、
+/// 运行态版本落后三处共用同一种形态（复用前它们是三段一样的 BoxDecoration）。
+class _WarnNote extends StatelessWidget {
+  const _WarnNote({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = PaletteScope.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: p.warn.withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(p.radius),
+      ),
+      child: Row(children: [
+        Icon(Icons.info_outline, size: 17, color: p.warn),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text,
+            style: TextStyle(fontSize: 12, color: p.onSurface, height: 1.5))),
+      ]),
     );
   }
 }
@@ -486,6 +509,10 @@ class _EngineProbeTileState extends State<_EngineProbeTile> {
             child: SingleChildScrollView(
               scrollDirection: Axis.vertical,
               reverse: true,
+              // phase-62 修复：嵌套竖向可滚动区会吞外层 ListView 的上拉手势
+              // （reverse 恒在底部 → 永远"到头"），手机上引擎页拉到底就卡死。
+              // 面板只负责展示尾部日志（完整日志在诊断包），禁手势滚动。
+              physics: const NeverScrollableScrollPhysics(),
               child: Text(
                 probe.log.isEmpty ? '点击「运行」在 App 沙盒内测试 node 执行链路。\nstdout/stderr 将在此显示。'
                     : probe.log.join('\n'),
@@ -931,6 +958,7 @@ class _ExtCommandsCard extends StatefulWidget {
 class _ExtCommandsCardState extends State<_ExtCommandsCard> {
   final _svc = EngineService.instance;
   StreamSubscription<ExtUiRequest>? _sub;
+  bool _trustChecking = false; // phase-62 修 1：挂载补查 + 版本监听可能同帧触发
 
   @override
   void initState() {
@@ -940,45 +968,55 @@ class _ExtCommandsCardState extends State<_ExtCommandsCard> {
     });
     // ISSUE-056（D15）：首次检测到扩展时一次性信任确认（扩展与 pi 同权限）。
     _svc.commandsVersion.addListener(_maybeTrustPrompt);
+    // phase-62 修 1：本卡在引擎页 ListView 折叠线以下时根本不 mounted，监听也就没注册；
+    // 若 refreshCommands 恰好早于卡片挂载，那一轮的版本变化就没人接 → 弹窗错过一次。
+    // 挂载后按**当前**状态主动补查一次，弹窗不再依赖"变更发生时恰好在线"。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeTrustPrompt());
   }
 
   Future<void> _maybeTrustPrompt() async {
-    final exts = {
-      for (final c in _svc.piCommands)
-        if (c['source'] == 'extension')
-          ((c['sourceInfo'] as Map?)?['path'] as String? ?? '?')
-    };
-    if (exts.isEmpty) return;
-    final sp = await SharedPreferences.getInstance();
-    if (sp.getBool('ext_trust_ack') == true) return;
-    await sp.setBool('ext_trust_ack', true);
-    if (!mounted) return;
-    showDialog<void>(
-      context: context,
-      builder: (bc) => AlertDialog(
-        title: const Text('检测到项目扩展', style: TextStyle(fontSize: 15.5)),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final e in exts)
-            Text(e, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12)),
-          const SizedBox(height: 8),
-          const Text('扩展与 pi 同权限：可读工具调用、文件与 App 内 API Key。'
-              '如非本人放置，请禁用扩展发现。',
-              style: TextStyle(fontSize: 12.5, height: 1.5)),
-        ]),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(bc);
-              await SettingsManager.instance
-                  .setEngineFlag('--no-extensions', true);
-            },
-            child: const Text('禁用扩展发现'),
-          ),
-          FilledButton(onPressed: () => Navigator.pop(bc), child: const Text('是我放的，继续')),
-        ],
-      ),
-    );
+    if (_trustChecking) return; // 监听与挂载补查可能同帧触发，别弹两次
+    _trustChecking = true;
+    try {
+      final exts = {
+        for (final c in _svc.piCommands)
+          if (c['source'] == 'extension')
+            ((c['sourceInfo'] as Map?)?['path'] as String? ?? '?')
+      };
+      if (exts.isEmpty) return;
+      final sp = await SharedPreferences.getInstance();
+      if (sp.getBool('ext_trust_ack') == true) return;
+      await sp.setBool('ext_trust_ack', true);
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (bc) => AlertDialog(
+          title: const Text('检测到项目扩展', style: TextStyle(fontSize: 15.5)),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final e in exts)
+              Text(e, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 8),
+            const Text('扩展与 pi 同权限：可读工具调用、文件与 App 内 API Key。'
+                '如非本人放置，请禁用扩展发现。',
+                style: TextStyle(fontSize: 12.5, height: 1.5)),
+          ]),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(bc);
+                await SettingsManager.instance
+                    .setEngineFlag('--no-extensions', true);
+              },
+              child: const Text('禁用扩展发现'),
+            ),
+            FilledButton(onPressed: () => Navigator.pop(bc), child: const Text('是我放的，继续')),
+          ],
+        ),
+      );
+    } finally {
+      _trustChecking = false;
+    }
   }
 
   @override
