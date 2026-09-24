@@ -634,3 +634,31 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
   mermaid A→B→C 矢量流程图上气泡（**超越桌面字符画**）；$0.0008 为提问本身费用，渲染零额外 token。
 - 遗留（下期）：mindmap 语法（flutter_mermaid 不支持，走 markdown 大纲→自绘树）、display 堆叠分式、
   ISSUE-056 尾项（设置页扩展区/信任弹窗/`/`补全 UI/包别名 shim/平板回归）。
+
+## phase-61（2026-09-24 18:5x–19:0x，无设备窗口）四件全做 + APK 备妥
+
+- **包别名 shim**：资产内 `node_modules/@earendil-works/pi-coding-agent/`（re-export → dist/index.js），
+  **assetVersion 5**。本地实测：值导入扩展 `vi-check`（`import { getAgentDir }`）加载成功、stderr 干净
+  ——ISSUE-056 前置疑问（jiti 值导入解析）就此关闭。
+- **渲染层三期 mindmap**：`mindmap_render.dart`（缩进树解析，含同级回退栈修正）+
+  `mindmap_view.dart`（横向树 CustomPainter：贝塞尔连线、分层配色、InteractiveViewer 缩放）。
+  ```mindmap 或 ```mermaid 内以 mindmap 开头都路由到自绘树；解析失败回退代码块。
+- **`/` 补全合并 pi 命令**：补全条第二组次级色 chip（get_commands 缓存，commandsVersion 驱动重绘）。
+- **设置页扩展区（D12/13）+ 信任弹窗（D15）**：`engineExtensions()` 存 engine_args.json `extensions` 列表
+  → 启动拼 `--extension <path>`；「自动发现扩展」开关写 `--no-extensions`；安全告警文案落地；
+  首次检测到扩展一次性弹窗（SharedPreferences `ext_trust_ack`，可一键禁用）。
+- 闸门：analyze 零告警、逻辑测试 **11/11**（新增 mindmap 10 项）。
+- **APK 备妥**：`releases/pipocket-v1.0.1-arm64-release.apk`（55.9MB）。
+- 装机验收清单见本文件「phase-61 待装机验收」小节（下）。
+
+### phase-61 待装机验收（用户回来连机后按序做）
+1. 装 v1.0.1 → 引擎页出现「引擎已更新，需重装资产」（assetVersion 4→5）→ 重装 → 启动。
+2. 引擎页「扩展与命令」卡：工作区放 uidemo.ts 后重启 → 显示 `/uidemo`；**首次应弹信任对话框**
+   （清 App 数据或换设备可复现；已 ack 过的设备不再弹）。
+3. 聊天页输入 `/` → 补全条出现次级色 `/uidemo` chip → 点选 → 发送 → 对话框链（已验过，回归即可）。
+4. 设置页 → 「扩展（重启引擎生效）」组：添加/删除路径、关「自动发现」→ 重启引擎 → 卡上扩展数=0。
+5. 让模型回一条 mindmap（提示词：`Reply a mermaid mindmap about fruit with 3 levels`）→
+   **气泡内应出现可缩放的横向树**（桌面 TUI 没有此能力，属超越项，视觉标准由用户定）。
+6. 值导入扩展回归：把 `_scratch/ext-test/.pi/extensions/valueimport.ts` 推进工作区 →
+   卡上出现 `/vi-check`（证明 shim 在安卓沙盒同样生效）。
+7. 平板侧全量回归（phase-56~60 均只 OPPO 复验过 mindmap 以外的项，平板欠一轮）。
