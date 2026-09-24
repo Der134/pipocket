@@ -11,7 +11,7 @@ library;
 
 import 'dart:convert' show LineSplitter;
 
-enum MdKind { heading, para, code, quote, list }
+enum MdKind { heading, para, code, quote, list, math }
 
 class MdBlock {
   const MdBlock(this.kind, this.text, {this.level = 0, this.info = ''});
@@ -40,7 +40,9 @@ List<MdBlock> parseMarkdown(String src) {
 
   void flushPara() {
     if (para.isEmpty) return;
-    out.add(MdBlock(MdKind.para, para.join('\n')));
+    final joined = para.join('\n');
+    final dm = displayMathOf(joined);
+    out.add(dm == null ? MdBlock(MdKind.para, joined) : MdBlock(MdKind.math, dm));
     para = [];
   }
 
@@ -120,7 +122,7 @@ String? _listItem(String line) {
 
 // ── 行内解析 ────────────────────────────────────────────────────────
 
-enum InlineKind { text, bold, italic, boldItalic, code, link, strike }
+enum InlineKind { text, bold, italic, boldItalic, code, link, strike, math }
 
 class InlineSeg {
   const InlineSeg(this.kind, this.text, [this.url = '']);
@@ -151,6 +153,20 @@ List<InlineSeg> parseInline(String s) {
   var i = 0;
   while (i < s.length) {
     final c = s[i];
+    // 数学式：$...$（渲染层二期）。护栏：内容非空、不以空格开头/结尾 ——
+    // 避免 "US$100 和 $200" 这类货币文本被误配成 math。
+    if (c == r'$') {
+      final end = s.indexOf(r'$', i + 1);
+      if (end > i + 1) {
+        final inner = s.substring(i + 1, end);
+        if (inner.isNotEmpty && !inner.startsWith(' ') && !inner.endsWith(' ') && !inner.contains(r'$')) {
+          flush();
+          out.add(InlineSeg(InlineKind.math, inner));
+          i = end + 1;
+          continue;
+        }
+      }
+    }
     if (c == '`') {
       final end = s.indexOf('`', i + 1);
       if (end > i + 1) {
@@ -212,5 +228,12 @@ List<InlineSeg> parseInline(String s) {
   return out;
 }
 
-/// 行内码/链接等是否值得走富文本路径；纯文本快速判定（含 `*_~[` 才解析）。
-bool hasInlineMarkup(String s) => RegExp(r'[`*_~\[]').hasMatch(s);
+/// 行内码/链接/公式等是否值得走富文本路径；纯文本快速判定（含 `` `*_~[$ `` 才解析）。
+bool hasInlineMarkup(String s) => RegExp(r'[`*_~[$]').hasMatch(s);
+
+/// 整段是否为 `$$...$$` 显示公式（渲染层二期：单独成块、居中）。
+String? displayMathOf(String para) {
+  final m = RegExp(r'^\$\$(.+)\$\$$', dotAll: true).firstMatch(para.trim());
+  final inner = m?.group(1)?.trim();
+  return (inner == null || inner.isEmpty) ? null : inner;
+}

@@ -621,3 +621,16 @@ pi 对裸名字的处理正是「相对 cwd 的 local 路径」（ISSUE-023 已�
 - Flutter：**未安装** → 批次2开工前安装（下载 stable SDK 解压 + 配置 android-sdk 路径）
 - git：不在 PATH → 使用 pi 自带 `C:\Users\12648\.pi\agent\win-git-bash\bin\git.exe`（2.55.0）
 - 模拟器：本机无 → 用户已允许，直接用真机测试
+
+## phase-60（2026-09-24 18:4x）渲染层二期：LaTeX→Unicode + mermaid 本地出图
+
+- `latex_render.dart`：6 张符号表自 pi-tui latex.js 机械转换（extract_latex2.py），渲染器为行内模式移植
+  （frac/sqrt/脚本/hat/mathbb/text/left-right，未知→null 回退原文，吃空格行为与桌面一致 latex.js:696）。
+- `markdown_render/view`：`$..$` 行内式（货币文本护栏）、`$$..$$` 成块居中、```mermaid → flutter_mermaid
+  CustomPainter 矢量出图，解析失败 errorBuilder 回退代码块。新增依赖 flutter_mermaid ^0.1.0（纯 Dart 零三方依赖，
+  2026-09-24 用户拍板放开第三方后首个引入；LICENSE 见包内）。
+- 测试：latex 20 项 + markdown math 4 项，10/10 全绿；analyze 零告警。
+- **OPPO 真机验收 PASS**：deepseek 回复的求根公式渲染为 `x = (-b ±√(b² - 4ac))/2a`，
+  mermaid A→B→C 矢量流程图上气泡（**超越桌面字符画**）；$0.0008 为提问本身费用，渲染零额外 token。
+- 遗留（下期）：mindmap 语法（flutter_mermaid 不支持，走 markdown 大纲→自绘树）、display 堆叠分式、
+  ISSUE-056 尾项（设置页扩展区/信任弹窗/`/`补全 UI/包别名 shim/平板回归）。

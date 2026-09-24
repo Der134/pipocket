@@ -56,9 +56,14 @@ void main() {
   check(parseInline('普通文本').single.text == '普通文本' && !hasInlineMarkup('普通文本'),
       '纯文本快速路径');
 
-  // LaTeX/mermaid 透传（一期不渲染，与桌面回退行为一致）
-  final tex = parseMarkdown(r'公式 $E=mc^2$ 原样');
-  check(tex.single.text == r'公式 $E=mc^2$ 原样', 'LaTeX 透传');
+  // ── 二期：数学式识别 ─────────────────────────────────────────────
+  final tex = parseInline(r'其中 $E=mc^2$ 著名');
+  check(tex.length == 3 && tex[1] == const InlineSeg(InlineKind.math, r'E=mc^2'), '行内 math 段');
+  check(parseInline(r'价格 US$100 和 $200 元').every((x) => x.kind == InlineKind.text),
+      '货币文本不误配');
+  final dm = parseMarkdown('前面\n\n' r'$$\int x dx$$' '\n\n后面');
+  check(dm.any((b) => b.kind == MdKind.math && b.text == r'\int x dx'), 'display math 成块');
+  check(displayMathOf(r'$\pi$') == null && displayMathOf(r'$$\pi$$') == r'\pi', 'displayMathOf 判定');
 
   if (failures > 0) {
     print('\nmarkdown_render_test: $failures 个失败');

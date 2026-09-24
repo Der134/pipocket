@@ -3,7 +3,9 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_mermaid/flutter_mermaid.dart';
 
+import 'latex_render.dart';
 import 'markdown_render.dart';
 
 /// 助手正文的 markdown 视图。base 为正文基准样式（沿用聊天页字号/行高/颜色）。
@@ -36,24 +38,21 @@ class MarkdownView extends StatelessWidget {
                   style: base,
                 ),
               ),
-            MdKind.code => Container(
-                width: double.infinity,
-                margin: const EdgeInsets.symmetric(vertical: 6),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SelectableText(
-                    b.text,
-                    style: base.copyWith(
-                        fontFamily: 'monospace',
-                        fontSize: (base.fontSize ?? 14) - 1,
-                        height: 1.5),
-                  ),
-                ),
+            MdKind.code => b.info.toLowerCase() == 'mermaid'
+                // 渲染层二期：流程图/时序图本地出图（flutter_mermaid，纯 Dart 零依赖）。
+                // 解析失败 → errorBuilder 回退为代码块（与桌面 mermaid off/不支持时一致），
+                // 全程零 token：图是客户端画的，模型只产文本。
+                ? MermaidDiagram(
+                    code: b.text,
+                    errorBuilder: (context, error) => _codeBlock(cs, b.text, base),
+                  )
+                : _codeBlock(cs, b.text, base),
+            MdKind.math => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: SelectableText(
+                    renderLatex(b.text) ?? '\$\$${b.text}\$\$',
+                    textAlign: TextAlign.center,
+                    style: base.copyWith(fontStyle: FontStyle.italic)),
               ),
             MdKind.quote => Container(
                 margin: const EdgeInsets.symmetric(vertical: 4),
@@ -86,6 +85,27 @@ class MarkdownView extends StatelessWidget {
     );
   }
 
+  /// 围栏代码块（含 mermaid 解析失败的回退形态）。
+  static Widget _codeBlock(ColorScheme cs, String text, TextStyle base) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SelectableText(
+            text,
+            style: base.copyWith(
+                fontFamily: 'monospace',
+                fontSize: (base.fontSize ?? 14) - 1,
+                height: 1.5),
+          ),
+        ),
+      );
+
   static TextSpan _inline(String s, TextStyle base) {
     if (!hasInlineMarkup(s)) return TextSpan(text: s, style: base);
     return TextSpan(
@@ -111,6 +131,9 @@ class MarkdownView extends StatelessWidget {
                     color: const Color(0xFF58A6FF), decoration: TextDecoration.underline)),
             InlineKind.strike => TextSpan(
                 text: seg.text, style: const TextStyle(decoration: TextDecoration.lineThrough)),
+            InlineKind.math => TextSpan(
+                text: renderLatex(seg.text) ?? '\$${seg.text}\$',
+                style: const TextStyle(fontStyle: FontStyle.italic)),
             InlineKind.text => TextSpan(text: seg.text),
           },
       ],
