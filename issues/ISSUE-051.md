@@ -166,3 +166,24 @@ Termux 退后台 **5~25 秒**就被冻结，冻结期间 `startForegroundService
 里的 `log_level` 从 1 改成 2（debug 版可 `run-as` 直接改）才会打全。
 教训：**给 Termux 写任何自测脚本，`-a com.termux.RUN_COMMAND` 不能省**，
 且"没日志"不等于"没执行"，先确认日志级别。
+
+### 2c）放行后手机端端到端 PASS（2026-09-25 03:33–03:39）
+
+用户在系统设置给（重装后的）Termux 放行后台活动后，Hans 的行为从"丢弃"变成"按需解冻"：
+
+```
+03:33:03.330 OplusHansManager: unfreeze uid: 10493 com.termux pids: [10571] reason: StartService
+03:33:03.333 Termux.RunCommandService: onStartCommand     ← 桥的投递到了
+03:33:03.351 Termux.TermuxService: onStartCommand         ← 第二跳（真正执行）也到了
+03:33:03     === android-build 2026-09-25 03:33:03 ===    ← build.log 头部与 onStartCommand 同秒
+03:33:13.332 OplusHansManager: freeze uid: 10493 com.termux pids: [10571, 13820, 14054]
+```
+
+链路：**聊天里一句话 → pi 的 bash 工具发 TERMUX_RUN → 接收器 → RunCommandService →
+android-build.sh 七步 → `build/app-debug.apk`(672KB) → `INSTALL_APK` 广播 → 系统安装器 →
+`com.example.myapp` 装好并启动**（firstInstallTime 03:37:56，界面 "KOTLIN · ON-DEVICE · BUILD"）。
+
+⚠️ 但手机上还剩一个真实体验问题：构建跑到第 5~6 步时 Hans **又把它冻住了**（连 bash/java 子进程
+一起），构建是**暂停而不是失败**——把 Termux 切回前台后 15 秒内跑完 `[7/7] apksigner` → `BUILD OK`。
+所以手机侧操作规范写进 skill：**触发构建后把 Termux 留在前台直到 `last_exit` 出现**，
+否则一条 Kotlin 构建（正常 30~120 秒）会挂在那里看起来像卡死。

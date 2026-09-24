@@ -780,6 +780,12 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
    → 系统安装器 → 装好启动（"KOTLIN · ON-DEVICE · BUILD"）。`aapt2` Termux repo 无包，
    手机的 Gradle 路线仍缺这一环。
 4. 引擎沙箱内没有 `bash`（exit 127），给 AI 的指令要写 `sh <file>` 或直接 `am` 命令。
+5. **用户放行后台后，手机端端到端整链 PASS**（03:33–03:39）：聊天一句话 → pi 的 bash 工具发
+   TERMUX_RUN → `unfreeze … reason: StartService` → `RunCommandService.onStartCommand` →
+   `TermuxService` → `android-build.sh` 七步 → 672KB APK → `INSTALL_APK` → 系统安装器 →
+   `com.example.myapp` 装上并启动。残留体验问题：构建跑到第 5~6 步 Hans 会**再冻一次**，
+   构建暂停（不是失败），切回 Termux 前台十几秒跑完 → skill 已要求"触发后把 Termux 留在前台"。
+   另：手机 Termux 现为**平板同款 debug 包**（`run-as` 可用，便于排错），`log_level` 设为 2。
 
 ### adb 操作要点（本轮新增）
 

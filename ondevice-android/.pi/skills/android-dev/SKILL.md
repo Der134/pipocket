@@ -43,6 +43,11 @@ am broadcast --user 0 -n com.pipocket.pipocket/.TermuxBridgeReceiver -a com.pipo
      不排队、把 Termux 唤回前台也不会补发。唯一解是请用户到
      设置 → 电池 / 应用启动管理 给 Termux 开「允许后台活动 + 自启动」，然后重跑这条广播。
      别反复重试，也别自己 `sleep` 等它。
+   - **放行之后手机上还剩一步要盯**：放行只是让 Hans 在收到 StartService 时解冻
+     （logcat 里 `unfreeze … reason: StartService`），但构建跑到第 5~6 步它**会再冻一次**，
+     连 bash/java 子进程一起挂起 —— 构建是**暂停不是失败**，把 Termux 切回前台十几秒就继续跑完。
+     所以手机上触发构建后要先告诉用户：「这一两分钟把 Termux 留在前台别切走」，
+     再轮询 `last_exit`。平板（HyperOS）没这个问题。
    - 你自己（引擎的 bash 工具）跑在 App 进程里，**没有 `bash`，只有 `/system/bin/sh`**：
      广播命令直接执行，或 `sh <脚本文件>`；写 `bash xxx.sh` 会 exit 127。
    - **bridge.log 里出现 `SecurityException ... without permission com.termux.permission.RUN_COMMAND`**：
