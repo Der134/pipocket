@@ -190,3 +190,18 @@ RPC 模式下 `ctx.mode == "rpc"` 且 `ctx.hasUI == true`（dialog 与 fire-and-
 （issue 原文就标注"开工第一步真机实测"）；③ `@earendil-works/pi-coding-agent` 包别名缺失（re-export shim 未打）；
 ④ 加载失败静默 —— 恰好是 D14「已加载 N 个扩展」可见性要做的事，**本轮实测证明了它的必要性**。
 排查抓手：引擎页「导出诊断包」（pages.dart:348）→ 看 stderr 里的资源告警。
+
+## 【验收回填】phase-59（2026-09-24 18:2x，OPPO PMA110 真机，零 token 全程）
+
+- **扩展加载根因双杀**：① 信任开关是 UI 摆设（不传 --approve）→ 已接真（默认信任、可关 --no-approve）；
+  ② 夹具放错目录（引擎 cwd 是工作区子目录）。修复后引擎页卡显示「扩展 2 个 · 命令 2 条 · /uidemo ← …」。
+  **jiti 在安卓沙盒加载 TS 扩展实测可用**（issue 前置疑问之一就此关闭；包别名 shim 本轮未需要——
+  夹具只用 type import，值导入场景仍留 ISSUE-056 尾项）。
+- **对话框链全通**：/uidemo → select 底部表（选项A）→ confirm（是）→ input（hi-from-adb）→
+  notify SnackBar「uidemo 完成: select=选项A confirm=true input=hi-from-adb」。截图 _scratch/oppo-14~18。
+- **setStatus/setWidget 上屏**：引擎页卡显示「状态 uidemo: select=选项A」+ widget 三行。
+- **E17 转发修正**（真机抓出的设计缺陷）：扩展命令 response 要等对话框答完，同步 await 30s 必误报超时 →
+  改 rpcNoWait + onDone 兜底。修后无假错误。
+- **零 token 实证**：全程上下文 0.00% · $0.0000 · 0 条 —— 符合 PRD §0。
+- 未做（留下轮）：D12-13 设置页扩展文件区/禁用开关、D15 信任弹窗、`/` 自动补全 UI、setTitle 专卡、
+  值导入扩展的包别名 shim、平板侧回归（设备已带走）。

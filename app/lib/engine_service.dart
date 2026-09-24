@@ -449,6 +449,20 @@ class EngineService {
     return r as Map<String, dynamic>;
   }
 
+  /// 发出命令但**不同步等响应**：扩展命令（如带对话框的 /uidemo）的 response
+  /// 要等所有对话框被用户答完才回来，同步 await 必然"超时"误报（OPPO 真机实测）。
+  /// 响应到达后经 [onDone] 异步交付（含失败帧），调用方自行决定如何提示。
+  void rpcNoWait(Map<String, dynamic> cmd, {void Function(Map<String, dynamic>)? onDone}) {
+    if (!isRunning) throw const RpcException('引擎未运行');
+    final id = 'r${++_seq}';
+    final c = Completer<dynamic>();
+    _pending[id] = c;
+    _proc!.stdin.writeln(jsonEncode({...cmd, 'id': id}));
+    if (onDone != null) {
+      c.future.then((r) => onDone(r as Map<String, dynamic>)).catchError((Object _) {});
+    }
+  }
+
   /// 停止引擎：先发 abort 命令让 pi 优雅退出，然后 kill 进程，最后关闭前台 Service。
   Future<void> stop() async {
     _userStopped = true; // ISSUE-031：用户主动停止 → 不触发崩溃自愈

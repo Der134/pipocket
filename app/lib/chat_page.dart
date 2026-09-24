@@ -17,6 +17,7 @@ import 'dir_picker.dart';
 import 'engine_service.dart';
 import 'extension_ui.dart';
 import 'local_commands.dart';
+import 'markdown_view.dart';
 import 'scroll_follow.dart';
 import 'session_manager.dart';
 import 'settings_manager.dart';
@@ -584,11 +585,14 @@ class _ChatPageState extends State<ChatPage>
         final hit = _svc.piCommands.any((c) => c['name'] == cmd.name);
         if (hit) {
           final msg = '/${cmd.name}${cmd.arg.isNotEmpty ? ' ${cmd.arg}' : ''}';
-          try {
-            await _svc.rpc({'type': 'prompt', 'message': msg});
-          } catch (e) {
-            _note('转发 `$msg` 失败：${friendlyError(e.toString())}');
-          }
+          // 不 await 响应：扩展命令的 response 要等它所有对话框被答完才回，
+          // 同步等会把"用户还没选"误报成"命令超时"（OPPO 真机实测）。
+          // 失败改由响应帧的 onDone 兜底检出并回显。
+          _svc.rpcNoWait({'type': 'prompt', 'message': msg}, onDone: (r) {
+            if (r['success'] != true && mounted) {
+              _note('转发 `$msg` 失败：${r['error'] ?? '未知错误'}');
+            }
+          });
           return true;
         }
         // 关键：未知命令**不发模型**。发了既没效果又花钱，是最坏的一种"静默失败"。
@@ -1271,10 +1275,13 @@ class _ChatPageState extends State<ChatPage>
                   output: b.output.isEmpty ? '（运行中）' : b.output,
                   running: b.runningTool,
                 ),
-              // ISSUE-025：正文用 visible —— 打字机揭示到哪就渲染到哪
+              // ISSUE-025：正文用 visible —— 打字机揭示到哪就渲染到哪。
+              // 渲染层一期：markdown 子集本地渲染（零 token，对齐桌面 TUI）。
               _ => Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: SelectableText(b.visible, style: TextStyle(fontSize: 15, height: 1.75, color: p.onSurface)),
+                  child: MarkdownView(
+                      source: b.visible,
+                      base: TextStyle(fontSize: 15, height: 1.75, color: p.onSurface)),
                 ),
             },
           const SizedBox(height: 8),
