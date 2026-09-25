@@ -186,7 +186,8 @@ O3 长时间稳定性首轮实测（2026-09-23，**已完成**，phase-49）：
 | ISSUE-058 | phase-61 尾巴三件：信任弹窗错过一次（挂载补查）/ 运行态资产过期提示条 / mindmap 超宽自动 fit-content（布局拆成纯 Dart 可单测） | 无 ✅ **平板真机 PASS**（v1.0.2：/vi-check + 六连 + 发现开关 + mindmap 自适应 + D15 干净环境弹窗）；修 2 待下次资产升级露出；补查分支无 UI 可观测差异（根因假设已修正，见 issue 真机结果） |
 | ISSUE-059 | phase-63（渲染层）尾巴：mindmap 纵向被裁 + 适配后仍可拖出边界 + 引擎卡模型文案硬编码 + 扩展卡状态回显跨重启残留 | 无 ✅ **4 条全闭环，平板 v1.0.4/v1.0.5 真机 PASS**（phase-63/65） |
 | ISSUE-060 | compact 效果不可观测：回执缺 tokens 差值 + 上下文占比不降 + "上下文 X%"整段消失 | 无 ⚠️ **回执/占位/超时已修（phase-66），但真机回执证据 phase-67 撤回**：小会话那条是假成功（pi 返回 `Nothing to compact`）；收益不可证；不再作为卖点。详见 `ISSUE-060.md` |
-| ISSUE-061 | compact 大会话 >10 分钟无响应：**provider 侧摘要请求 stall**（pi 流程本地 mock 697ms 无挂点；每次尝试等 `httpIdleTimeoutMs=300s`、重试 3 次 → 最坏 ≈20min 才报错）；App 已修 `success` 判定 | 无 ✅ **根因定性（phase-67）**；Phase 4 诊断版 APK + 跨供应商对照待平板空闲（已获用户同意）。详见 `ISSUE-061.md` |
+| ISSUE-061 | compact 大会话 >10 分钟无响应：**provider 侧摘要请求 stall**（pi 流程本地 mock 697ms 无挂点；每次尝试等 `httpIdleTimeoutMs=300s`、重试 3 次 → 最坏 ≈20min 才报错）；App 已修 `success` 判定 | 无 ✅ **根因定性（phase-67）**；v1.0.6 真机已验证 success 修复与设置写入（证据 D）。Phase 4 诊断版 APK + 跨供应商/跨模型对照待平板空闲。详见 `ISSUE-061.md` |
+| ISSUE-062 | 设置页数值行保存不生效（`_editInt` → `setNested`；keepRecentTokens/reserveTokens 真机 4 次复现未写盘，下拉框 `setValue` 对照正常） | 需平板复验；代码侧定位可离线（`_editInt` 返回值 vs `setNested` 抛错）。详见 `ISSUE-062.md` |
 
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
 多会话并行（pi 单 runtime 不支持）。

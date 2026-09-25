@@ -1019,3 +1019,15 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
 - 设备凭证被外部清到只剩 `opencode-go` → deepseek 官方跨供应商对照阻塞（需用户补 key）。
 - 事故与更正：自动化中一条 `/uidemo` 被当普通消息发出，触发一次真实模型回合
   （bash grep，已点停止中止；会话 +8 条、约 +$0.005）。已向用户说明。
+
+## phase-70（2026-09-25 15:0x–18:0x）跨模型 compact 对照准备失败 → 发现 ISSUE-062
+
+- 目标（用户确认）：临时调小 `compaction.keepRecentTokens`（设置页数值行）让现有会话
+  可压缩 → 在平板上用两个 opencode-go 模型对照 compact（并顺带 E2E 验证 30s 超时）。
+- 结果：**数值行保存不生效**——`keepRecentTokens` 三次、`reserveTokens` 一次（其中 2 次
+  保存前 uiautomator dump 确认输入框已是新值），对话框关闭但 `settings.json` 无任何
+  `compaction` 键；对照下拉框（`setValue`）与 engine_args 写入均正常。新建
+  **ISSUE-062** 记录复现矩阵与定位建议。
+- 因该阻塞 + 用户收回设备：跨模型 compact 对照未执行；ISSUE-061 Phase 4 仍挂起。
+- 收尾：HTTP 空闲超时已恢复「5 分钟（默认）」并重启引擎（pid 32267→后一次重启）；
+  测试截图已清理（含一张键盘剪贴板含 key 的截图已删）。
