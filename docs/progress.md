@@ -1,7 +1,7 @@
 # PiPocket 进度表
 
 > 当前代码基线：**phase-66（ISSUE-059 #3/#4 + ISSUE-060，2026-09-25）**；
-> 交付 APK `releases/pipocket-v1.0.5-arm64-release.apk`（58,586,162 B，v1.0.5/105）。
+> 交付 APK `releases/pipocket-v1.0.5-arm64-release.apk`（58,586,182 B，v1.0.5/105）。
 > ⚠️ 纪律漏项：phase-51~55（设备端 Kotlin/Gradle/Compose，ISSUE-052~055）未在本表登记，仅 git log 与 issues 有记录。
 > 每 issue / 阶段一 commit（`phase-XX: 描述`），完成后在本表记录 PASS/FAIL 与 commit hash。
 > 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-50）；本文件是过程与真机明细。
@@ -900,7 +900,7 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
 - **占位不消失**：拿不到 `contextUsage` 时渲染 `上下文 —`，整段不再消失。
 - **超时放宽**：compact RPC `180s → 10min`（实测 ~30k 会话一次 compact 要数分钟，
   旧值会在 pi 已成功并计费后才报"压缩失败"，回执永远看不到）。
-- 闸门：`dart analyze` 零问题、逻辑测试 13/13；release v1.0.5/105（58,586,162 B，
+- 闸门：`dart analyze` 零问题、逻辑测试 13/13；release v1.0.5/105（58,586,182 B，
   同签名 `450abf95…0b556`），已覆盖 `releases/` 并装平板。
 
 ### 真机验收（v1.0.5）
