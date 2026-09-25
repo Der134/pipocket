@@ -211,9 +211,15 @@ class ExtensionUiBridge {
 
   /// 引擎停止/崩溃自愈前调用：所有未答对话框统一回 cancelled，
   /// 否则扩展侧的 await 永远挂着（协议文档明示 input/editor 无超时会永久等）。
+  /// ISSUE-059 #4：同时清掉落点状态 —— 新引擎还没跑，卡片不能还显示上一轮
+  /// 扩展的 setStatus/setWidget/setTitle 回显（会让人以为新引擎里又跑了一次）。
   List<Map<String, dynamic>> cancelAll() {
     final out = pending.values.map((r) => {'type': 'extension_ui_response', 'id': r.id, 'cancelled': true}).toList();
     pending.clear();
+    statusText.clear();
+    widgets.clear();
+    lastTitle = null;
+    editorText = null;
     return out;
   }
 

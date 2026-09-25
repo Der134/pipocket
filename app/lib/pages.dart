@@ -29,6 +29,11 @@ class _ConnectPageState extends State<ConnectPage> {
   bool _installing = false;
   String _installMsg = '';
 
+  // ISSUE-059 #3：引擎卡此前写死"默认模型 deepseek-v4-flash · 思考档位 off"，
+  // 与设置页真实默认值（settings.json）漂移。进入页面时读一次真值。
+  String _defaultModel = ''; // 空 = 未配置
+  String _defaultThinking = 'off';
+
   @override
   void initState() {
     super.initState();
@@ -37,6 +42,20 @@ class _ConnectPageState extends State<ConnectPage> {
     _svc.assetsNeedsUpdate.addListener(_onStatus); // ISSUE-032：版本不一致提示
     _svc.autoRestartCount.addListener(_onStatus); // ISSUE-031：自愈计数
     _svc.refreshAssetsReady(); // ISSUE-022：进入页面即探测资产状态
+    _loadDefaults();
+  }
+
+  Future<void> _loadDefaults() async {
+    try {
+      final s = await SettingsManager.instance.readSettings();
+      final prov = s['defaultProvider'] as String?;
+      final model = s['defaultModel'] as String?;
+      final label = (model == null || model.isEmpty)
+          ? ''
+          : (prov == null || prov.isEmpty ? model : '$prov/$model');
+      final level = (s['defaultThinkingLevel'] as String?) ?? 'off';
+      if (mounted) setState(() { _defaultModel = label; _defaultThinking = level; });
+    } catch (_) {}
   }
 
   @override
@@ -136,7 +155,8 @@ class _ConnectPageState extends State<ConnectPage> {
               ),
               const SizedBox(height: 6),
               Text('完全独立运行：引擎内嵌于本 APK，无需电脑与 Termux。'
-                    '默认模型 deepseek-v4-flash · 思考档位 off（随资产下发，可在设置中修改）。',
+                    '默认模型 ${_defaultModel.isEmpty ? '未配置' : _defaultModel} · '
+                    '思考档位 $_defaultThinking（可在设置中修改）。',
                   style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
               // ISSUE-031：崩溃自愈计数。>0 表示发生过自动恢复，让用户知道刚才发生了什么
               if (_svc.autoRestartCount.value > 0) ...[
@@ -966,12 +986,19 @@ class _ExtCommandsCardState extends State<_ExtCommandsCard> {
     _sub = _svc.extensionUi.listen((_) {
       if (mounted) setState(() {}); // setStatus/setWidget/setTitle 到达即刷新
     });
+    // ISSUE-059 #4：引擎停止/重启时桥里的落点状态被清空，但清空本身不发流事件，
+    // 本卡又是 const 子树（父页 rebuild 不会重建它）—— 监听 status 才会重绘。
+    _svc.status.addListener(_onStatus);
     // ISSUE-056（D15）：首次检测到扩展时一次性信任确认（扩展与 pi 同权限）。
     _svc.commandsVersion.addListener(_maybeTrustPrompt);
     // phase-62 修 1：本卡在引擎页 ListView 折叠线以下时根本不 mounted，监听也就没注册；
     // 若 refreshCommands 恰好早于卡片挂载，那一轮的版本变化就没人接 → 弹窗错过一次。
     // 挂载后按**当前**状态主动补查一次，弹窗不再依赖"变更发生时恰好在线"。
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeTrustPrompt());
+  }
+
+  void _onStatus() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _maybeTrustPrompt() async {
@@ -1022,6 +1049,7 @@ class _ExtCommandsCardState extends State<_ExtCommandsCard> {
   @override
   void dispose() {
     _sub?.cancel();
+    _svc.status.removeListener(_onStatus); // ISSUE-059 #4
     _svc.commandsVersion.removeListener(_maybeTrustPrompt);
     super.dispose();
   }

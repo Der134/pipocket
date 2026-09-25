@@ -53,6 +53,9 @@ void main() {
   final all = b.cancelAll();
   check(all.length == 3 && all.every((f) => f['cancelled'] == true) && b.pending.isEmpty,
       'cancelAll 全部回 cancelled 且清表');
+  // ISSUE-059 #4：引擎停止/重启 = 新会话，落点状态不能跨会话残留。
+  check(b.statusText.isEmpty && b.widgets.isEmpty && b.lastTitle == null && b.editorText == null,
+      'cancelAll 同时清落点状态（status/widget/title/editorText）');
   check(b.cancelAll().isEmpty, '二次 cancelAll 空转');
 
   // ── setStatus / setWidget 的「缺省 = 清除」语义 ───────────────────
