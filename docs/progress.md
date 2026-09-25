@@ -1032,23 +1032,23 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
 - 收尾：HTTP 空闲超时已恢复「5 分钟（默认）」并重启引擎（pid 32267→后一次重启）；
   测试截图已清理（含一张键盘剪贴板含 key 的截图已删）。
 
-## phase-71��2026-09-25 18:xx-��ISSUE-062 ���߶�λ��ӹ̣��û��������ߵ��⣩
+## phase-71（2026-09-25 18:xx-）ISSUE-062 离线定位与加固（用户：先离线单测）
 
-### ����
-- ���������� pp/lib/settings_merge.dart::applyNested���� flutter ������ģʽͬ
-  workspace_paths.dart����SettingsManager.setNested �����������޵�"�����Ƕ���ʱ
-  s Map �� TypeError ���� UI ��Ĭʧ��"���������������滻Ϊ�������д����
-- ���� pp/test/logic/settings_nested_test.dart��17 ���ԣ�����/����/ɾ��/ɾ�ո���/
-  �����ݲ��״�/����ֵ/JSON ����/��������棩��	ools/run-logic-tests.ps1 **14/14 ȫ��**��
-- settings_page.dart��_editInt/_editText �Ի��� arrierDismissible: false
-  ����հײ��پ�Ĭ���༭����onSave �� try/catch ��������ʧ�ܡ����Ƿ����������Ϊ
-  ��ȷ��ʾ�����ٵ�"ɾ���ָ�Ĭ��"ִ�С�
+### 交付
+- 新增纯函数 `app/lib/settings_merge.dart::applyNested`（无 flutter 依赖，模式同
+  workspace_paths.dart）；`SettingsManager.setNested` 改用它，并修掉"父键非对象时
+  `as Map` 抛 TypeError 导致 UI 静默失败"的隐患（脏数据替换为对象继续写）。
+- 新增 `app/test/logic/settings_nested_test.dart`：17 断言（新增/覆盖/删键/删空父键/
+  脏数据不抛错/布尔值/JSON 往返/顶层键保真）。`tools/run-logic-tests.ps1` **14/14 全绿**。
+- `settings_page.dart`：`_editInt`/`_editText` 对话框 `barrierDismissible: false`
+  （点空白不再静默丢编辑）；`onSave` 包 try/catch 弹「保存失败」；非法数字输入改为
+  明确提示，不再当"删键恢复默认"执行。
 
-### ����
-- ���ݲ��� bug����� 4 ��ʧ����խΪ UI �����㣨����ܣ��Զ����㱣��ʱ IME ���ֱ仯
-  ���µ�� �� barrier �ر� �� ==null ��Ĭ return�����ӹ̺�**���������**��
-- dart analyze �����⡣
+### 结论
+- 数据层无 bug；真机 4 次失败收窄为 UI 交互层（最可能：自动化点保存时 IME 布局变化
+  导致点空 → barrier 关闭 → `r==null` 静默 return）。加固后**待真机复验**。
+- `dart analyze` 零问题。
 
-### ��˼·������·�ߣ����豸��
-- ����������Բ�ͨ���������ã�����**�»Ựι filler ����� >20k tokens** ���ѹ��
-  �Ự��������ģ�� compact ���գ�ISSUE-061 ʣ�����
+### 换思路（备份路线，待设备）
+- 若真机复验仍不通：不改设置，改用**新会话喂 filler 输出到 >20k tokens** 造可压缩
+  会话，再跑两模型 compact 对照（ISSUE-061 剩余项）。
