@@ -923,3 +923,53 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
   会匹配不到；解析 dump 时要按 class/位置而不是中文文本。
 - **compact 的完成时间不可预测**：同一台设备同一供应商，小会话秒级、30k 会话 5–8 分钟、
   20k 会话 >30 分钟不返回；连续发多个 compact 会叠加在飞的请求。
+
+---
+
+## phase-67（2026-09-25 08:0x–10:3x）ISSUE-061 compact 大会话无响应的根因定位
+
+> 承接 phase-66 的遗留：~20k/30k 会话 compact >10 分钟无响应、有时零计费。
+> 方法：先读 pi dist 源码，再用**本地 mock provider** 复现（`_scratch/probe-compact.mjs`），
+> 最后真机对照；真机自动化中断于设备上的并发操作（已及时停止）。
+
+### 本地复现矩阵（pi 0.87.1 + node 24 + mock provider，~25k tokens 会话）
+
+| 场景 | 结果 |
+|---|---|
+| normal（正常 SSE） | ✅ **697ms 成功**（两次摘要调用；summary 40k 字符）→ pi 流程本身无挂点 |
+| stall（发头后不吐数据） | ❌ 48199ms（4 次尝试 × idle 8s + 退避）→ `Summarization failed: terminated`，零计费 |
+| limit（429 GoUsageLimitError） | ❌ **5ms** 快速失败、不重试 |
+| err500 | ❌ 14033ms（4 次尝试）失败 |
+| small（1.1k tokens） | ❌ **1ms** `Nothing to compact (session too small)`、零模型调用 |
+
+按真机默认 `httpIdleTimeoutMs=300s` 换算 stall 场景：**4×5min + 退避 ≈ 20 分 14 秒**
+才报错 —— 与真机 ">10 分钟无响应" 完全吻合。
+
+### 代码级机制（pi dist）
+- `completeSummarization → retryAssistantCall`（maxRetries=3、baseDelay=2s、cap 60s）；
+  `http-dispatcher.js` 的 `bodyTimeout/headersTimeout = httpIdleTimeoutMs`（默认 300s）。
+- compact 摘要 `maxTokens=min(0.8*reserveTokens, model.maxTokens)`（→13107）；split turn 有
+  第二个 turn-prefix 摘要调用；`rpc-mode` 的 compact **失败也回 response（success=false）**。
+- 成功压缩后 `get_session_stats` 不返 `contextUsage`，直到下一 assistant 回合（对上了 `上下文 —`）。
+
+### 真机对照（小米平板 v1.0.5）
+- `opencode-go/deepseek-v4.1-flash`：多次 compact >10 分钟无响应、零计费、上下文 2.01% 不变；
+  期间 `ss -tni` 有 ESTAB 到 43.129.x:443、收发队列空（在等 provider）。
+- `opencode-go/qwen3.8-flash`：同会话同现象 → **非模型特异，指向 provider/网关侧**。
+- `deepseek/deepseek-flash`（官方）：测试中途会话被设备上的并发操作切走（模型变 `mimo-v2.6-flash`/high），
+  **本腿作废**，待空闲复测。
+- 小会话 1ms 返回 `Nothing to compact` —— 解释了 phase-66 那条"零收益回执"其实是**假成功**。
+
+### App 修复（本 phase）
+- `chat_page.dart` compact 分支：先判 `r['success'] == false` → 显示真实错误；
+  `Nothing to compact` 映射为「会话太小，无需压缩（未调用模型）」。
+- ISSUE-060 的"真机回执 `~1626 → ~1626`"证据**撤回**并加修正说明（真正的成功回执待复测）。
+
+### 待办（ISSUE-061）
+- Phase 4 诊断版 APK（落 compact request/response 帧与时间戳；已获用户同意，等设备空闲）；
+- 设备空闲时补测 deepseek 官方通道做跨供应商对照；
+- 可选：把 `httpIdleTimeoutMs` 暴露到设置页（缩短空等）。
+
+### 纪律
+- 真机上发现外部并发操作（模型/思考档位被改）后**立即停止自动化**，不与其抢设备；
+  测试结论凡受污染的一律标注"作废/不可用"，不硬凑证据。

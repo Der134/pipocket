@@ -2,7 +2,8 @@
 
 > 逐条 PASS/FAIL。真机：Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36，serial 02888C1205441540）
 > 与 OPPO PMA110（3B1647011PA00000，Android 16 / ColorOS，360dp 手机）。
-> 更新日期：**2026-09-25**，同步到 **phase-66**（ISSUE-059 #3/#4、ISSUE-060 回执/占位/复测）。
+> 更新日期：**2026-09-25**，同步到 **phase-67**（ISSUE-059 #3/#4、ISSUE-060 回执/占位、
+> ISSUE-061 compact stall 根因定位）。
 > 本文件只记**验收结论**；逐 phase 的过程叙述与真机验收明细在 `docs/progress.md`。
 
 ## 1. 主线闸门（B1 纯本机架构，ISSUE-017~021）
@@ -87,7 +88,8 @@
 
 | # | 事项 | 性质 | 依据 |
 |---|------|------|------|
-| O11 | ~~compact 效果不可观测~~ | ✅ **已修并复测（2026-09-25 phase-66）**：回执出真数字（真机 `压缩完成：~1626 → ~1626 tokens`，与用量条 0.16% 自洽）、`上下文 —` 占位不再整段消失、超时 180s→10min。**复测结论：收益不可证**——小会话零压缩（1626→1626）、~30k 会话跨过旧超时且重算占比基本不降、20k 会话两次压缩 >30min 未完成未计费（疑似 pi/供应商侧摘要调用挂起）。不再作为卖点，见 `ISSUE-060.md` | phase-66 |
+| O11 | ~~compact 效果不可观测~~ | ✅ **已修（phase-66/67）但真机回执证据撤回**：`上下文 —` 占位与超时 180s→10min 有效；**"`~1626 → ~1626` 回执"实为假成功**（pi 返回 `Nothing to compact`，旧代码不检查 `success`），phase-67 已修正为显示真实错误。真正的成功回执端到端复测**仍被 provider stall 阻塞**（见 O12）。**收益不可证**，不列为卖点 | phase-66/67，`ISSUE-060.md` |
+| O12 | compact 大会话无响应根因 | ✅ **根因定性完成（phase-67，ISSUE-061）**：本地 mock 复现证明 pi 流程 697ms 无挂点；stall 在 provider 摘要请求（不吐数据/不结束），pi 每次等 `httpIdleTimeoutMs=300s`、重试 3 次 → 最坏 ≈20 分钟才报 `Summarization failed: terminated`。真机 opencode-go 上 `deepseek-v4.1-flash` 与 `qwen3.8-flash` 都复现（非模型特异）。**待办**：Phase 4 诊断版 APK + 跨供应商对照（需平板空闲，已获用户同意） | ISSUE-061 |
 | O8 | 把 npm 真接上 | 未验证：`npmCommand = [<nativeLibraryDir>/libnode.so, <npm-cli.js 绝对路径>]` 理论上等价 `node npm-cli.js install <spec>`（`libnode.so` 是唯一确定可 exec 的东西）；代价是 npm 的 JS 包约 5MB 入资产 + bump `assetVersion`。**必须先真机实测**（ISSUE-048 的教训） | 2026-09-23 源码分析 |
 | O9 | ~~`pi install ./local/path` 真机验成~~ | ✅ **已关闭（2026-09-23 真机 PASS）**：包放进引擎 cwd 后用**裸相对名**输入即成功（`Installed` + `pi list` 有记录 + `pi remove` 可撤）。绕开输入法污染的办法见 `progress.md`：**别以 `/` 开头**，搜狗英文联想会把 `/` 补成它学过的路径 | 2026-09-23 实测 |
 | O10 | 装包对话框对输入法污染无防护 | 新发现：`_cliInstall()` 每次新建空 controller（代码已确认），但**粘贴/自动补全进来的内容用户未必看得见**（框只显示尾部）。建议安装前把最终 target 原样回显一次再确认 | 2026-09-23 |

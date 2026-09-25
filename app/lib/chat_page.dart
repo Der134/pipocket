@@ -963,7 +963,17 @@ class _ChatPageState extends State<ChatPage>
           // ISSUE-060 实测（v1.0.5）：~30k tokens 的会话一次 compact 要数分钟，
           // 180s 会在 pi 实际已成功并计费后才超时 —— App 报"压缩失败"、回执永远
           // 看不到（真机：$0.0287→$0.0307 已扣费但 toast 只有超时错误）。
-          await _svc.rpc(cmd, timeout: const Duration(minutes: 10));
+          final r = await _svc.rpc(cmd, timeout: const Duration(minutes: 10));
+          // ISSUE-061：compact 失败时 pi 也回一个 response（success=false）——
+          // 此前只看 r.data，会把 "Nothing to compact" / provider 报错一律显示成
+          // "压缩完成：~X → ~X"（真机小会话实测就是假成功）。先判 success。
+          if (r['success'] == false) {
+            final err = '${r['error'] ?? '未知错误'}';
+            _toast(err.contains('Nothing to compact')
+                ? '会话太小，无需压缩（未调用模型）'
+                : '压缩失败: $err');
+            return;
+          }
           final afterTokens = await _refreshStats();
           _toast(compactReceipt(before: beforeTokens, after: afterTokens));
         } catch (e) {
