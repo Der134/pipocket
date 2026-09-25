@@ -64,7 +64,8 @@
 | 09-23 | APK ↔ HEAD 对账 | ✅ 见 §3 末行：已含 phase-48，**未重打**（phase-46 只删测试，phase-47/48 的文案改动已在包内） |
 | 09-23 21:07 | release APK（phase-49 / ISSUE-050 重打） | ✅ 57,491,314 B；源文件 mtime 20:56~20:58 < 构建时间，无未入包改动；21:08 同签名覆盖安装 OPPO（凭证保留）；`assetVersion` 仍为 3，无需重装资产 |
 | 09-24 00:06 | release APK（phase-50 / ISSUE-051 桥） | ✅ 57,493,030 B；新增 `TermuxBridgeReceiver` + FileProvider + RUN_COMMAND/REQUEST_INSTALL_PACKAGES 权限（aapt2 校验在包内）；小米平板覆盖安装（凭证/会话保留），已用于端到端验收 |
-| 09-25 04:00/05:40 | **当前交付 APK**（v1.0.5 / 105，phase-65+66） | ✅ `releases/pipocket-v1.0.5-arm64-release.apk` 58,586,182 B；同签名 SHA-256 `450abf95…0b556`、zipalign/`apksigner` 通过、arm64-v8a；小米平板覆盖安装（凭证/默认模型/会话保留），用于 A/B/C/D 四项真机验收与 compact 复测 |
+| 09-25 04:00/05:40 | release APK（v1.0.5 / 105，phase-65+66） | ✅ `releases/pipocket-v1.0.5-arm64-release.apk` 58,586,182 B；同签名 SHA-256 `450abf95…0b556`、zipalign/`apksigner` 通过、arm64-v8a；小米平板覆盖安装（凭证/默认模型/会话保留），用于 A/B/C/D 四项真机验收与 compact 复测 |
+| 09-25 11:02 | **当前交付 APK**（v1.0.6 / 106，phase-67+68） | ✅ `releases/pipocket-v1.0.6-arm64-release.apk` 58,585,838 B；同签名、`apksigner` 通过；含 compact `success` 判定修复 + 设置页 HTTP 空闲超时；**待装机验证**（设备当时有并发使用，未抢装） |
 
 ## 5. 已知限制（实话实说）
 

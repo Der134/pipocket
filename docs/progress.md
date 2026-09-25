@@ -1,7 +1,8 @@
 # PiPocket 进度表
 
-> 当前代码基线：**phase-66（ISSUE-059 #3/#4 + ISSUE-060，2026-09-25）**；
-> 交付 APK `releases/pipocket-v1.0.5-arm64-release.apk`（58,586,182 B，v1.0.5/105）。
+> 当前代码基线：**phase-68（ISSUE-059/060/061，2026-09-25）**；
+> 交付 APK `releases/pipocket-v1.0.6-arm64-release.apk`（58,585,838 B，v1.0.6/106，
+> 含 compact success 判定修复 + httpIdleTimeoutMs 设置；**待装机验证**）。
 > ⚠️ 纪律漏项：phase-51~55（设备端 Kotlin/Gradle/Compose，ISSUE-052~055）未在本表登记，仅 git log 与 issues 有记录。
 > 每 issue / 阶段一 commit（`phase-XX: 描述`），完成后在本表记录 PASS/FAIL 与 commit hash。
 > 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-50）；本文件是过程与真机明细。
