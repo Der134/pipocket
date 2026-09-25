@@ -995,3 +995,27 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
 ### 闸门
 - `dart analyze` 零问题；`tools/run-logic-tests.ps1` 13/13 全绿。
 - 真机验证待设备空闲后随 v1.0.6 构建补做（当前设备有并发使用，不抢设备）。
+
+## phase-69（2026-09-25 11:0x–12:1x）v1.0.6 装机 + ISSUE-061 两项真机验证
+
+### 交付
+- 构建 `v1.0.6/106`（58,585,838 B，同签名 `450abf95…0b556`）→ `releases/`；
+  11:12 小米平板 `adb install -r` 覆盖安装成功（凭证/会话保留），commit `0a66e42` 记档。
+
+### 真机验证（通过）
+- 设置页「网络」组「HTTP 空闲超时」渲染正确（默认「5 分钟（默认）」）；
+  选「30 秒」→ 引擎页「导出诊断包」→ `piHome/settings.json` 实测
+  `"httpIdleTimeoutMs": 30000`（写入路径无白名单拦截）。
+- compact success 判定（phase-67 修复）：对 27 条 / `上下文 2.83%` 会话触发 compact，
+  ~1s 收到第二条 SnackBar「会话太小，无需压缩（未调用模型）」——pi 侧
+  `prepareCompaction()==null` 直接 `Nothing to compact (session too small)`，
+  整个过程无 provider 连接、零计费。**旧版会显示假回执，修复有效**。
+
+### 过程中澄清
+- 该会话消息量低于 `keepRecent` 默认 20k → compact 永远 no-op；**「30 秒超时更快失败」
+  的真机 E2E 需先造一个可压缩的大会话**（或临时调小 `compaction.keepRecentTokens`），
+  本次未做；设置生效机制已由 phase-67 本地探针（idle=8s → stall 48.2s）+
+  `main.js:691` 代码路径证明，记入 ISSUE-061【证据 D】。
+- 设备凭证被外部清到只剩 `opencode-go` → deepseek 官方跨供应商对照阻塞（需用户补 key）。
+- 事故与更正：自动化中一条 `/uidemo` 被当普通消息发出，触发一次真实模型回合
+  （bash grep，已点停止中止；会话 +8 条、约 +$0.005）。已向用户说明。

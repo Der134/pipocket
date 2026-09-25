@@ -52,6 +52,22 @@ stall 场景按真机默认 idle=300s 换算：4×300s + 退避(2+4+8s) ≈ **20
   `mimo-v2.6-flash`/思考 high），本腿结论**作废**，留待设备空闲复测。
 - 3 条/1.6k tokens 小会话：秒回 `Nothing to compact`（证明假回执的成因）。
 
+## 【证据 D：v1.0.6 真机验证】（小米平板，2026-09-25 11:12-12:05）
+
+- 装机 v1.0.6/106（同签名覆盖安装，凭证/会话保留）。
+- 设置页「网络」组「HTTP 空闲超时」渲染正确；选「30 秒」后导出诊断包（引擎页
+  「导出诊断包」），`piHome/settings.json` 实测 `"httpIdleTimeoutMs": 30000` ✅。
+- compact success 判定修复真机验证 ✅：对 27 条/`2.83%` 会话触发 compact，
+  ~1s 返回第二条 SnackBar「会话太小，无需压缩（未调用模型）」（=pi `Nothing to
+  compact (session too small)`，`prepareCompaction()==null`）；全程无 provider 连接、
+  零计费——旧版会把它显示成假回执「压缩完成：~X → ~X」。
+- 该会话对 pi 而言低于压缩阈值（消息量 < `keepRecent` 默认 20k），故「30 秒超时让
+  stall 更快失败」的**真机 E2E 需先造一个足够大的会话**（或临时调小
+  `compaction.keepRecentTokens`），本次未做；机制已由证据 A（本地探针
+  `httpIdleTimeoutMs=8000` → stall 48199ms ≈ 4 次 × 8s + 退避）+ 证据 B（RPC 模式
+  启动即 `configureHttpDispatcher(getHttpIdleTimeoutMs())`，undici 设
+  `headersTimeout`/`bodyTimeout`）共同证明。
+
 ## 【做什么 / 后续】
 
 1. ~~App compact 分支检查 `success`~~ **已修（phase-67）**：`success=false` 显示真实错误，
@@ -68,7 +84,10 @@ stall 场景按真机默认 idle=300s 换算：4×300s + 退避(2+4+8s) ≈ **20
 
 ## 【被什么阻塞】
 
-Phase 4 需要平板空闲窗口（当前设备上有并发操作，已停止自动化以免冲突）。
+- Phase 4 诊断版（落 compact 请求/响应帧）与 30s 超时真机 E2E 均需平板空闲窗口 +
+  一个可压缩的较大会话；当前工作区会话都太小（compact 直接 no-op）。
+- 跨供应商对照（deepseek 官方）还发现设备凭证被清到只剩 `opencode-go`，需用户
+  重新添加官方 key 才能测。
 
 ## 影响面
 
