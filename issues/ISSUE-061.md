@@ -60,8 +60,11 @@ stall 场景按真机默认 idle=300s 换算：4×300s + 退避(2+4+8s) ≈ **20
    compact response 帧与时间戳，区分"请求已到 provider 但无响应" vs "请求发不出去"；
    并在设备空闲时补测 deepseek 官方通道做跨供应商对照。
 3. 若确认 provider 侧：给使用建议（大会话避免 compact、或换供应商）；compact 不列为卖点。
-4. 可选：把 `httpIdleTimeoutMs` 暴露到设置页（pi 已支持，App 未接线），让用户可把 5 分钟
-   等待缩短到 30s，快速失败而不是空等。
+4. ~~可选：把 `httpIdleTimeoutMs` 暴露到设置页~~ **已做（phase-68）**：设置页「网络」组
+   新增「HTTP 空闲超时（httpIdleTimeoutMs）」选择（5 分钟默认 / 30 秒 / 1 分钟 / 2 分钟 /
+   禁用），写入 settings.json 顶层键，**重启引擎生效**（引擎启动时 `main.js` 执行
+   `configureHttpDispatcher(getHttpIdleTimeoutMs())`）。调小可让 stall 的 compact
+   在 30s 级别失败，而不是空等 5 分钟 × 重试。
 
 ## 【被什么阻塞】
 
@@ -69,5 +72,6 @@ Phase 4 需要平板空闲窗口（当前设备上有并发操作，已停止自
 
 ## 影响面
 
-`app/lib/chat_page.dart` compact 分支（success 判定）；诊断脚本 `_scratch/probe-compact.mjs`
-与 `_scratch/compact-probe/`（本地调试产物，不入库）。
+`app/lib/chat_page.dart` compact 分支（success 判定）；`app/lib/settings_page.dart`
+「网络」组（httpIdleTimeoutMs 选择 + `_idleTimeoutLabel`）；诊断脚本
+`_scratch/probe-compact.mjs` 与 `_scratch/compact-probe/`（本地调试产物，不入库）。

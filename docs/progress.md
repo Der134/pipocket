@@ -973,3 +973,24 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
 ### 纪律
 - 真机上发现外部并发操作（模型/思考档位被改）后**立即停止自动化**，不与其抢设备；
   测试结论凡受污染的一律标注"作废/不可用"，不硬凑证据。
+
+---
+
+## phase-68（2026-09-25 10:4x–11:0x）ISSUE-061 缓解项：HTTP 空闲超时接进设置页
+
+### 交付
+- `settings_page.dart`「网络」组新增 `_choice`「HTTP 空闲超时（httpIdleTimeoutMs）」，
+  可选 **5 分钟（默认）/ 30 秒 / 1 分钟 / 2 分钟 / 禁用（不限）**；选默认时删除键回落 pi 默认。
+- 说明文案写明：单次 HTTP 请求多久收不到数据判超时（重启引擎生效）、调小可让卡住的请求
+  （如 compact 摘要）更快失败、太短可能误杀长响应调用。
+- `_idleTimeoutLabel()` 把 settings.json 里的毫秒值映射回选项标签（含 0/30000/60000/120000）。
+
+### 机制核实（为什么这个设置真的会生效）
+- App 的引擎入口是 `pi-apk/dist/bundle/cli.js → cli-runtime.js → main.js`；`main.js` 建好
+  runtime 后执行 `configureHttpDispatcher(settingsManager.getHttpIdleTimeoutMs())`
+  —— undici 的 `bodyTimeout/headersTimeout` 即此值，**启动时读取一次**，故提示"重启引擎生效"。
+- （`rpc-entry.js` 是另一条入口，硬编码 `configureHttpDispatcher()` 用默认值；App 不走它。）
+
+### 闸门
+- `dart analyze` 零问题；`tools/run-logic-tests.ps1` 13/13 全绿。
+- 真机验证待设备空闲后随 v1.0.6 构建补做（当前设备有并发使用，不抢设备）。

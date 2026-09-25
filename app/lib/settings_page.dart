@@ -80,6 +80,20 @@ class _SettingsPageState extends State<SettingsPage> {
   String _env(String k) =>
       ((_args['env'] as Map?)?[k]?.toString()) ?? '';
 
+  /// ISSUE-061：pi 的 HTTP 空闲超时（设置键 `httpIdleTimeoutMs`，毫秒；0=禁用）。
+  /// 引擎启动时 `main.js` 会 `configureHttpDispatcher(getHttpIdleTimeoutMs())`，
+  /// 所以改这项要重启引擎才生效。
+  String _idleTimeoutLabel() {
+    final n = int.tryParse('${_s['httpIdleTimeoutMs'] ?? ''}');
+    return switch (n) {
+      0 => '禁用（不限）',
+      30000 => '30 秒',
+      60000 => '1 分钟',
+      120000 => '2 分钟',
+      _ => '5 分钟（默认）',
+    };
+  }
+
   /// ISSUE-056（D12）：一行已登记的扩展文件路径 + 删除。
   Widget _extPathRow(String path) {
     final p = PaletteScope.of(context);
@@ -787,6 +801,26 @@ class _SettingsPageState extends State<SettingsPage> {
                     await _settings.setValue(
                         'httpProxy', v.isEmpty ? null : v);
                   }, hint: '如 http://127.0.0.1:7890（仅全局）')),
+          // ISSUE-061：provider 不吐数据时 pi 每次尝试要等 5 分钟（默认）才超时，
+          // 叠加 3 次重试 ≈ 20 分钟；调小可让 compact 这类卡住的请求更快报错。
+          _choice(
+              'HTTP 空闲超时（httpIdleTimeoutMs）',
+              _idleTimeoutLabel(),
+              const ['5 分钟（默认）', '30 秒', '1 分钟', '2 分钟', '禁用（不限）'],
+              (v) async {
+            final ms = switch (v) {
+              '30 秒' => 30000,
+              '1 分钟' => 60000,
+              '2 分钟' => 120000,
+              '禁用（不限）' => 0,
+              _ => null, // 5 分钟（默认）→ 删除键，回落到 pi 默认值
+            };
+            await _settings.setValue('httpIdleTimeoutMs', ms);
+            await _reload();
+          },
+              sub: '单次 HTTP 请求多久收不到数据就判超时（重启引擎生效）。'
+                  '默认 5 分钟；调小可让卡住的请求更快失败，'
+                  '但太短可能误杀网络慢或长响应的模型调用'),
           _switch(
             '离线模式（--offline）',
             _flag('--offline'),
