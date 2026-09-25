@@ -1,6 +1,24 @@
 # ISSUE-062 设置页数值行保存不生效（`_editInt` → `setNested` 路径）
 
-状态：**未修**（2026-09-25 真机 v1.0.6 发现，阻塞 ISSUE-061 的 keepRecentTokens 路线）
+状态：**已做离线加固，待真机复验**（2026-09-25；phase-71）
+
+## 【离线定位结论】（phase-71）
+
+- 把嵌套合并抽成纯函数 `lib/settings_merge.dart::applyNested`（设置页/Manager 共用），
+  新增 `test/logic/settings_nested_test.dart`（17 断言）：新增/覆盖/删键/删空父键/
+  脏数据（父键非对象）不抛错/JSON 往返 —— **全部通过**，即"合并 + 落盘数据"逻辑本身无 bug。
+- 因此真机失败点收窄到 **UI 交互层**：最可能是自动化点"保存"时因 IME 布局变化没点准，
+  `showDialog` 被 **modal barrier 点击关闭 → 返回 null → `_editInt` 静默 return**，
+  既不保存也无提示（4 次复现中 2 次已 dump 确认输入框是新值，对话框却"正常关闭"）。
+- 已做的两处加固（防同类静默丢失）：
+  1. `_editInt` / `_editText` 对话框 `barrierDismissible: false`——点空白不再丢编辑；
+  2. `onSave` 包 try/catch，失败弹「保存失败: …」；数值非整数时提示
+     「请输入整数，或留空恢复默认」（不再把非法输入当"删键恢复默认"执行）。
+- `setNested` 改用 `applyNested`，并修掉旧实现的一个隐患：`settings.json` 里
+  `compaction` 若是脏数据（非对象），旧代码 `as Map` 抛 TypeError（UI 静默失败），
+  新实现替换为对象继续写。
+- 旁证排除：`setAutoCompaction` 走的是读-合并-写（不会清掉同父其它键）；
+  `writeSettings` 浅合并顶层键，语义正确。
 
 ## 【现象】
 
@@ -42,9 +60,13 @@
 
 ## 【做什么】
 
-1. 定位并修复 `_editInt` 保存链路；补 widget/单测锁行为。
-2. 修复后回填真机验证（值写入 + 行刷新 + 诊断包一致）。
+1. ~~定位并修复 `_editInt` 保存链路；补单测锁行为~~ **phase-71 已完成**
+   （纯函数 + 17 断言 + 两处 UI 加固）。
+2. **真机复验（待设备）**：改 `keepRecentTokens` → 行刷新新值 + 诊断包
+   `settings.json` 出现 `compaction.keepRecentTokens` → 重启引擎生效。
+3. 复验通过后即可走 ISSUE-061 的「调小 keepRecentTokens 造可压缩会话」路线；
+   若仍失败，改用 **会话喂大**（对新会话灌 filler 输出到 >20k tokens）绕开设置改动。
 
 ## 被什么阻塞
 
-需要占用平板复验；代码侧定位可离线进行。
+真机复验需要平板（2026-09-25 用户收回设备）。

@@ -366,6 +366,8 @@ class _SettingsPageState extends State<SettingsPage> {
     final ctrl = TextEditingController(text: current);
     final r = await showDialog<String>(
       context: context,
+      // ISSUE-062：同 _editInt，禁止点空白静默丢弃。
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: Text(title, style: const TextStyle(fontSize: 16)),
         content: TextField(
@@ -383,7 +385,15 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
     if (r == null) return;
-    await onSave(r);
+    try {
+      await onSave(r);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存失败: $e')));
+      }
+      return;
+    }
     await _reload();
   }
 
@@ -393,6 +403,8 @@ class _SettingsPageState extends State<SettingsPage> {
     final ctrl = TextEditingController(text: current.toString());
     final r = await showDialog<String>(
       context: context,
+      // ISSUE-062：点空白即关会让"没点准保存"的编辑静默丢失，这里禁止。
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: Text(title, style: const TextStyle(fontSize: 16)),
         content: TextField(
@@ -410,7 +422,23 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
     if (r == null) return;
-    await onSave(r.isEmpty ? null : int.tryParse(r));
+    final v = r.isEmpty ? null : int.tryParse(r);
+    if (r.isNotEmpty && v == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('请输入整数，或留空恢复默认')));
+      }
+      return;
+    }
+    try {
+      await onSave(v);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存失败: $e')));
+      }
+      return;
+    }
     await _reload();
   }
 

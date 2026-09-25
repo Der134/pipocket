@@ -13,6 +13,7 @@ import 'dart:io';
 
 import 'engine_service.dart';
 import 'engine_setup.dart';
+import 'settings_merge.dart';
 
 class SettingsManager {
   SettingsManager._();
@@ -62,20 +63,9 @@ class SettingsManager {
   }
 
   /// 写嵌套键（如 compaction.reserveTokens）；value 为 null 时删除该子键。
+  /// 合并逻辑抽到 `settings_merge.dart`（纯函数，ISSUE-062 离线单测覆盖）。
   Future<void> setNested(String parent, String key, dynamic value) async {
-    final cur = await readSettings();
-    final obj =
-        (cur[parent] as Map<String, dynamic>?) ?? <String, dynamic>{};
-    if (value == null) {
-      obj.remove(key);
-    } else {
-      obj[key] = value;
-    }
-    if (obj.isEmpty) {
-      cur.remove(parent);
-    } else {
-      cur[parent] = obj;
-    }
+    final cur = applyNested(await readSettings(), parent, key, value);
     final home = await EngineSetup.piHome();
     final f = File('${home.path}/settings.json');
     await f.writeAsString(jsonEncode(cur), flush: true);
