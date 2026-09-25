@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 
 import 'attach.dart';
 import 'chat_reducer.dart';
+import 'compact_receipt.dart';
 import 'dir_picker.dart';
 import 'engine_service.dart';
 import 'extension_ui.dart';
@@ -383,19 +384,27 @@ class _ChatPageState extends State<ChatPage>
     } catch (_) {}
   }
 
-  Future<void> _refreshStats() async {
+  /// 拉取会话统计并刷新用量条；返回本次 `contextUsage.tokens`（拿不到返回 null）。
+  /// ISSUE-060：compact 回执要用它算压缩前后差值。
+  Future<int?> _refreshStats() async {
     try {
       final s = await _svc.rpc({'type': 'get_session_stats'});
       final d = s['data'] as Map<String, dynamic>? ?? {};
       final cu = d['contextUsage'] as Map<String, dynamic>?;
       // 实测修正（ISSUE-018 复测）：percent 已是百分数单位（如 0.15 = 0.15%），勿再 ×100
       final pct = cu == null ? null : (cu['percent'] as num?)?.toDouble();
+      // ISSUE-060 #3：compact 刚结束那一刻 get_session_stats 可能不返 contextUsage，
+      // 原来 `if (pct != null)` 直接省略整段 → 用量条宽度跳变 + 上下文信息消失。
+      // 拿不到就显示占位，绝不整段消失。
       setState(() => _stats = [
-            if (pct != null) '上下文 ${pct.toStringAsFixed(2)}%',
+            pct != null ? '上下文 ${pct.toStringAsFixed(2)}%' : '上下文 —',
             if (d['cost'] != null) '本会话 \$${(d['cost'] as num).toStringAsFixed(4)}',
             if (d['totalMessages'] != null) '${d['totalMessages']} 条',
           ].join(' · '));
-    } catch (_) {}
+      return (cu?['tokens'] as num?)?.toInt();
+    } catch (_) {
+      return null;
+    }
   }
 
   /// 引擎事件 → UI。状态变更全部在 [ChatReducer.handleEvent] 里完成
@@ -947,14 +956,16 @@ class _ChatPageState extends State<ChatPage>
           if (instructions.isNotEmpty) {
             cmd['customInstructions'] = instructions;
           }
-          final r = await _svc.rpc(cmd, timeout: const Duration(seconds: 180));
-          final d = r['data'] as Map<String, dynamic>? ?? {};
-          final before = d['tokensBefore'];
-          final after = d['estimatedTokensAfter'];
-          _toast(before != null
-              ? '压缩完成：$before → ~$after tokens'
-              : '压缩完成');
-          await _refreshStats();
+          // ISSUE-060：0.87.1 的 compact 响应不返 tokensBefore/estimatedTokensAfter
+          // （读了也永远走兜底）。改为压缩前后各取一次会话统计自己算差值 ——
+          // 数据源与用量条一致，零新增 RPC、零额外 token。
+          final beforeTokens = await _refreshStats();
+          // ISSUE-060 实测（v1.0.5）：~30k tokens 的会话一次 compact 要数分钟，
+          // 180s 会在 pi 实际已成功并计费后才超时 —— App 报"压缩失败"、回执永远
+          // 看不到（真机：$0.0287→$0.0307 已扣费但 toast 只有超时错误）。
+          await _svc.rpc(cmd, timeout: const Duration(minutes: 10));
+          final afterTokens = await _refreshStats();
+          _toast(compactReceipt(before: beforeTokens, after: afterTokens));
         } catch (e) {
           _toast('压缩失败: $e');
         }

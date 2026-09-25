@@ -2,7 +2,7 @@
 
 > 逐条 PASS/FAIL。真机：Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36，serial 02888C1205441540）
 > 与 OPPO PMA110（3B1647011PA00000，Android 16 / ColorOS，360dp 手机）。
-> 更新日期：**2026-09-24**，同步到 **phase-50 `2453926`**（ISSUE-051 设备端安卓开发桥）。
+> 更新日期：**2026-09-25**，同步到 **phase-66**（ISSUE-059 #3/#4、ISSUE-060 回执/占位/复测）。
 > 本文件只记**验收结论**；逐 phase 的过程叙述与真机验收明细在 `docs/progress.md`。
 
 ## 1. 主线闸门（B1 纯本机架构，ISSUE-017~021）
@@ -25,10 +25,10 @@
 | P1 引擎页 | 引擎状态卡 / key 一次性录入（不回显）/ 工作目录选择 | ✅ PASS | 远程桥接已移除（B1 拍板）；工作目录经 `switch_session` 实现（cwd 无法由 RPC 直设） |
 | P1 引擎页 | 状态文案随引擎启停如实翻转 | ✅ PASS | phase-45（ISSUE-045）平板真机双向复验 |
 | P2 会话列表 | 真数据列表 / 继续 / 新建 / 搜索 | ✅ PASS | 搜索为 phase-36（ISSUE-040） |
-| P2 会话列表 | 删除 / 重命名 / 导出 HTML / 克隆 / 分叉 | ✅ 代码已落地 | phase-16（ISSUE-012）全量实现（`session_manager.dart`）；**fork/compact/steer 的在线回归仍待用户 key**（§6 O4） |
+| P2 会话列表 | 删除 / 重命名 / 导出 HTML / 克隆 / 分叉 | ✅ PASS | phase-16（ISSUE-012）全量实现（`session_manager.dart`）；**fork 在线回归已 PASS**（§6 O4，phase-64） |
 | P3 聊天页 | 流式渲染 / 发送 / 停止 / 模型与思考双 chip / 用量费用条 | ✅ PASS | phase-09/10，打字机与平滑跟随由 phase-30（ISSUE-025）补强 |
 | P3 聊天页 | 工具调用折叠卡显示实时输出 | ✅ PASS | **phase-44 才是真 PASS**（见 §1 ISSUE-021 修正）；按 `toolCallId` 精确回填 |
-| P3 聊天页 | steer/followUp 询问、立即压缩、长按分叉 | ✅ 代码已落地 | 交互与询问通道 phase-16/35 已接；**在线回归待 key**（§6 O4） |
+| P3 聊天页 | steer/followUp 询问、立即压缩、长按分叉 | ✅ PASS（compact 收益不可证） | 在线回归 phase-64 PASS（§6 O4）；compact 回执具体数字与上下文占位为 phase-66（ISSUE-060），**压缩收益不可证**见 §6 O11 |
 | P3 聊天页 | 附件：文本内联 + 图片 base64 + PDF/Office 明确拒绝 | ✅ 文本通道 PASS | phase-35（ISSUE-028）真机端到端 PASS；图片的**模型描述实测**未做（§6 O5） |
 | P3 聊天页 | 本地命令 `/cd /pwd /ws /help` | ✅ PASS | phase-28（ISSUE-029 阶段 2） |
 | P3 聊天页 | 复制最后回复 / 连通性自检 | ✅ PASS | phase-35（ISSUE-037/039），自检 0.9s 回复 OK |
@@ -42,7 +42,7 @@
 | 项 | 结果 | 证据 |
 |----|------|------|
 | `dart analyze` 零错误零警告（含 strict-casts/inference/raw-types） | ✅ **2026-09-23 复验 PASS** | 本机 Flutter SDK `F:\flutter-sdk`（Dart 3.13.4）执行 → `No issues found!` |
-| 纯逻辑测试 7 文件全绿 | ✅ **2026-09-23 复验 PASS** | `tools/run-logic-tests.ps1` → `7/7 全部通过`，退出码 0 |
+| 纯逻辑测试全绿 | ✅ **2026-09-25 phase-66 复验 PASS** | `tools/run-logic-tests.ps1` → **13/13 全部通过**（含 compact_receipt / extension_ui 落点状态清零），退出码 0 |
 | 引擎资产守护 | ✅ **2026-09-23 复验 PASS** | `dart run tools/check-engine-libs.dart` → 扫描 22 个 ELF，文件名/SONAME/DT_NEEDED 自洽 |
 | EngineService 去 God Object | ✅ PASS | phase-11 拆出 SessionManager / SettingsManager |
 | 前台 Service 保活（切后台不中断引擎） | ✅ PASS（真机回归） | specialUse 静默通知 channel=`pipocket_engine_channel`；返回键退后台 pi 存活已在两 ROM 复验（phase-29/ISSUE-030） |
@@ -62,7 +62,8 @@
 | 09-22 20:24 | release APK（phase-48 交付版，已被 09-23 21:07 取代） | ✅ `releases/pipocket-v1.0.0-arm64-release.apk` 57,488,882 B；`.gitignore` 排除不入库 |
 | 09-23 | APK ↔ HEAD 对账 | ✅ 见 §3 末行：已含 phase-48，**未重打**（phase-46 只删测试，phase-47/48 的文案改动已在包内） |
 | 09-23 21:07 | release APK（phase-49 / ISSUE-050 重打） | ✅ 57,491,314 B；源文件 mtime 20:56~20:58 < 构建时间，无未入包改动；21:08 同签名覆盖安装 OPPO（凭证保留）；`assetVersion` 仍为 3，无需重装资产 |
-| 09-24 00:06 | **当前交付 APK**（phase-50 / ISSUE-051 桥） | ✅ 57,493,030 B；新增 `TermuxBridgeReceiver` + FileProvider + RUN_COMMAND/REQUEST_INSTALL_PACKAGES 权限（aapt2 校验在包内）；小米平板覆盖安装（凭证/会话保留），已用于端到端验收 |
+| 09-24 00:06 | release APK（phase-50 / ISSUE-051 桥） | ✅ 57,493,030 B；新增 `TermuxBridgeReceiver` + FileProvider + RUN_COMMAND/REQUEST_INSTALL_PACKAGES 权限（aapt2 校验在包内）；小米平板覆盖安装（凭证/会话保留），已用于端到端验收 |
+| 09-25 04:00/05:40 | **当前交付 APK**（v1.0.5 / 105，phase-65+66） | ✅ `releases/pipocket-v1.0.5-arm64-release.apk` 58,586,162 B；同签名 SHA-256 `450abf95…0b556`、zipalign/`apksigner` 通过、arm64-v8a；小米平板覆盖安装（凭证/默认模型/会话保留），用于 A/B/C/D 四项真机验收与 compact 复测 |
 
 ## 5. 已知限制（实话实说）
 
@@ -86,13 +87,14 @@
 
 | # | 事项 | 性质 | 依据 |
 |---|------|------|------|
+| O11 | ~~compact 效果不可观测~~ | ✅ **已修并复测（2026-09-25 phase-66）**：回执出真数字（真机 `压缩完成：~1626 → ~1626 tokens`，与用量条 0.16% 自洽）、`上下文 —` 占位不再整段消失、超时 180s→10min。**复测结论：收益不可证**——小会话零压缩（1626→1626）、~30k 会话跨过旧超时且重算占比基本不降、20k 会话两次压缩 >30min 未完成未计费（疑似 pi/供应商侧摘要调用挂起）。不再作为卖点，见 `ISSUE-060.md` | phase-66 |
 | O8 | 把 npm 真接上 | 未验证：`npmCommand = [<nativeLibraryDir>/libnode.so, <npm-cli.js 绝对路径>]` 理论上等价 `node npm-cli.js install <spec>`（`libnode.so` 是唯一确定可 exec 的东西）；代价是 npm 的 JS 包约 5MB 入资产 + bump `assetVersion`。**必须先真机实测**（ISSUE-048 的教训） | 2026-09-23 源码分析 |
 | O9 | ~~`pi install ./local/path` 真机验成~~ | ✅ **已关闭（2026-09-23 真机 PASS）**：包放进引擎 cwd 后用**裸相对名**输入即成功（`Installed` + `pi list` 有记录 + `pi remove` 可撤）。绕开输入法污染的办法见 `progress.md`：**别以 `/` 开头**，搜狗英文联想会把 `/` 补成它学过的路径 | 2026-09-23 实测 |
 | O10 | 装包对话框对输入法污染无防护 | 新发现：`_cliInstall()` 每次新建空 controller（代码已确认），但**粘贴/自动补全进来的内容用户未必看得见**（框只显示尾部）。建议安装前把最终 target 原样回显一次再确认 | 2026-09-23 |
 | O7 | 无障碍 TalkBack 全面覆盖、SAF 单目录授权 | 主动降级为可选 | 二期小项 / ISSUE-029 阶段 3 |
 | O6 | 崩溃自愈 kill 模拟真机回归 | 权限受限（需 debug 构建或 root） | ISSUE-031/041 |
 | O5 | 图片附件的模型描述实测 | 待用户日常使用 | ISSUE-028 余项 |
-| O4 | ~~fork/compact/steer 与 steering/followUp 即时生效的在线回归~~ | ✅ **已关闭（2026-09-25 phase-64，小米平板 v1.0.4，deepseek-v4.1-flash · 思考 max）**：**steer** = 让模型跑 `sleep 40` 的 bash 工具调用，中途发消息选 steer → 工具跑完打印 `SLEPT-40-DONE`，**同一次轮次内**下一次模型调用直接改口答我 steer 的内容；**followUp** = 同样造 `sleep 30` 窗口选 followUp → 本轮把 `SLEPT-30-DONE` 答完才把追问作为新一轮投递，且接住了上一轮"斯大林格勒第一"的上下文；**fork** = 用户气泡尾部「从此处分叉」→ 确认框（"将以「Run exactly…」为起点创建新分支，当前分支保留"）→ 新分支 17 条/$0.0287，原分支 25 条/$0.0382 仍在，会话列表两条并列；**compact** = 菜单「立即压缩上下文」→ 对话框（可填自定义指令）→ 回执「压缩完成」，计费一次，压缩后仍能答对压缩前的排名历史（摘要生效）。compact 的两处**效果不可观测**缺陷另立 ISSUE-060 | ISSUE-012/013/060 |
+| O4 | ~~fork/compact/steer 与 steering/followUp 即时生效的在线回归~~ | ✅ **已关闭（2026-09-25 phase-64，小米平板 v1.0.4，deepseek-v4.1-flash · 思考 max）**：**steer** = 让模型跑 `sleep 40` 的 bash 工具调用，中途发消息选 steer → 工具跑完打印 `SLEPT-40-DONE`，**同一次轮次内**下一次模型调用直接改口答我 steer 的内容；**followUp** = 同样造 `sleep 30` 窗口选 followUp → 本轮把 `SLEPT-30-DONE` 答完才把追问作为新一轮投递，且接住了上一轮"斯大林格勒第一"的上下文；**fork** = 用户气泡尾部「从此处分叉」→ 确认框（"将以「Run exactly…」为起点创建新分支，当前分支保留"）→ 新分支 17 条/$0.0287，原分支 25 条/$0.0382 仍在，会话列表两条并列；**compact** = 菜单「立即压缩上下文」→ 对话框（可填自定义指令）→ 回执「压缩完成」，计费一次，压缩后仍能答对压缩前的排名历史（摘要生效）。compact 的两处**效果不可观测**缺陷另立 ISSUE-060（已在 phase-66 修复并复测，结论见 O11） | ISSUE-012/013/060 |
 | O3 | ~~`ISSUE-017-D` 长时间稳定性~~ | ✅ **已关闭（2026-09-23，phase-49）**：O3 首轮实测抓到 ColorOS `o-stop` 26 秒杀进程 → ISSUE-050 修复后真机复测（加白后后台 ≈30min 存活 + force-stop 自动恢复 PASS）；分场景长测（息屏/断网 30m）用户拍板跳过 | §1、ISSUE-050 |
 | O2 | ISSUE-049「bash 无 node」`BASH_ENV` 注入 | 未实施，**必须先真机实测** | `ISSUE-049.md` |
 | O1 | 重打 release APK 追平 HEAD | **已关闭**（§3 对账证明已同步） | 2026-09-23 |

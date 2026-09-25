@@ -1,6 +1,7 @@
 # PiPocket 进度表
 
-> 当前代码基线：**phase-56（引擎资产 0.85.1→0.87.1 + ISSUE-057 用户消息复制，2026-09-24）**；此前 phase-50 `2453926`。
+> 当前代码基线：**phase-66（ISSUE-059 #3/#4 + ISSUE-060，2026-09-25）**；
+> 交付 APK `releases/pipocket-v1.0.5-arm64-release.apk`（58,586,162 B，v1.0.5/105）。
 > ⚠️ 纪律漏项：phase-51~55（设备端 Kotlin/Gradle/Compose，ISSUE-052~055）未在本表登记，仅 git log 与 issues 有记录。
 > 每 issue / 阶段一 commit（`phase-XX: 描述`），完成后在本表记录 PASS/FAIL 与 commit hash。
 > 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-50）；本文件是过程与真机明细。
@@ -865,3 +866,60 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
 - 手机上的 Termux 换成 debug 包后 `adb shell run-as com.termux` 可用：读写它的 home、
   shared_prefs、直接跑脚本，**比敲终端可靠得多**（但 run-as 看不到 /sdcard，涉及共享存储的
   步骤仍要在 Termux 里跑）。
+
+---
+
+## phase-65（2026-09-25 03:5x–04:1x，平板端）ISSUE-059 #3/#4：引擎卡文案接真值 + 扩展状态跨重启清零
+
+### 交付
+- **#3 引擎卡模型文案**：`pages.dart` `_ConnectPageState` 新增 `_loadDefaults()`，
+  `initState` 读 `settings.json` 的 `defaultProvider/defaultModel/defaultThinkingLevel`，
+  卡片文案动态化；未配置显示「未配置」。切页返回重建 state 自动重读。
+- **#4 扩展状态跨重启清零**：`ExtensionUiBridge.cancelAll()` 同时清
+  `statusText`/`widgets`/`lastTitle`/`editorText`（两个调用点=停止/崩溃自愈）；
+  `_ExtCommandsCardState` 补 `_svc.status` 监听触发重绘（清空不发流事件，
+  且它是 const 子树，父页 rebuild 不重建它）。
+- 单测：`extension_ui_test.dart` 补「cancelAll 同时清落点状态」断言；
+  `dart analyze` 零问题、逻辑测试 13/13。
+
+### 真机（小米平板 25053RP5CC，v1.0.5，覆盖安装凭证保留）
+- #3：设置页选 `opencode-go/deepseek-v4.1-flash`（思考 off）→ 引擎卡同步显示
+  `默认模型 opencode-go/deepseek-v4.1-flash · 思考档位 off`；设置前实测显示「未配置」。
+- #4：推 `fixtures/uidemo.ts` 到工作区 `.pi/extensions/` → 重启引擎 → `/uidemo`
+  走完 select→confirm→input(cancel) → 卡片出现 `状态 uidemo：select=选项A` + widget 三行；
+  点「停止」→ **状态/告警行立即清空**，再启动引擎仍干净（修复前会残留到重启后）。
+- 证据：`_scratch/v105_engine2.png`（#3）、`v105_status.png` / `v105_cleared.png`（#4）、
+  `v105_restart.png`。
+
+## phase-66（2026-09-25 04:1x–07:4x，平板端）ISSUE-060：compact 回执真数字 + 上下文占位 + 超时放宽 + #2 复测
+
+### 交付
+- **回执真数字**：`_refreshStats()` 改返回 `int?`（`contextUsage.tokens`）；compact 分支
+  前后各取一次统计算差值；新增纯函数 `app/lib/compact_receipt.dart`（三档降级）
+  + `compact_receipt_test.dart` 7 断言；不再读 pi 不返的 `tokensBefore/estimatedTokensAfter`。
+- **占位不消失**：拿不到 `contextUsage` 时渲染 `上下文 —`，整段不再消失。
+- **超时放宽**：compact RPC `180s → 10min`（实测 ~30k 会话一次 compact 要数分钟，
+  旧值会在 pi 已成功并计费后才报"压缩失败"，回执永远看不到）。
+- 闸门：`dart analyze` 零问题、逻辑测试 13/13；release v1.0.5/105（58,586,162 B，
+  同签名 `450abf95…0b556`），已覆盖 `releases/` 并装平板。
+
+### 真机验收（v1.0.5）
+- **回执 PASS**：3 条小会话 compact → 抓到 `压缩完成：~1626 → ~1626 tokens`
+  （`_scratch/td_10.png`），与用量条 `上下文 0.16%`（1626/1M=0.1626%）自洽。
+- **占位 PASS**：压缩后 `get_session_stats` 长时间不返 `contextUsage`，用量条实测显示
+  `上下文 — · 本会话 $0.0307 · 17 条`（`_scratch/v105_now.png`），不再整段消失。
+- **#2 有量级复测（结论：收益不可证）**：
+  - 20k tokens 会话两次 compact → **>30 分钟未完成、未计费、上下文不变**（pi 0% CPU，疑似摘要调用挂起）；
+  - ~30k 会话一次 compact → 约 5–8 分钟后计费 +$0.0020、跨过旧 180s 超时，完成后
+    `contextUsage` 消失（`—`），加一轮新消息后恢复 2.83%（相对 2.97% 仅 −0.14pp，含新消息增量）；
+  - 小会话零收益（1626→1626）。
+  - → 已把结论写回 `ISSUE-060.md`，O11 关闭为"已修但效果不可证"，不进卖点。
+
+### ⚠️ 本轮踩坑（adb 取证）
+- **SnackBar 的 y 位置随键盘状态跳**：键盘开着时在 y≈1930–2070（输入行上方），
+  键盘收起时贴到 y≈2960–3090。只盯一个 band 会整条错过 —— 检测脚本必须两个 band 都扫
+  （`td_5`/`td_10` 抓到回执靠的是底部 band）。
+- **`uiautomator dump` 的中文会被损坏**（`压缩`→`压缩�?`），用中文当 `-match` 关键词
+  会匹配不到；解析 dump 时要按 class/位置而不是中文文本。
+- **compact 的完成时间不可预测**：同一台设备同一供应商，小会话秒级、30k 会话 5–8 分钟、
+  20k 会话 >30 分钟不返回；连续发多个 compact 会叠加在飞的请求。
