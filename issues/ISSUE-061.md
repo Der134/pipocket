@@ -6,6 +6,14 @@
 
 ## 【结论】
 
+> **2026-09-26 phase-74 真机复测更新（重要）**：平板同一个 opencode-go 网关下，
+> `deepseek-v4.1-flash` / `qwen3.8-flash` / `kimi-k2.6` **三种模型的 compact 全部秒级成功**
+> （~8s / ~15s / ~15s，压缩前 ~21.2k / ~20.4k / ~21.6k tokens，`httpIdleTimeoutMs=30000`）。
+> 9/25 的「>10 分钟无响应、零计费」**未复现** → 判定为 **provider 网关当时性异常**，
+> 非 pi/App 缺陷；本 issue 的根因分析（证据 A/B）仍成立，但不再需要 Phase 4 诊断版。
+> 压缩收益同时首次实证：同会话 21.6k tokens compact 后，上下文占比 **8% → 1%**（≈ −87%），
+> 会话可继续对话。跨供应商对照（deepseek 官方）仍因设备无 key 未做。
+
 1. **pi 0.87.1 的 compact 流程本身无挂点**：本地 mock provider（正常 SSE）下，5 轮 ~25k tokens
    会话的 compact **697ms 完成**（含一次 turn-prefix 摘要，共 2 次模型调用）。
 2. **stall 出在摘要请求本身**：provider 接受连接后既不吐数据也不结束；pi 的每次尝试要等
@@ -72,9 +80,11 @@ stall 场景按真机默认 idle=300s 换算：4×300s + 退避(2+4+8s) ≈ **20
 
 1. ~~App compact 分支检查 `success`~~ **已修（phase-67）**：`success=false` 显示真实错误，
    `Nothing to compact` 给友好文案「会话太小，无需压缩（未调用模型）」。
-2. **Phase 4（待平板空闲，已获用户同意）**：诊断版 APK 临时落 `compaction_start` /
+2. ~~**Phase 4（待平板空闲，已获用户同意）**：诊断版 APK 临时落 `compaction_start` /
    compact response 帧与时间戳，区分"请求已到 provider 但无响应" vs "请求发不出去"；
-   并在设备空闲时补测 deepseek 官方通道做跨供应商对照。
+   并在设备空闲时补测 deepseek 官方通道做跨供应商对照。~~
+   **2026-09-26 phase-74**：stall 未复现（三模型全通）→ 诊断版**不再需要**；
+   跨供应商对照仍待用户补 deepseek 官方 key 后补测。
 3. 若确认 provider 侧：给使用建议（大会话避免 compact、或换供应商）；compact 不列为卖点。
 4. ~~可选：把 `httpIdleTimeoutMs` 暴露到设置页~~ **已做（phase-68）**：设置页「网络」组
    新增「HTTP 空闲超时（httpIdleTimeoutMs）」选择（5 分钟默认 / 30 秒 / 1 分钟 / 2 分钟 /
@@ -84,15 +94,16 @@ stall 场景按真机默认 idle=300s 换算：4×300s + 退避(2+4+8s) ≈ **20
 
 ## 【被什么阻塞】
 
-- Phase 4 诊断版（落 compact 请求/响应帧）与 30s 超时真机 E2E 均需平板空闲窗口 +
-  一个可压缩的较大会话；当前工作区会话都太小（compact 直接 no-op）。
-- 「临时调小 `keepRecentTokens` 造大会话」路线被 **ISSUE-062**（设置页数值行保存
-  不生效）阻断：2026-09-25 真机 4 次尝试（含 2 次保存前 dump 确认输入框）均未写盘。
-  phase-71 已离线定位+加固（见 ISSUE-062），**待真机复验**；若不通过则改走
-  「新会话喂 filler 输出到 >20k tokens」绕开设置改动。
-- 跨供应商对照（deepseek 官方）还发现设备凭证被清到只剩 `opencode-go`，需用户
-  重新添加官方 key 才能测。
-- 2026-09-25 用户收回设备，跨 opencode-go 模型对照（qwen3.8 之外的第三个模型）未执行。
+- ~~Phase 4 诊断版（落 compact 请求/响应帧）与 30s 超时真机 E2E 均需平板空闲窗口 +
+  一个可压缩的较大会话；当前工作区会话都太小（compact 直接 no-op）。~~
+  **2026-09-26 phase-74 已解除**：ISSUE-062 复验通过 → `keepRecentTokens=8000` 生效 →
+  21k 会话可压缩；三模型 compact 真机全通，30s 超时窗口内 8–15s 完成。
+- ~~「临时调小 `keepRecentTokens` 造大会话」路线被 ISSUE-062 阻断~~ → **已解锁（phase-73）**。
+- 跨供应商对照（deepseek 官方）：设备凭证只有 `opencode-go`，**仍需用户补官方 key**。
+- ~~2026-09-25 用户收回设备，跨 opencode-go 模型对照未执行~~ → **已补测第三个模型
+  （kimi-k2.6，phase-74）**。
+- 平板已于 2026-09-26 傍晚被用户取走 → 设备端收尾（恢复默认设置/清理测试会话）留待下次连机，
+  详见 `docs/progress.md` phase-74「遗留」。
 
 ## 影响面
 

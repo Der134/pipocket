@@ -1,5 +1,9 @@
 # A2 — PiPocket 设计规范（v1.0 已锁定）
 
+> ⚠️ **已被 UI 重构 v2 取代（2026-09-26）**：现行设计以 `pipocket-ui-redesign/`
+> （双风格规格书 + 交互结构详解 + HTML 原型 + 渲染图）为准；本文保留为历史基线，
+> C 风格 Material You 与种子色机制已由「暖白 PiPoC / 深色 PiPoG」双 App 取代。
+
 > 状态：**v1.0 锁定（2026-09-20）** —— 用户选定 **C 风格 Material You**，A/B 两套淘汰；
 > 新增「主题颜色」选择器（6 项）。mockup：`design/mockups/style-c-material.html`（已同步引擎页）。
 

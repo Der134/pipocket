@@ -1,0 +1,538 @@
+/// 会话页 / 会话列（v2）：搜索（250ms 防抖）+ cwd 分组 + 长按菜单 + 删除确认。
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../engine_service.dart';
+import '../session_manager.dart';
+import '../session_stats.dart';
+import '../session_stats_service.dart';
+import '../theme.dart';
+import 'primitives.dart';
+
+/// 整页会话（手机上为 Tab 页；平板竖屏为整页）。
+class SessionsPage extends StatelessWidget {
+  const SessionsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const SessionBrowser(pane: false);
+  }
+}
+
+/// 四栏模式下的会话列（272dp，由 WideChatRow 提供背景与描边）。
+class SessionsPane extends StatelessWidget {
+  const SessionsPane({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const SessionBrowser(pane: true);
+  }
+}
+
+class SessionBrowser extends StatefulWidget {
+  const SessionBrowser({super.key, required this.pane});
+  final bool pane;
+
+  @override
+  State<SessionBrowser> createState() => _SessionBrowserState();
+}
+
+class _SessionBrowserState extends State<SessionBrowser> {
+  final _sess = SessionManager.instance;
+  final _svc = EngineService.instance;
+  final _searchCtrl = TextEditingController();
+  Timer? _debounce;
+  Timer? _reloadTimer;
+  StreamSubscription<Map<String, dynamic>>? _events;
+
+  List<Map<String, dynamic>> _sessions = const [];
+  bool _loading = true;
+  String _query = '';
+  final Map<String, Future<SessionStats>> _statsFutures = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _sess.sessionChanged.addListener(_reload);
+    // 首轮对话结束后会种下会话文件：agent_settled 后轻量刷新列表。
+    _events = _svc.events.listen((e) {
+      if (e['type'] == 'agent_settled') {
+        _reloadTimer?.cancel();
+        _reloadTimer = Timer(const Duration(milliseconds: 400), _reload);
+      }
+    });
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    _sess.sessionChanged.removeListener(_reload);
+    _events?.cancel();
+    _debounce?.cancel();
+    _reloadTimer?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _reload() async {
+    if (!mounted) return;
+    setState(() => _loading = true);
+    try {
+      final list = _query.isEmpty
+          ? await _sess.listSessions()
+          : await _sess.searchSessions(_query);
+      if (!mounted) return;
+      setState(() {
+        _sessions = list;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _onSearchChanged(String q) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      _query = q.trim();
+      _reload();
+    });
+  }
+
+  Future<SessionStats> _statsFor(String file) =>
+      _statsFutures.putIfAbsent(file, () => SessionStatsService.instance.statsFor(file));
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    final pane = widget.pane;
+    final wide = MediaQuery.sizeOf(context).width >= 400;
+    final padding = pane ? 12.0 : (wide ? 22.0 : 14.0);
+    final current = _sess.currentSessionFile;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(padding, pane ? 14 : 18, padding, 0),
+          child: pane
+              ? Row(children: [
+                  Text('会话', style: piText(t, size: 13, weight: FontWeight.w600, color: t.text)),
+                  const Spacer(),
+                  PiIconButton(
+                    icon: Icons.add,
+                    tooltip: '新建会话',
+                    onTap: _svc.isRunning ? _newSession : null,
+                    size: 26,
+                    iconSize: 16,
+                  ),
+                ])
+              : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('会话',
+                          style: piText(t, size: 17, weight: FontWeight.w700, color: t.text, serif: t.isWarm)),
+                      const SizedBox(height: 3),
+                      Text('按工作区（cwd）分组 · 与「在该目录新开 pi」等价 · 列表与聊天页统计同源',
+                          style: piText(t, size: 11.5, color: t.text3)),
+                    ]),
+                  ),
+                  const SizedBox(width: 12),
+                  PiPrimaryButton(
+                    label: '新建会话',
+                    icon: Icons.add,
+                    expand: false,
+                    height: 34,
+                    onTap: _svc.isRunning ? _newSession : null,
+                  ),
+                ]),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(padding, 12, padding, 0),
+          child: Container(
+            height: 34,
+            decoration: BoxDecoration(
+              color: t.isWarm ? t.bgRaised : t.bg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: t.border),
+              boxShadow: t.isWarm ? t.shadow : null,
+            ),
+            child: Row(children: [
+              const SizedBox(width: 10),
+              Icon(Icons.search, size: 15, color: t.text3),
+              const SizedBox(width: 7),
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: _onSearchChanged,
+                  style: piText(t, size: 12.5, color: t.text),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                    hintText: '搜索会话（标题 / 目录）',
+                    hintStyle: piText(t, size: 12.5, color: t.text3),
+                  ),
+                ),
+              ),
+              if (_query.isNotEmpty) ...[
+                Text('${_sessions.length} 条命中',
+                    style: piText(t, size: 10.5, mono: true, color: t.warn)),
+                const SizedBox(width: 6),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: PiTextAction(
+                    label: '清空',
+                    fontSize: 11,
+                    color: t.text3,
+                    onTap: () {
+                      _searchCtrl.clear();
+                      _query = '';
+                      _reload();
+                    },
+                  ),
+                ),
+              ],
+            ]),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Expanded(
+          child: _loading
+              ? Center(child: SizedBox(
+                  width: 20, height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: t.accent)))
+              : _sessions.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          _query.isEmpty ? '暂无会话。\n在聊天页发送第一条消息，或点「新建会话」。' : '没有匹配「$_query」的会话。',
+                          textAlign: TextAlign.center,
+                          style: piText(t, size: 12.5, height: 1.7, color: t.text3),
+                        ),
+                      ),
+                    )
+                  : ListView(
+                      padding: EdgeInsets.fromLTRB(padding, 4, padding, 18),
+                      children: _buildGroups(t, current),
+                    ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _buildGroups(PiTokens t, String? current) {
+    final out = <Widget>[];
+    String? lastCwd;
+    for (final s in _sessions) {
+      final cwd = (s['cwd'] as String? ?? '').trim();
+      if (cwd != lastCwd) {
+        lastCwd = cwd;
+        out.add(Padding(
+          padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+          child: Text.rich(
+            _highlight(
+              t,
+              '工作区 · ${cwd.isEmpty ? '（未知工作区）' : cwd}',
+              piText(t, size: 9.5, mono: true, color: t.text3),
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ));
+      }
+      out.add(_item(t, s, current));
+    }
+    return out;
+  }
+
+  Widget _item(PiTokens t, Map<String, dynamic> s, String? current) {
+    final file = s['file'] as String? ?? '';
+    final active = current != null && file == current;
+    final mtime = s['mtime'] as DateTime?;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: active
+            ? (t.isWarm ? t.bgRaised : t.bgBubble)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _continue(s),
+          onLongPress: () => _showMenu(s),
+          child: Container(
+            decoration: active && t.isWarm
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border(
+                      left: BorderSide(color: t.accent, width: 3),
+                      top: BorderSide(color: t.border),
+                      right: BorderSide(color: t.border),
+                      bottom: BorderSide(color: t.border),
+                    ),
+                    boxShadow: t.shadow,
+                  )
+                : null,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text.rich(
+                _highlight(
+                  t,
+                  s['title'] as String? ?? '（无标题）',
+                  piText(t, size: 13, weight: FontWeight.w500, color: t.text),
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 2),
+              FutureBuilder<SessionStats>(
+                future: _statsFor(file),
+                builder: (context, snap) {
+                  final stats = snap.data;
+                  final meta = [
+                    if (mtime != null) _timeLabel(mtime),
+                    if (stats != null) '${stats.totalMessages} 条',
+                    if (stats != null) formatCost(stats),
+                  ].join(' · ');
+                  return Text(
+                    meta.isEmpty ? '…' : meta,
+                    style: piText(t, size: 11, color: t.text2),
+                  );
+                },
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 搜索命中高亮（设计 D.5）：accentSoft 底 + accentStrong 字。
+  TextSpan _highlight(PiTokens t, String text, TextStyle style) {
+    final q = _query.toLowerCase();
+    if (q.isEmpty) return TextSpan(text: text, style: style);
+    final lower = text.toLowerCase();
+    final spans = <TextSpan>[];
+    var i = 0;
+    while (i < text.length) {
+      final idx = lower.indexOf(q, i);
+      if (idx < 0) {
+        spans.add(TextSpan(text: text.substring(i), style: style));
+        break;
+      }
+      if (idx > i) {
+        spans.add(TextSpan(text: text.substring(i, idx), style: style));
+      }
+      spans.add(TextSpan(
+        text: text.substring(idx, idx + q.length),
+        style: style.copyWith(
+          color: t.accentStrong,
+          backgroundColor: t.accentSoft,
+          fontWeight: FontWeight.w600,
+        ),
+      ));
+      i = idx + q.length;
+    }
+    return TextSpan(children: spans, style: style);
+  }
+
+  static String _timeLabel(DateTime t) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(t.year, t.month, t.day);
+    final hm = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    if (day == today) return '今天 $hm';
+    if (today.difference(day).inDays == 1) return '昨天 $hm';
+    return '${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _newSession() async {
+    try {
+      await _sess.newSession();
+      _reload();
+    } catch (e) {
+      _toast('新建失败：$e');
+    }
+  }
+
+  Future<void> _continue(Map<String, dynamic> s) async {
+    final file = s['file'] as String? ?? '';
+    if (file == _sess.currentSessionFile) return;
+    try {
+      await _sess.switchSession(file);
+      _reload();
+    } catch (e) {
+      _toast('切换失败：$e');
+    }
+  }
+
+  Future<void> _showMenu(Map<String, dynamic> s) async {
+    final t = PiTokens.of(context);
+    final action = await piSheet<String>(
+      context,
+      Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final e in const [
+            ('continue', '继续此会话', Icons.arrow_forward),
+            ('rename', '重命名', Icons.edit_outlined),
+            ('clone', '克隆', Icons.copy_all_outlined),
+            ('fork', '分叉', Icons.call_split),
+            ('export', '导出 HTML', Icons.download_outlined),
+            ('delete', '删除会话', Icons.delete_outline),
+          ])
+            ListTile(
+              dense: true,
+              leading: Icon(e.$3,
+                  size: 18, color: e.$1 == 'delete' ? t.errText : t.text2),
+              title: Text(e.$2,
+                  style: piText(t,
+                      size: 13, color: e.$1 == 'delete' ? t.errText : t.text)),
+              onTap: () => Navigator.of(context).pop(e.$1),
+            ),
+        ]),
+      ),
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case 'continue':
+        await _continue(s);
+      case 'rename':
+        await _rename(s);
+      case 'clone':
+        await _clone(s);
+      case 'fork':
+        await _fork(s);
+      case 'export':
+        await _export(s);
+      case 'delete':
+        await _delete(s);
+    }
+  }
+
+  Future<void> _rename(Map<String, dynamic> s) async {
+    final t = PiTokens.of(context);
+    final ctrl = TextEditingController(text: s['title'] as String? ?? '');
+    final name = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('重命名会话'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          style: piText(t, size: 13.5, color: t.text),
+          decoration: const InputDecoration(hintText: '会话名称'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text('取消', style: piText(t, size: 13, color: t.text2)),
+          ),
+          PiPrimaryButton(
+            label: '保存',
+            expand: false,
+            height: 36,
+            onTap: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (name == null || name.isEmpty) return;
+    try {
+      await _sess.renameSession(s['file'] as String, name,
+          backTo: _sess.currentSessionFile);
+      _reload();
+    } catch (e) {
+      _toast('重命名失败：$e');
+    }
+  }
+
+  Future<void> _clone(Map<String, dynamic> s) async {
+    try {
+      final wasCurrent = s['file'] == _sess.currentSessionFile;
+      if (!wasCurrent) await _sess.switchSession(s['file'] as String);
+      await _sess.cloneSession();
+      _reload();
+    } catch (e) {
+      _toast('克隆失败：$e');
+    }
+  }
+
+  Future<void> _fork(Map<String, dynamic> s) async {
+    try {
+      final wasCurrent = s['file'] == _sess.currentSessionFile;
+      if (!wasCurrent) await _sess.switchSession(s['file'] as String);
+      final points = await _sess.forkPoints();
+      if (!mounted) return;
+      if (points.isEmpty) {
+        _toast('没有可分叉的用户消息');
+        return;
+      }
+      final entryId = await piSheet<String>(
+        context,
+        ListView(shrinkWrap: true, children: [
+          const Padding(padding: EdgeInsets.all(14), child: Text('选择分叉起点')),
+          for (final p in points)
+            ListTile(
+              dense: true,
+              title: Text(
+                ((p['text'] as String?) ?? '').replaceAll(RegExp(r'\s+'), ' '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13),
+              ),
+              onTap: () => Navigator.of(context).pop(p['entryId'] as String?),
+            ),
+        ]),
+      );
+      if (entryId == null) return;
+      await _sess.forkFrom(entryId);
+      _reload();
+    } catch (e) {
+      _toast('分叉失败：$e');
+    }
+  }
+
+  Future<void> _export(Map<String, dynamic> s) async {
+    try {
+      final path = await _sess.exportHtml(s['id'] as String? ?? '');
+      _toast('已导出：$path');
+    } catch (e) {
+      _toast('导出失败：$e');
+    }
+  }
+
+  Future<void> _delete(Map<String, dynamic> s) async {
+    final ok = await piConfirm(
+      context,
+      title: '删除这个会话？',
+      body: '将删除 ${s['file']} 及其索引记录。操作不可撤销，会话内消息与分支信息一并清除。',
+      confirmText: '删除',
+      danger: true,
+    );
+    if (!ok) return;
+    try {
+      await _sess.deleteSession(s['file'] as String);
+      _statsFutures.remove(s['file']);
+      _reload();
+    } catch (e) {
+      _toast('删除失败：$e');
+    }
+  }
+
+  void _toast(String msg) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+}

@@ -46,6 +46,9 @@ class ChatBlock {
   bool runningTool = false;
   bool isError = false;
 
+  /// 用户停止（abort）导致的中止态：工具卡显示灰「已中止」（设计 §3.6.3）。
+  bool aborted = false;
+
   /// 打字机效果用的「已显示字符数」（ISSUE-025）。
   ///
   /// - `-1` = 不做打字机，整段直接显示（历史消息、工具卡、错误卡、终稿）；
@@ -135,6 +138,19 @@ class ChatReducer {
   void reset() {
     msgs.clear();
     _curAssistant = null;
+  }
+
+  /// 用户按停止：把所有运行中的工具块标记为「已中止」（UI 立即反馈；
+  /// 后续 tool_execution_end 到达时仍会正常写入终态输出）。
+  void markRunningToolsAborted() {
+    for (final m in msgs) {
+      for (final b in m.blocks) {
+        if (b.kind == 'tool' && b.runningTool) {
+          b.runningTool = false;
+          b.aborted = true;
+        }
+      }
+    }
   }
 
   /// 把一条 pi message（get_entries 或 message_end）转换为渲染消息

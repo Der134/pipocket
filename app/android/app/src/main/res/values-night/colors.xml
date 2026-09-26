@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- ISSUE-035 深色模式下的闪屏/图标前景色 -->
-    <color name="launch_bg">#1C1B1F</color>
-    <color name="launch_pi">#CECBF6</color>
+    <!-- PiPoC 深色模式闪屏 -->
+    <color name="launch_bg">#211F1C</color>
+    <color name="launch_pi">#D97757</color>
 </resources>

@@ -1,8 +1,15 @@
-# PiPocket
+# PiPocket（v2 双风格：PiPoC / PiPoG）
 
 安卓平板上的图形界面 [pi coding agent](https://github.com/earendil-works/pi-coding-agent)
 客户端。**单 APK 纯本机运行**——pi 与 Node 引擎内嵌在 App 里，不需要电脑、不需要 Termux、
 不依赖任何远程服务。
+
+> **v2 UI 重构（2026-09-26）**：按 `pipocket-ui-redesign/` 方案重构为两套独立 App：
+> - **PiPoC**（`com.pipocket.pipoc`，暖白 Claude 风，`--flavor pipoc`）——默认先行
+> - **PiPoG**（`com.pipocket.pipog`，深色 Codex 风，`--flavor pipog`）
+>
+> 两者可同时安装、**数据各自独立**（会话/凭证/工作区不互通）。四档自适应布局、
+> 自绘导航、token 主题、内置 Noto Sans/Serif SC + JetBrains Mono 子集字体。
 
 > 非官方客户端：基于 MIT 开源项目 pi 构建，与 pi 官方无关，不使用官方 logo。
 > API Key 只存在本 App 私有目录，永不外传、界面永不回显。
@@ -28,8 +35,9 @@
 ## 2. 三步上手
 
 ```text
-1. 安装 releases/pipocket-v1.0.0-arm64-release.apk（54.8MB，arm64-v8a，Android 8.0+）
-2. 引擎页：点「安装引擎资产」→「启动引擎」；录一家供应商的 API Key（可配 Base URL）
+1. 安装 releases/pipoc-v1.1.0-arm64-release.apk（67.1MB，arm64-v8a，Android 8.0+）
+   （深色风格装 pipog-v1.1.0-arm64-release.apk；两者可共存、数据独立）
+2. 引擎页：点「安装引擎资产」→「启动引擎」；设置 → 供应商凭证里录一家 API Key
 3. 聊天页：新建会话 → 提问 → 看工具调用跑起来
 ```
 
@@ -98,10 +106,14 @@ pipocket/
 ```powershell
 # Windows / PowerShell（注意：必须前台运行，后台任务会让 Gradle 文件锁失败）
 $env:JAVA_HOME="C:\Program Files\Java\jdk-22"
-$env:GRADLE_USER_HOME="<一个干净的 Gradle 缓存目录>"
 $env:GRADLE_OPTS="-Dorg.gradle.workers.max=1 -Dorg.gradle.vfs.watch=false"
 cd app
-flutter build apk --release --target-platform=android-arm64
+
+# v2：必须带 flavor（两个独立 App，包名/图标/默认风格不同）
+flutter build apk --release --flavor pipoc --target-platform=android-arm64   # PiPoC 暖白
+flutter build apk --release --flavor pipog --target-platform=android-arm64   # PiPoG 深色
+
+# 产物：build/app/outputs/flutter-apk/app-<flavor>-release.apk（约 67MB，含子集字体 ~16MB）
 ```
 
 debug 构建把 `--release` 换成 `--debug`。签名配置读 `app/android/key.properties`

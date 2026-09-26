@@ -15,25 +15,26 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-import 'theme.dart';
+import 'session_manager.dart';
 import 'widgets.dart';
 import 'workspace_manager.dart';
 
+/// 打开工作区目录浏览器（v2：整页形态，设计 D.6）。返回选中路径或 null。
 Future<String?> pickDirectory(BuildContext context, {String? initial}) {
-  return showDialog<String>(
-    context: context,
-    builder: (_) => _DirPickerDialog(initial: initial),
-  );
+  return Navigator.of(context).push<String>(MaterialPageRoute<String>(
+    fullscreenDialog: true,
+    builder: (_) => _DirPickerPage(initial: initial),
+  ));
 }
 
-class _DirPickerDialog extends StatefulWidget {
-  const _DirPickerDialog({this.initial});
+class _DirPickerPage extends StatefulWidget {
+  const _DirPickerPage({this.initial});
   final String? initial;
   @override
-  State<_DirPickerDialog> createState() => _DirPickerDialogState();
+  State<_DirPickerPage> createState() => _DirPickerPageState();
 }
 
-class _DirPickerDialogState extends State<_DirPickerDialog> {
+class _DirPickerPageState extends State<_DirPickerPage> {
   final _ws = WorkspaceManager.instance;
 
   late String _path;
@@ -45,10 +46,14 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
   /// 所以导航被限制在共享存储根之内，「.. 」到这里为止。
   String _root = '/storage/emulated/0';
   List<Directory> _dirs = const [];
+  List<File> _files = const [];
   List<String> _recent = const [];
   bool _loading = true;
   String? _error;
   bool? _hasAccess;
+
+  /// 当前目录下的会话数（面包屑右侧 / 底部说明用）。
+  int? _sessionCount;
 
   @override
   void initState() {
@@ -77,15 +82,19 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
       _error = null;
     });
     final out = <Directory>[];
+    final files = <File>[];
     String? err;
     try {
       // 用异步列举 + 上限，避免大目录把 UI 卡住
       await for (final e in Directory(path).list(followLinks: false)) {
+        final name = e.path.split('/').where((s) => s.isNotEmpty).lastOrNull;
+        if (name == null || name.startsWith('.')) continue;
         if (e is Directory) {
-          final name = e.path.split('/').where((s) => s.isNotEmpty).lastOrNull;
-          if (name != null && !name.startsWith('.')) out.add(e);
+          out.add(e);
+        } else if (e is File) {
+          files.add(e);
         }
-        if (out.length >= 400) break;
+        if (out.length + files.length >= 400) break;
       }
     } on FileSystemException catch (e) {
       err = '打不开这个目录：${e.osError?.message ?? e.message}';
@@ -93,13 +102,22 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
       err = '$e';
     }
     out.sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));
+    files.sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));
     if (!mounted) return;
     setState(() {
       _path = path;
       _dirs = out;
+      _files = files;
       _error = err;
       _loading = false;
+      _sessionCount = null;
     });
+    // 会话数（当前目录）：列表异步补，失败静默。
+    try {
+      final all = await SessionManager.instance.listSessions();
+      final c = all.where((s) => s['cwd'] == path).length;
+      if (mounted && _path == path) setState(() => _sessionCount = c);
+    } catch (_) {}
   }
 
   Future<void> _requestAccess() async {
@@ -120,6 +138,65 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
     if (!mounted) return;
     setState(() => _hasAccess = access);
     await _load(_path);
+  }
+
+  /// 在当前目录新建文件夹（设计 D.6：工作区浏览器携带的轻量文件操作）。
+  Future<void> _createFolder() async {
+    final t = PiTokens.of(context);
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('新建文件夹'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: '文件夹名称（不能含 /）',
+            hintStyle: piText(t, size: 13, color: t.text3),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('取消', style: piText(t, size: 13, color: t.text2)),
+          ),
+          PiPrimaryButton(
+            label: '创建',
+            expand: false,
+            height: 36,
+            onTap: () => Navigator.pop(ctx, ctrl.text.trim()),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (name == null || name.isEmpty) return;
+    if (name.contains('/')) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('名称不能包含 /')));
+      }
+      return;
+    }
+    try {
+      final dir = Directory('$_path/$name');
+      if (dir.existsSync()) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('同名文件夹已存在')));
+        }
+        return;
+      }
+      dir.createSync(recursive: true);
+      await _load(_path);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('创建失败：$e')));
+      }
+    }
   }
 
   /// 是否还能往上走（到共享存储根为止）。
@@ -145,35 +222,77 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
   @override
   Widget build(BuildContext context) {
     final p = PaletteScope.of(context);
-    return AlertDialog(
-      title: const Text('选择工作区目录', style: TextStyle(fontSize: 16)),
-      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-      content: SizedBox(
-        width: 560,
-        height: 460,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          // 权限闸口：没有「所有文件访问」时 /sdcard 下多数目录读不到
-          if (_hasAccess == false) _accessBanner(p),
-          if (_recent.isNotEmpty) _recentRow(p),
-          _breadcrumb(p),
-          const Divider(height: 14),
-          Expanded(child: _list(p)),
-          Text(
-            _hasAccess == false
-                ? '未授权时只能选 App 专属目录（Android/data/…），/sdcard 下其他目录读不到。'
-                : '引擎会把这个目录当「项目」：会话按目录分组保存，工具的相对路径也以它为准。',
-            style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim, height: 1.5),
-          ),
-        ]),
-      ),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(context), child: const Text('取消')),
-        FilledButton(
-          onPressed: _loading ? null : () => Navigator.pop(context, _path),
-          child: const Text('使用此目录'),
+    final t = PiTokens.of(context);
+    return Scaffold(
+      backgroundColor: t.bg,
+      appBar: AppBar(
+        title: Text('选择工作区',
+            style: piText(t,
+                size: 17, weight: FontWeight.w700, color: t.text, serif: t.isWarm)),
+        leading: IconButton(
+          icon: Icon(Icons.arrow_back, color: t.text2),
+          onPressed: () => Navigator.pop(context),
         ),
-      ],
+        actions: [
+          PiIconButton(
+            icon: Icons.create_new_folder_outlined,
+            tooltip: '新建文件夹',
+            onTap: _loading ? null : _createFolder,
+          ),
+          PiIconButton(
+            icon: Icons.refresh,
+            tooltip: '刷新',
+            onTap: _loading ? null : () => _load(_path),
+          ),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              // 权限闸口：没有「所有文件访问」时 /sdcard 下多数目录读不到
+              if (_hasAccess == false) _accessBanner(p),
+              if (_recent.isNotEmpty) _recentRow(p),
+              _breadcrumb(p),
+              const SizedBox(height: 10),
+              Expanded(child: _list(p)),
+              const SizedBox(height: 6),
+              Text(
+                _hasAccess == false
+                    ? '未授权时只能选 App 专属目录（Android/data/…），/sdcard 下其他目录读不到。'
+                    : '引擎会把这个目录当「项目」：会话按目录分组保存，工具的相对路径也以它为准。'
+                        '${_sessionCount == null ? '' : '当前目录已有 $_sessionCount 个会话。'}',
+                style: piText(t, size: 11.5, color: t.text3, height: 1.5),
+              ),
+            ]),
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+          child: Row(children: [
+            Expanded(
+              child: PiGhostButton(
+                label: '取消',
+                height: 40,
+                onTap: () => Navigator.pop(context),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: PiPrimaryButton(
+                label: '在当前目录新开会话',
+                height: 40,
+                onTap: _loading ? null : () => Navigator.pop(context, _path),
+              ),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 
@@ -297,10 +416,23 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
           ),
           onTap: () => _load(d.path),
         ),
-      if (_dirs.isEmpty)
+      for (final f in _files)
+        ListTile(
+          dense: true,
+          leading: Icon(Icons.description_outlined, size: 18, color: p.onSurfaceDim),
+          title: Text(
+            f.path.split('/').where((s) => s.isNotEmpty).lastOrNull ?? f.path,
+            style: TextStyle(fontSize: 13, color: p.onSurfaceDim),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: Text(_sizeLabel(f),
+              style: TextStyle(fontSize: 10.5, color: p.onSurfaceDim)),
+        ),
+      if (_dirs.isEmpty && _files.isEmpty)
         Padding(
           padding: const EdgeInsets.all(16),
-          child: Text('这个目录下没有子目录。可以直接点「使用此目录」。',
+          child: Text('这个目录下没有内容。可以直接点「在当前目录新开会话」。',
               style: TextStyle(fontSize: 12.5, color: p.onSurfaceDim)),
         ),
     ]);
@@ -309,4 +441,15 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
 
 extension _LastOrNull<T> on Iterable<T> {
   T? get lastOrNull => isEmpty ? null : last;
+}
+
+String _sizeLabel(File f) {
+  try {
+    final n = f.lengthSync();
+    if (n < 1024) return '$n B';
+    if (n < 1024 * 1024) return '${(n / 1024).toStringAsFixed(1)} KB';
+    return '${(n / 1024 / 1024).toStringAsFixed(1)} MB';
+  } catch (_) {
+    return '—';
+  }
 }

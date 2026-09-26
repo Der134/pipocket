@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PiPoG 深色 Codex 风格 -->
+    <color name="ic_launcher_bg">#171717</color>
+    <color name="ic_launcher_fg">#FFECECEC</color>
+    <color name="launch_bg">#212121</color>
+    <color name="launch_pi">#2FB684</color>
+</resources>

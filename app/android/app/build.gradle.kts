@@ -55,6 +55,34 @@ android {
         }
     }
 
+    // v2 UI 重构：双风格 = 两个独立 App（数据不互通，可同时安装）。
+    // pipoc = PiPoC（暖白 Claude Code 风格，默认）；pipog = PiPoG（深色 Codex 风格）。
+    // 构建必须带 --flavor（例如 flutter build apk --release --flavor pipoc ...）。
+    flavorDimensions += "style"
+    productFlavors {
+        create("pipoc") {
+            dimension = "style"
+            applicationId = "com.pipocket.pipoc"
+            manifestPlaceholders["fileproviderAuthority"] = "com.pipocket.pipoc.fileprovider"
+            manifestPlaceholders["termuxPermission"] = "com.pipocket.pipoc.permission.TERMUX_BRIDGE"
+            manifestPlaceholders["termuxRunAction"] = "com.pipocket.pipoc.TERMUX_RUN"
+            manifestPlaceholders["termuxInstallAction"] = "com.pipocket.pipoc.INSTALL_APK"
+        }
+        create("pipog") {
+            dimension = "style"
+            applicationId = "com.pipocket.pipog"
+            manifestPlaceholders["fileproviderAuthority"] = "com.pipocket.pipog.fileprovider"
+            manifestPlaceholders["termuxPermission"] = "com.pipocket.pipog.permission.TERMUX_BRIDGE"
+            manifestPlaceholders["termuxRunAction"] = "com.pipocket.pipog.TERMUX_RUN"
+            manifestPlaceholders["termuxInstallAction"] = "com.pipocket.pipog.INSTALL_APK"
+        }
+    }
+
+    // v2 双 App：Termux 桥动作名需要 BuildConfig.APPLICATION_ID 参与拼接。
+    buildFeatures {
+        buildConfig = true
+    }
+
     packaging {
         // 内嵌引擎（ISSUE-017）：libnode.so 必须解压到 nativeLibraryDir 才能被 exec。
         // 新 AGP 默认 useLegacyPackaging=false（不落盘），这里强制传统解压模式。

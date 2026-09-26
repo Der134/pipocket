@@ -1,0 +1,932 @@
+/// 聊天域组件（P3）：顶栏 / 统计条 / 命令条 / 输入区 / 思考 / 工具卡 / 错误卡 / 代码块。
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../error_attribution.dart';
+import '../syntax_lexer.dart';
+import '../theme.dart';
+import 'primitives.dart';
+
+/// 语法 token → 主题色。
+Color synColor(PiSyntax s, SynKind kind, Color fallback) {
+  switch (kind) {
+    case SynKind.keyword:
+      return s.keyword;
+    case SynKind.string:
+      return s.string;
+    case SynKind.fn:
+      return s.fn;
+    case SynKind.cls:
+      return s.cls;
+    case SynKind.num:
+      return s.num;
+    case SynKind.prop:
+      return s.prop;
+    case SynKind.comment:
+      return s.comment;
+    case SynKind.plain:
+    case SynKind.punctuation:
+      return fallback;
+  }
+}
+
+/// 聊天区排版尺度（按断点四档）。
+class PiMetrics {
+  const PiMetrics({
+    required this.bodySize,
+    required this.bodyHeight,
+    required this.codeSize,
+    required this.codeHeight,
+    required this.msgGap,
+    required this.msgPadH,
+    required this.msgPadV,
+    required this.bubbleMax,
+    required this.chipHeight,
+    required this.chipFont,
+    required this.topPadV,
+    required this.inputMinH,
+    required this.inputFont,
+    required this.msgMaxWidth,
+    required this.compact,
+  });
+
+  final double bodySize, bodyHeight, codeSize, codeHeight;
+  final double msgGap, msgPadH, msgPadV, bubbleMax;
+  final double chipHeight, chipFont, topPadV, inputMinH, inputFont, msgMaxWidth;
+  final bool compact;
+
+  static PiMetrics of(BuildContext context, {bool wideColumn = false}) {
+    final size = MediaQuery.sizeOf(context);
+    return from(resolveDensity(size.width, size.height), wideColumn: wideColumn);
+  }
+
+  static PiMetrics from(PiDensity d, {bool wideColumn = false}) {
+    switch (d) {
+      case PiDensity.phone:
+        return const PiMetrics(
+          bodySize: 14, bodyHeight: 1.65, codeSize: 11.5, codeHeight: 1.7,
+          msgGap: 13, msgPadH: 14, msgPadV: 12, bubbleMax: .88,
+          chipHeight: 23, chipFont: 10.5, topPadV: 8, inputMinH: 48,
+          inputFont: 14, msgMaxWidth: 700, compact: false,
+        );
+      case PiDensity.phoneLandscape:
+        return const PiMetrics(
+          bodySize: 13.5, bodyHeight: 1.6, codeSize: 10.5, codeHeight: 1.65,
+          msgGap: 10, msgPadH: 16, msgPadV: 10, bubbleMax: .70,
+          chipHeight: 21, chipFont: 10, topPadV: 6, inputMinH: 42,
+          inputFont: 13.5, msgMaxWidth: 640, compact: true,
+        );
+      case PiDensity.tablet:
+        return const PiMetrics(
+          bodySize: 14.5, bodyHeight: 1.7, codeSize: 12, codeHeight: 1.75,
+          msgGap: 16, msgPadH: 24, msgPadV: 18, bubbleMax: .78,
+          chipHeight: 25, chipFont: 11.5, topPadV: 10, inputMinH: 52,
+          inputFont: 14.5, msgMaxWidth: 700, compact: false,
+        );
+      case PiDensity.wide:
+        return const PiMetrics(
+          bodySize: 14.5, bodyHeight: 1.7, codeSize: 12, codeHeight: 1.75,
+          msgGap: 16, msgPadH: 24, msgPadV: 18, bubbleMax: .78,
+          chipHeight: 25, chipFont: 11.5, topPadV: 10, inputMinH: 52,
+          inputFont: 14.5, msgMaxWidth: 700, compact: false,
+        );
+    }
+  }
+}
+
+/// 流式光标：7×14 方块闪烁。
+class PiTypingCursor extends StatefulWidget {
+  const PiTypingCursor({super.key});
+  @override
+  State<PiTypingCursor> createState() => _PiTypingCursorState();
+}
+
+class _PiTypingCursorState extends State<PiTypingCursor> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, _) => Container(
+        width: 7,
+        height: 14,
+        margin: const EdgeInsets.only(left: 3, bottom: 2),
+        color: (_c.value * 2).floor() % 2 == 0 ? t.accent : Colors.transparent,
+      ),
+    );
+  }
+}
+
+/// 代码块：头部（语言 · N 行 | 复制）+ 内嵌深色/浅色代码区。
+class PiCodeBlock extends StatelessWidget {
+  const PiCodeBlock({super.key, required this.code, this.info = '', this.dense = false});
+
+  final String code;
+  final String info;
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    final lang = normalizeLang(info);
+    final lines = code.split('\n');
+    final showLines = lines.length > 400 ? lines.sublist(0, 400) : lines;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        color: t.codeBg,
+        borderRadius: BorderRadius.circular(PiTokens.radiusCode),
+        border: Border.all(color: t.dark ? t.border : Colors.black.withValues(alpha: .08)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: t.codeHead,
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+            child: Row(children: [
+              Expanded(
+                child: Text(
+                  '${lang.isEmpty ? '代码' : _langLabel(lang)} · ${lines.length} 行',
+                  style: piText(t, size: 10.5, mono: true, color: t.text3),
+                ),
+              ),
+              PiTextAction(
+                label: '复制',
+                fontSize: 10.5,
+                color: t.text3,
+                onTap: () => _copy(context, code),
+              ),
+            ]),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.fromLTRB(14, dense ? 8 : 12, 14, dense ? 8 : 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final line in showLines)
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        for (final span in highlightLine(line, lang))
+                          TextSpan(
+                            text: span.text,
+                            style: TextStyle(color: synColor(t.syntax, span.kind, t.text)),
+                          ),
+                      ],
+                    ),
+                    style: piText(
+                      t,
+                      size: dense ? 10.5 : 12,
+                      mono: true,
+                      height: dense ? 1.65 : 1.75,
+                      color: t.text,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _langLabel(String lang) {
+    const map = {
+      'dart': 'Dart', 'kotlin': 'Kotlin', 'java': 'Java', 'javascript': 'JS',
+      'typescript': 'TS', 'json': 'JSON', 'bash': 'Bash', 'python': 'Python',
+      'yaml': 'YAML', 'xml': 'XML', 'html': 'HTML', 'sql': 'SQL', 'swift': 'Swift',
+      'go': 'Go', 'rust': 'Rust', 'c': 'C', 'cpp': 'C++', 'css': 'CSS',
+    };
+    return map[lang] ?? lang;
+  }
+
+  static Future<void> _copy(BuildContext context, String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('已复制'), duration: Duration(seconds: 2)),
+      );
+    }
+  }
+}
+
+/// 思考折叠：✦ + 文案 + chevron；展开显示分块正文。
+class PiThinkingTile extends StatefulWidget {
+  const PiThinkingTile({super.key, required this.text, this.seconds, this.dense = false});
+
+  final String text;
+  final String? seconds;
+  final bool dense;
+
+  @override
+  State<PiThinkingTile> createState() => _PiThinkingTileState();
+}
+
+class _PiThinkingTileState extends State<PiThinkingTile> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    final label = '思考过程${widget.seconds == null ? '' : ' · ${widget.seconds}'}（${_expanded ? '已展开' : '已折叠'}）';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: t.isWarm ? 12 : 0, vertical: t.isWarm ? 7 : 3),
+              decoration: t.isWarm
+                  ? BoxDecoration(color: t.bgSide, borderRadius: BorderRadius.circular(10))
+                  : null,
+              child: Row(
+                children: [
+                  Text('✦', style: TextStyle(fontSize: 14, color: t.isWarm ? t.accent : t.text2)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: piText(t, size: 13, color: t.text2),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: _expanded ? .5 : 0,
+                    duration: const Duration(milliseconds: 250),
+                    child: Icon(Icons.keyboard_arrow_down, size: 16, color: t.text3),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded)
+            Padding(
+              padding: EdgeInsets.only(top: 8, left: t.isWarm ? 12 : 4, right: 8),
+              child: Text(
+                widget.text,
+                style: piText(t, size: 12.5, height: 1.6, color: t.text2),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 工具调用卡：头部 mono 名称 + 状态徽章；展开体 + 脚注。
+class PiToolCallCard extends StatefulWidget {
+  const PiToolCallCard({
+    super.key,
+    required this.toolName,
+    required this.args,
+    required this.output,
+    this.seconds,
+    this.running = false,
+    this.aborted = false,
+    this.dense = false,
+    this.onStop,
+  });
+
+  final String toolName, args, output;
+  final String? seconds;
+  final bool running;
+  final bool aborted;
+  final bool dense;
+  final VoidCallback? onStop;
+
+  @override
+  State<PiToolCallCard> createState() => _PiToolCallCardState();
+}
+
+class _PiToolCallCardState extends State<PiToolCallCard> {
+  bool? _expandedOverride;
+  DateTime? _startedAt;
+  Timer? _timer;
+  String _elapsed = '0.0s';
+
+  bool get _expanded => _expandedOverride ?? widget.running;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.running) _startTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant PiToolCallCard old) {
+    super.didUpdateWidget(old);
+    if (widget.running && !old.running) _startTimer();
+    if (!widget.running && old.running) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  void _startTimer() {
+    _startedAt = DateTime.now();
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final d = DateTime.now().difference(_startedAt!);
+      setState(() => _elapsed = '${d.inMilliseconds / 1000.0}'.length > 4
+          ? '${(d.inMilliseconds / 1000).toStringAsFixed(1)}s'
+          : '${d.inMilliseconds / 1000.0}s');
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    final outLines = widget.output.isEmpty ? const <String>[] : widget.output.split('\n');
+    final badge = _badge(t);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(
+        color: t.bgRaised,
+        borderRadius: BorderRadius.circular(PiTokens.radiusCard),
+        border: Border.all(color: t.border),
+        boxShadow: t.shadow,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          GestureDetector(
+            onTap: widget.onStop == null || !widget.running
+                ? () => setState(() => _expandedOverride = !_expanded)
+                : null,
+            onLongPress: widget.running ? widget.onStop : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: Row(children: [
+                Icon(Icons.terminal, size: 15, color: t.text2),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    '${widget.toolName}  ·  ${widget.args}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: piText(t, size: widget.dense ? 11.5 : 12.5, mono: true, color: t.text),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                badge,
+              ]),
+            ),
+          ),
+          if (_expanded && outLines.isNotEmpty) ...[
+            Container(height: 1, color: t.border),
+            Container(
+              color: t.codeBg,
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final line in outLines.take(200)) _toolLine(t, line),
+                  if (outLines.length > 200)
+                    Text('…（仅预览前 200 行）',
+                        style: piText(t, size: 10.5, mono: true, color: t.text3)),
+                ],
+              ),
+            ),
+          ],
+          if (outLines.isNotEmpty) ...[
+            Container(height: 1, color: t.border),
+            InkWell(
+              onTap: () => setState(() => _expandedOverride = !_expanded),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                child: Row(children: [
+                  Text(
+                    _expanded ? '收起输出' : '展开完整输出（${outLines.length} 行）',
+                    style: piText(t, size: 11.5, color: t.text3),
+                  ),
+                  const SizedBox(width: 4),
+                  AnimatedRotation(
+                    turns: _expanded ? .5 : 0,
+                    duration: const Duration(milliseconds: 250),
+                    child: Icon(Icons.keyboard_arrow_down, size: 13, color: t.text3),
+                  ),
+                ]),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _toolLine(PiTokens t, String line) {
+    final style = piText(t, size: widget.dense ? 10.5 : 11.5, mono: true, height: 1.75, color: t.text2);
+    final re = RegExp(r'^\$|\b(ok|OK)\b|\b(error|Error|ERROR|failed|Failed)\b');
+    final spans = <TextSpan>[];
+    var cursor = 0;
+    for (final m in re.allMatches(line)) {
+      if (m.start > cursor) {
+        spans.add(TextSpan(text: line.substring(cursor, m.start), style: style));
+      }
+      final txt = m.group(0)!;
+      final isOk = txt.toLowerCase() == 'ok';
+      spans.add(TextSpan(
+        text: txt,
+        style: style.copyWith(
+          color: txt == r'$' ? t.text3 : (isOk ? t.ok : t.errText),
+          fontWeight: FontWeight.w600,
+        ),
+      ));
+      cursor = m.end;
+    }
+    if (cursor < line.length) {
+      spans.add(TextSpan(text: line.substring(cursor), style: style));
+    }
+    return Text.rich(TextSpan(children: spans), style: style);
+  }
+
+  Widget _badge(PiTokens t) {
+    if (widget.aborted) {
+      return PiBadge(label: '已中止', fg: t.text3, mono: false);
+    }
+    if (widget.running) {
+      return PiBadge(
+        label: '运行中 · ${widget.seconds ?? _elapsed}',
+        fg: t.warn,
+        bg: t.warnSoft,
+        mono: false,
+      );
+    }
+    return PiBadge(label: '✓ ${widget.seconds ?? ''}'.trim(), fg: t.ok, bg: t.okSoft);
+  }
+}
+
+/// 错误卡：归因标题 + 解释 + 动作链接。
+class PiErrorCard extends StatelessWidget {
+  const PiErrorCard({
+    super.key,
+    required this.text,
+    this.maxRetries,
+    this.onRoute,
+    this.dense = false,
+  });
+
+  final String text;
+  final int? maxRetries;
+  final void Function(ErrorRoute route)? onRoute;
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    final info = piErrorInfo(text, maxRetries: maxRetries);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+      decoration: BoxDecoration(
+        color: t.errBg,
+        borderRadius: BorderRadius.circular(PiTokens.radiusCard),
+        border: Border.all(color: t.errBorder),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.warning_amber_rounded, size: 15, color: t.errText),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(info.title, style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.errText)),
+            if (info.detail != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(info.detail!, style: piText(t, size: 11.5, height: 1.5, color: t.errBody)),
+              ),
+            if (info.route != ErrorRoute.none && info.actionLabel != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: PiTextAction(
+                  label: info.actionLabel!,
+                  color: t.errText,
+                  underline: true,
+                  onTap: () => onRoute?.call(info.route),
+                ),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// 用量统计条：上下文进度 + 费用/条数 +（可选）自检回执。
+class PiUsageStatsBar extends StatelessWidget {
+  const PiUsageStatsBar({
+    super.key,
+    required this.percent,
+    required this.costText,
+    required this.countText,
+    this.selfTestText,
+    this.dense = false,
+  });
+
+  /// 0~1；null 显示占位「上下文 —」（compact 后拿不到统计时整条不消失，ISSUE-060）。
+  final double? percent;
+  final String costText;
+  final String countText;
+  final String? selfTestText;
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: t.border)),
+      ),
+      padding: EdgeInsets.symmetric(horizontal: dense ? 14 : 20, vertical: dense ? 4 : 7),
+      child: Row(children: [
+        Text('上下文', style: piText(t, size: 11, mono: true, color: t.text2)),
+        const SizedBox(width: 6),
+        Text(
+          percent == null ? '—' : '${(percent! * 100).round()}%',
+          style: piText(t, size: 11, mono: true, color: t.text, weight: FontWeight.w600),
+        ),
+        const SizedBox(width: 8),
+        PiProgressBar(value: percent ?? 0, width: dense ? 64 : 104),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            '· $costText · $countText',
+            style: piText(t, size: 11, mono: true, color: t.text2),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (selfTestText != null && !dense) ...[
+          const Spacer(),
+          Text(selfTestText!, style: piText(t, size: 10.5, mono: true, color: t.text3)),
+        ],
+      ]),
+    );
+  }
+}
+
+class PiCommandItem {
+  const PiCommandItem({
+    required this.name,
+    required this.desc,
+    this.local = false,
+    this.insert,
+  });
+  final String name, desc;
+  final bool local;
+
+  /// 选中后写入输入框的文本（缺省为 `name `）。
+  final String? insert;
+}
+
+/// / 命令补全条（常驻形态；聚焦 / 时由页面控制显隐）。
+class PiCommandStrip extends StatelessWidget {
+  const PiCommandStrip({
+    super.key,
+    required this.commands,
+    this.selectedIndex = -1,
+    this.onPick,
+    this.onHover,
+    this.dense = false,
+  });
+
+  final List<PiCommandItem> commands;
+  final int selectedIndex;
+  final void Function(int index)? onPick;
+  final void Function(int index)? onHover;
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    if (commands.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: EdgeInsets.symmetric(horizontal: dense ? 14 : 20, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: 11, vertical: dense ? 5 : 7),
+      decoration: BoxDecoration(
+        color: t.isWarm ? t.bgRaised : t.bgPanel,
+        borderRadius: BorderRadius.circular(PiTokens.radiusCard),
+        border: Border.all(color: t.border),
+        boxShadow: t.shadow,
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        child: Row(children: [
+          Text('/ 命令', style: piText(t, size: 11, mono: true, color: t.text3)),
+          const SizedBox(width: 10),
+          for (var i = 0; i < commands.length; i++) ...[
+            _chip(context, t, commands[i], i),
+            const SizedBox(width: 7),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _chip(BuildContext context, PiTokens t, PiCommandItem c, int index) {
+    final selected = index == selectedIndex;
+    return MouseRegion(
+      onEnter: (_) => onHover?.call(index),
+      child: GestureDetector(
+        onTap: () => onPick?.call(index),
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 8, vertical: dense ? 2 : 3),
+          decoration: BoxDecoration(
+            color: selected ? t.bgSoft : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: selected ? t.borderStrong : t.border),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(
+              c.name,
+              style: piText(
+                t,
+                size: dense ? 10 : 11,
+                mono: true,
+                weight: FontWeight.w600,
+                color: t.isWarm ? t.accentStrong : t.text,
+              ),
+            ),
+            const SizedBox(width: 5),
+            Text(c.desc, style: piText(t, size: dense ? 10 : 11, mono: true, color: t.text3)),
+            if (c.local) ...[
+              const SizedBox(width: 5),
+              Text('零费用', style: piText(t, size: dense ? 9 : 9.5, mono: true, color: t.ok)),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// 输入区：附件 + 输入 + 发送/停止同位替换。
+class PiComposer extends StatelessWidget {
+  const PiComposer({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.onSend,
+    required this.onStop,
+    required this.streaming,
+    required this.onAttach,
+    this.hint = '输入消息，或继续输入命令名…',
+    this.dense = false,
+    this.enabled = true,
+    this.hintLine,
+    this.canSend,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final VoidCallback onSend;
+  final VoidCallback onStop;
+  final bool streaming;
+  final VoidCallback onAttach;
+  final String hint;
+  final bool dense, enabled;
+  final String? hintLine;
+
+  /// 外部传入的发送可用态（页面在输入变化时 setState）；缺省按当前文本推断。
+  final bool? canSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    final sendable = canSend ?? controller.text.trim().isNotEmpty;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Container(
+        constraints: BoxConstraints(minHeight: dense ? 42 : 48),
+        padding: EdgeInsets.all(dense ? 5 : 8),
+        decoration: BoxDecoration(
+          color: t.bgInput,
+          borderRadius: BorderRadius.circular(t.radiusInput),
+          border: Border.all(color: t.border),
+          boxShadow: t.shadow,
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          _circleButton(
+            t,
+            icon: Icons.add,
+            onTap: enabled ? onAttach : null,
+            size: dense ? 32 : 36,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              enabled: enabled,
+              maxLines: 1,
+              style: piText(t, size: dense ? 13.5 : 14.5, color: t.text),
+              cursorColor: t.accent,
+              decoration: InputDecoration(
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                hintText: hint,
+                hintStyle: piText(t, size: dense ? 13 : 14, color: t.text3),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          streaming
+              ? _circleButton(t, icon: Icons.stop_rounded, onTap: onStop, size: dense ? 32 : 36, danger: true)
+              : _circleButton(
+                  t,
+                  icon: Icons.arrow_upward,
+                  onTap: sendable && enabled ? onSend : null,
+                  size: dense ? 32 : 36,
+                  primary: true,
+                ),
+        ]),
+      ),
+      if (hintLine != null && !dense)
+        Padding(
+          padding: const EdgeInsets.only(top: 7),
+          child: Text(
+            hintLine!,
+            textAlign: TextAlign.center,
+            style: piText(t, size: 10.5, color: t.text3),
+          ),
+        ),
+    ]);
+  }
+
+  Widget _circleButton(
+    PiTokens t, {
+    required IconData icon,
+    VoidCallback? onTap,
+    required double size,
+    bool primary = false,
+    bool danger = false,
+  }) {
+    final bg = primary ? t.btn : (danger ? t.errText.withValues(alpha: .12) : t.bgSoft);
+    final fg = primary ? t.btnText : (danger ? t.errText : t.text2);
+    return Material(
+      color: onTap == null ? bg.withValues(alpha: .5) : bg,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Icon(icon, size: size * .47, color: fg),
+        ),
+      ),
+    );
+  }
+}
+
+/// 聊天顶栏：标题 + cwd + chips + 操作区。
+class PiChatTopBar extends StatelessWidget {
+  const PiChatTopBar({
+    super.key,
+    required this.title,
+    this.cwd,
+    required this.modelLabel,
+    this.modelOnline = true,
+    required this.thinkingLabel,
+    this.onModelTap,
+    this.onThinkingTap,
+    this.onCopyLast,
+    this.onMenu,
+    this.busy = false,
+  });
+
+  final String title;
+  final String? cwd;
+  final String modelLabel;
+  final bool modelOnline;
+  final String thinkingLabel;
+  final VoidCallback? onModelTap;
+  final VoidCallback? onThinkingTap;
+  final VoidCallback? onCopyLast;
+  final VoidCallback? onMenu;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    final metrics = PiMetrics.of(context);
+    final chips = Row(mainAxisSize: MainAxisSize.min, children: [
+      PiChip(
+        label: modelLabel,
+        height: metrics.chipHeight,
+        fontSize: metrics.chipFont,
+        maxWidth: 240,
+        onTap: onModelTap,
+        leading: PiStatusDot(
+          color: modelOnline ? t.ok : t.text3,
+          size: 6,
+          pulse: busy && modelOnline,
+        ),
+      ),
+      const SizedBox(width: 7),
+      PiChip(
+        label: thinkingLabel,
+        height: metrics.chipHeight,
+        fontSize: metrics.chipFont,
+        onTap: onThinkingTap,
+      ),
+    ]);
+
+    Widget titleBlock = Row(children: [
+      Flexible(
+        child: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: t.isWarm
+              ? piText(t, size: metrics.compact ? 13.5 : 17, weight: FontWeight.w700, color: t.text, serif: true)
+              : piText(t, size: metrics.compact ? 13.5 : 15, weight: FontWeight.w600, color: t.text),
+        ),
+      ),
+      if (cwd != null && cwd!.isNotEmpty && !metrics.compact) ...[
+        const SizedBox(width: 10),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 230),
+            child: Text(
+              cwd!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: piText(t, size: 10.5, mono: true, color: t.text3),
+            ),
+          ),
+        ),
+      ],
+    ]);
+
+    return Container(
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.border))),
+      padding: EdgeInsets.symmetric(
+        horizontal: metrics.msgPadH,
+        vertical: metrics.topPadV,
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Expanded(
+          child: metrics.compact
+              ? Row(children: [
+                  Expanded(child: titleBlock),
+                  const SizedBox(width: 12),
+                  chips,
+                ])
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  titleBlock,
+                  const SizedBox(height: 7),
+                  chips,
+                ]),
+        ),
+        PiIconButton(
+          icon: Icons.content_copy_outlined,
+          tooltip: '复制最后回复',
+          onTap: onCopyLast,
+          size: metrics.compact ? 28 : 32,
+          iconSize: 16,
+        ),
+        PiIconButton(
+          icon: Icons.more_vert,
+          tooltip: '更多',
+          onTap: onMenu,
+          size: metrics.compact ? 28 : 32,
+          iconSize: 16,
+        ),
+      ]),
+    );
+  }
+}

@@ -7,10 +7,15 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'engine_service.dart';
+import 'providers.dart';
 import 'settings_manager.dart';
+import 'shell_state.dart';
 import 'theme.dart';
-import 'widgets.dart';
+import 'ui/primitives.dart';
+import 'ui/providers_page.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -35,11 +40,86 @@ class _SettingsPageState extends State<SettingsPage> {
     'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
   ];
 
+  // ── v2 二级导航（平板横屏三栏；手机整页滚动）───────────────────────
+  final _scrollCtrl = ScrollController();
+  final Map<String, GlobalKey> _groupKeys = {};
+  String _activeGroup = 'model';
+
+  /// 已配置供应商数（导航列显示）。
+  int _configuredCount = 0;
+
+  /// 流式中发送的记忆（null = 每次询问）。
+  String? _streamBehavior;
+
+  /// 二级导航条目（按设计 D.1 分组展示；cnt 为对应项数）。
+  static const _navGroups = <({String id, String title, String section, String cnt})>[
+    (id: 'model', title: '模型', section: '模型与推理', cnt: '4'),
+    (id: 'tools', title: '内置工具', section: '', cnt: '8'),
+    (id: 'shell', title: 'Shell', section: '', cnt: '2'),
+    (id: 'sessions', title: '会话', section: '会话与上下文', cnt: '2'),
+    (id: 'compaction', title: '压缩与重试', section: '', cnt: '5'),
+    (id: 'queue', title: '消息队列', section: '', cnt: '2'),
+    (id: 'context', title: '上下文与信任', section: '', cnt: '3'),
+    (id: 'extensions', title: '扩展与技能', section: '扩展与生态', cnt: '5'),
+    (id: 'ext', title: '扩展（启动）', section: '', cnt: ''),
+    (id: 'providers', title: '供应商凭证', section: '', cnt: ''),
+    (id: 'network', title: '网络', section: '体验与系统', cnt: '6'),
+    (id: 'image', title: '图片', section: '', cnt: '2'),
+    (id: 'appearance', title: '外观', section: '', cnt: '2'),
+    (id: 'about', title: '关于', section: '', cnt: '2'),
+  ];
+
+  static const _titleToId = <String, String>{
+    '模型': 'model',
+    '内置工具（重启引擎生效）': 'tools',
+    'Shell': 'shell',
+    '会话': 'sessions',
+    '压缩与重试': 'compaction',
+    '消息队列': 'queue',
+    '上下文与信任': 'context',
+    '扩展与技能': 'extensions',
+    '扩展（重启引擎生效）': 'ext',
+    '供应商凭证': 'providers',
+    '网络': 'network',
+    '图片': 'image',
+    '外观': 'appearance',
+  };
+
   @override
   void initState() {
     super.initState();
     _reload();
     _loadPiVersion(); // 「关于」里显示真实版本号（失败静默，不阻塞页面）
+    // 跨 Tab 动作路由（错误卡 → 供应商/网络设置）：跳到对应分组。
+    shellRequest.addListener(_onShellRequest);
+    _onShellRequest();
+  }
+
+  @override
+  void dispose() {
+    shellRequest.removeListener(_onShellRequest);
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onShellRequest() {
+    final r = shellRequest.value;
+    if (r?.settingsGroup == null) return;
+    shellRequest.value = null;
+    final id = r!.settingsGroup!;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpTo(id));
+  }
+
+  void _jumpTo(String id) {
+    if (!mounted) return;
+    setState(() => _activeGroup = id);
+    final ctx = _groupKeys[id]?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(ctx,
+          duration: const Duration(milliseconds: 250),
+          curve: const Cubic(0.2, 0, 0, 1),
+          alignment: 0.02);
+    }
   }
 
   Future<void> _reload() async {
@@ -56,15 +136,67 @@ class _SettingsPageState extends State<SettingsPage> {
             .toList();
       } catch (_) {}
     }
+    var configured = 0;
+    String? streamBehavior;
+    try {
+      configured = (await _settings.configuredProviders()).length;
+      final sp = await SharedPreferences.getInstance();
+      streamBehavior = sp.getString('streamingBehavior');
+    } catch (_) {}
     if (mounted) {
       setState(() {
         _s = s;
         _args = args;
         _tools = tools;
         _models = models;
+        _configuredCount = configured;
+        _streamBehavior = streamBehavior;
         _loading = false;
       });
     }
+  }
+
+  String get _streamBehaviorLabel => switch (_streamBehavior) {
+        'steer' => 'steer（同轮换口）',
+        'followUp' => 'followUp（排队下一轮）',
+        _ => '每次询问',
+      };
+
+  Future<void> _pickStreamBehavior() async {
+    final t = PiTokens.of(context);
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: t.bgRaised,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Text('流式生成中再次发送'),
+          ),
+          for (final e in const [
+            ('ask', '每次询问（弹出 steer / followUp 选择）'),
+            ('steer', 'steer · 同轮换口（记住，不再询问）'),
+            ('followUp', 'followUp · 排队下一轮（记住，不再询问）'),
+          ])
+            ListTile(
+              dense: true,
+              title: Text(e.$2),
+              trailing: (_streamBehavior ?? 'ask') == e.$1
+                  ? const Icon(Icons.check, size: 18)
+                  : null,
+              onTap: () => Navigator.pop(ctx, e.$1),
+            ),
+        ]),
+      ),
+    );
+    if (picked == null) return;
+    final sp = await SharedPreferences.getInstance();
+    if (picked == 'ask') {
+      await sp.remove('streamingBehavior');
+    } else {
+      await sp.setString('streamingBehavior', picked);
+    }
+    await _reload();
   }
 
   // ---------- 读取辅助 ----------
@@ -151,7 +283,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
           ]),
         ),
-        Switch(value: value, onChanged: onSet),
+        PiSwitch(value: value, onChanged: onSet),
       ]),
     );
   }
@@ -581,9 +713,10 @@ class _SettingsPageState extends State<SettingsPage> {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    return ListView(
-      padding: const EdgeInsets.all(22),
-      children: [
+    final t = PiTokens.of(context);
+    final size = MediaQuery.sizeOf(context);
+    final twoPane = size.width >= 1000;
+    final children = <Widget>[
         _group('模型', [
           _valueRow(
             '默认供应商 / 模型',
@@ -651,9 +784,9 @@ class _SettingsPageState extends State<SettingsPage> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 13.5, color: p.onSurface)),
                         ),
-                        Switch(
+                        PiSwitch(
                           value: e.value,
-                          onChanged: (v) async {
+                          onChanged: (bool v) async {
                             await _settings.setToolEnabled(e.key, v);
                             final t = await _settings.toolStates();
                             if (mounted) setState(() => _tools = t);
@@ -780,6 +913,9 @@ class _SettingsPageState extends State<SettingsPage> {
             await _settings.setFollowUpMode(v);
             await _reload();
           }),
+          _valueRow('流式中发送（记忆）', _streamBehaviorLabel,
+              _pickStreamBehavior,
+              sub: '首次选择后记住，不再弹出 steer / followUp 询问；可在此改回「每次询问」'),
         ]),
         _group('扩展与技能', [
           _switch('技能注册为命令（enableSkillCommands）',
@@ -787,7 +923,8 @@ class _SettingsPageState extends State<SettingsPage> {
               (v) => _setBool('enableSkillCommands', v)),
           _valueRow('packages（npm/git 包）',
               '${((_s['packages'] as List?) ?? const []).length} 项',
-              () => _editStringList('packages', 'packages（每行一条）')),
+              () => _editStringList('packages', 'packages（每行一条）'),
+              sub: 'npm 来源不可用 · 沙盒无 npm（ISSUE-047）'),
           _valueRow('extensions（本地扩展路径）',
               '${((_s['extensions'] as List?) ?? const []).length} 项',
               () => _editStringList('extensions', 'extensions（每行一条）')),
@@ -822,6 +959,19 @@ class _SettingsPageState extends State<SettingsPage> {
             await _settings.setValue('defaultProjectTrust', v);
             await _reload();
           }, sub: '仅全局生效；单目录信任开关在引擎页工作目录卡片'),
+        ]),
+        _group('供应商凭证', [
+          _valueRow(
+            '供应商目录（${kProviders.length} 家）',
+            _configuredCount == 0 ? '未配置' : '已配置 $_configuredCount 家',
+            () async {
+              await Navigator.of(context).push(ProviderCatalogPage.route());
+              await _reload();
+            },
+            sub: 'Key 只落 App 私有目录，界面永不回显；支持剪贴板导入',
+          ),
+          _note('OAuth / 订阅类（ChatGPT Codex、Claude Pro、Copilot 等）需浏览器交互登录，'
+              'App 内不支持，目录页内有说明。'),
         ]),
         _group('网络', [
           _valueRow('HTTP 代理（httpProxy）', _t('httpProxy', ''),
@@ -930,7 +1080,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   }, hint: 'dark / light / 自定义主题名'),
               sub: '仅桌面 TUI 生效；App 配色由上方独立控制'),
         ]),
-        Card(
+        KeyedSubtree(
+          key: _groupKeys.putIfAbsent('about', () => GlobalKey()),
+          child: Card(
           color: p.surfaceAlt,
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -961,11 +1113,90 @@ class _SettingsPageState extends State<SettingsPage> {
             ]),
           ),
         ),
+        ),
+    ];
+    // SingleChildScrollView（而非 ListView）：分组锚点需要全部构建，
+    // ensureVisible 才能定位到视口外的分组（ListView 懒构建会让 context 为 null）。
+    final list = SingleChildScrollView(
+      controller: _scrollCtrl,
+      padding: EdgeInsets.all(twoPane ? 22 : (size.width < 400 ? 14 : 22)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+    if (!twoPane) return list;
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Container(
+        width: 248,
+        margin: const EdgeInsets.only(left: 14, top: 14, bottom: 14),
+        decoration: BoxDecoration(
+          color: t.bgSide,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: t.border),
+        ),
+        child: _navColumn(t),
+      ),
+      Expanded(child: list),
+    ]);
+  }
+
+  Widget _navColumn(PiTokens t) {
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      children: [
+        for (final g in _navGroups) ...[
+          if (g.section.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 5),
+              child: Text(g.section,
+                  style: piText(t, size: 9.5, mono: true, color: t.text3)),
+            ),
+          InkWell(
+            onTap: () => _jumpTo(g.id),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: _activeGroup == g.id
+                    ? (t.isWarm ? t.bgRaised : t.bgBubble)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: _activeGroup == g.id && t.isWarm ? t.shadow : null,
+              ),
+              child: Row(children: [
+                Expanded(
+                  child: Text(
+                    g.title,
+                    style: piText(t,
+                        size: 12.5,
+                        color: _activeGroup == g.id
+                            ? (t.isWarm ? t.accentStrong : t.text)
+                            : t.text2,
+                        weight:
+                            _activeGroup == g.id ? FontWeight.w600 : FontWeight.w400),
+                  ),
+                ),
+                if (g.cnt.isNotEmpty || g.id == 'providers')
+                  Text(
+                    g.id == 'providers' ? '$_configuredCount' : g.cnt,
+                    style: piText(t, size: 10, mono: true, color: t.text3),
+                  ),
+              ]),
+            ),
+          ),
+        ],
       ],
     );
   }
 
   Widget _group(String title, List<Widget> children) {
+    final key = _groupKeys.putIfAbsent(_titleToId[title] ?? title, () => GlobalKey());
+    return KeyedSubtree(key: key, child: _groupInner(title, children));
+  }
+
+  Widget _groupInner(String title, List<Widget> children) {
     final p = PaletteScope.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
@@ -983,7 +1214,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// 主题颜色选择（自旧设置页迁移）：前 3 项调亮度，后 3 项调种子色。
+  /// 外观选择：亮度三档 + 风格两套（v2 起取消种子色）。
   void _applyThemeAfterPop(BuildContext ctx, ThemeConfig next) {
     Navigator.of(ctx).pop();
     Future<void>.delayed(const Duration(milliseconds: 280), () {
@@ -998,7 +1229,7 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(padding: EdgeInsets.all(12), child: Text('选取颜色')),
+          const Padding(padding: EdgeInsets.all(12), child: Text('外观')),
           for (final mode in BrightnessMode.values)
             ListTile(
               leading: const Icon(Icons.brightness_6_outlined),
@@ -1008,18 +1239,18 @@ class _SettingsPageState extends State<SettingsPage> {
                 BrightnessMode.system => '跟随系统',
               }),
               trailing: cfg.mode == mode ? const Icon(Icons.check) : null,
-              onTap: () => _applyThemeAfterPop(ctx, ThemeConfig(mode, cfg.seed)),
+              onTap: () => _applyThemeAfterPop(ctx, ThemeConfig(mode, cfg.style)),
             ),
-          for (final entry in ThemeSeed.named.entries)
+          const Divider(height: 1),
+          for (final style in PiStyle.values)
             ListTile(
-              leading: Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                      color: entry.value, shape: BoxShape.circle)),
-              title: Text(entry.key),
-              trailing: cfg.seed == entry.value ? const Icon(Icons.check) : null,
-              onTap: () => _applyThemeAfterPop(ctx, ThemeConfig(cfg.mode, entry.value)),
+              leading: Icon(
+                style == PiStyle.warm ? Icons.local_cafe_outlined : Icons.dark_mode_outlined,
+                color: style == PiStyle.warm ? const Color(0xFFD97757) : const Color(0xFF2FB684),
+              ),
+              title: Text(style == PiStyle.warm ? '暖白（PiPoC）' : '深色（PiPoG）'),
+              trailing: cfg.style == style ? const Icon(Icons.check) : null,
+              onTap: () => _applyThemeAfterPop(ctx, ThemeConfig(cfg.mode, style)),
             ),
         ]),
       ),

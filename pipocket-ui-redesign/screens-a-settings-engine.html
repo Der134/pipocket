@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PiPocket · 方案A · 设置页 / 引擎页</title>
+<style>
+/* ============================================================
+   第二批渲染 · 方案A（ChatGPT/Codex 深色）
+   本文件含三屏：设置页（平板横屏）/ 引擎页完整版（平板横屏）/ 设置页（手机竖屏）
+   复用第一批 token 与组件 class 命名
+   ============================================================ */
+:root{
+  --bg:#212121; --bg-side:#171717; --bg-panel:#1B1B1B; --bg-raised:#1E1E1E;
+  --bg-bubble:#2F2F2F; --bg-input:#303030; --bg-hover:#242424;
+  --border:#2E2E2E; --border-soft:#262626; --border-strong:#3A3A3A;
+  --text:#ECECEC; --text-2:#9B9B9B; --text-3:#6E6E6E;
+  --ok:#2FB684; --ok-soft:rgba(16,163,127,.12);
+  --warn:#E8B34B; --warn-soft:rgba(232,179,75,.1);
+  --err-bg:#241717; --err-border:#52302E; --err-text:#F0A9A0;
+  --btn:#FFFFFF; --btn-text:#0D0D0D;
+  --code-bg:#0D0D0D;
+  --sans:"Noto Sans CJK SC","Noto Sans SC",Roboto,sans-serif;
+  --mono:"JetBrains Mono","DejaVu Sans Mono","Noto Sans Mono CJK SC",monospace;
+  --r-card:12px; --r-chip:999px;
+  --switch-on:#2FB684; --switch-off:#3A3A3A;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:var(--sans);background:var(--bg-side);color:var(--text);overflow:hidden;-webkit-font-smoothing:antialiased}
+svg{flex:none}
+button{font-family:inherit;border:none;background:none;color:inherit;cursor:pointer}
+
+.statusbar{position:fixed;top:0;left:0;right:0;height:24px;z-index:50;display:flex;
+  justify-content:space-between;align-items:center;padding:0 18px;font-size:11px;color:var(--text-2);pointer-events:none}
+.sb-icons{display:flex;align-items:center;gap:6px}
+.sb-batt{width:20px;height:10px;border:1px solid var(--text-2);border-radius:2.5px;position:relative}
+.sb-batt::after{content:"";position:absolute;inset:1.5px;right:5px;background:var(--text-2);border-radius:1px}
+.sb-batt::before{content:"";position:absolute;right:-3px;top:2.5px;width:2px;height:5px;background:var(--text-2)}
+
+.app{display:grid;grid-template-columns:76px 248px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+  height:100vh;padding-top:24px}
+.rail,.setnav,.main{min-width:0;min-height:0}
+
+/* Rail 复用 */
+.rail{background:var(--bg-side);border-right:1px solid var(--border-soft);display:flex;flex-direction:column;
+  align-items:center;padding:14px 0 12px;gap:4px}
+.logo{width:38px;height:38px;border-radius:12px;background:var(--bg-bubble);display:grid;place-items:center;
+  font-size:19px;font-weight:700;margin-bottom:14px}
+.railitem{width:58px;padding:9px 0 7px;border-radius:12px;display:flex;flex-direction:column;align-items:center;
+  gap:3px;color:var(--text-2);font-size:10.5px}
+.railitem.active{background:var(--bg-bubble);color:var(--text)}
+.railitem svg{width:20px;height:20px}
+.railver{margin-top:auto;font-size:9.5px;color:var(--text-3)}
+
+/* 设置二级导航 */
+.setnav{background:var(--bg-side);border-right:1px solid var(--border-soft);display:flex;flex-direction:column;
+  padding:14px 12px;overflow-y:auto;scrollbar-width:none}
+.setnav::-webkit-scrollbar{display:none}
+.setnav-title{font-size:13px;font-weight:600;letter-spacing:1px;padding:0 4px 12px}
+.setnav-search{height:34px;border-radius:10px;background:var(--bg);border:1px solid var(--border);
+  display:flex;align-items:center;gap:8px;padding:0 10px;font-size:12.5px;color:var(--text-3);margin-bottom:8px}
+.navgroup{font-family:var(--mono);font-size:9.5px;color:var(--text-3);margin:12px 4px 6px}
+.navitem{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:10px;font-size:12.5px;
+  color:var(--text-2);margin-bottom:2px}
+.navitem svg{width:15px;height:15px;color:var(--text-3)}
+.navitem.active{background:var(--bg-bubble);color:var(--text)}
+.navitem.active svg{color:var(--text)}
+.navitem .cnt{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--text-3)}
+.navitem.active .cnt{color:var(--text-2)}
+
+/* 主内容区 */
+.main{background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+.mhead{flex:none;padding:12px 24px 10px;border-bottom:1px solid var(--border-soft)}
+.mhead-title{font-size:17px;font-weight:600;display:flex;align-items:baseline;gap:10px}
+.mhead-sub{font-size:11.5px;color:var(--text-3);margin-top:4px}
+.mbody{flex:1;overflow-y:auto;padding:16px 24px 28px;scrollbar-width:none}
+.mbody::-webkit-scrollbar{display:none}
+.inner{max-width:760px}
+
+/* 设置分组卡 */
+.group{margin-bottom:16px}
+.group-hd{display:flex;align-items:center;gap:8px;padding:0 2px 8px}
+.group-hd h4{font-size:12.5px;font-weight:600;letter-spacing:.4px}
+.group-hd .tag{font-family:var(--mono);font-size:9.5px;color:var(--text-3);
+  border:1px solid var(--border);border-radius:5px;padding:1px 6px}
+.card{background:var(--bg-raised);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid var(--border-soft)}
+.row:last-child{border-bottom:none}
+.row:hover{background:var(--bg-hover)}
+.row-main{flex:1;min-width:0}
+.row-label{font-size:13px;color:var(--text)}
+.row-desc{font-size:11px;color:var(--text-3);margin-top:3px;line-height:1.5}
+.row-val{font-family:var(--mono);font-size:11.5px;color:var(--text-2);white-space:nowrap;flex:none}
+.row-val.txt{font-family:var(--sans);font-size:12px}
+.chev{width:14px;height:14px;color:var(--text-3);flex:none}
+.row.locked .row-label{color:var(--text-3)}
+.row.locked .row-desc{color:#5A5A5A}
+
+/* 控件 */
+.sw{width:40px;height:23px;border-radius:999px;background:var(--switch-off);position:relative;flex:none;transition:background .18s}
+.sw::after{content:"";position:absolute;top:2.5px;left:2.5px;width:18px;height:18px;border-radius:50%;
+  background:#8E8E8E;transition:all .18s}
+.sw.on{background:var(--switch-on)}
+.sw.on::after{left:19.5px;background:#fff}
+.seg{display:flex;border:1px solid var(--border-strong);border-radius:8px;overflow:hidden;flex:none}
+.seg span{font-size:11.5px;padding:5px 11px;color:var(--text-2);border-right:1px solid var(--border-strong)}
+.seg span:last-child{border-right:none}
+.seg span.on{background:var(--bg-bubble);color:var(--text)}
+.field{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px 10px;
+  font-family:var(--mono);font-size:11.5px;color:var(--text);min-width:96px;text-align:right;flex:none}
+.slider{width:132px;height:4px;border-radius:2px;background:#3A3A3A;position:relative;flex:none}
+.slider i{position:absolute;left:0;top:0;height:100%;width:62%;background:var(--text);border-radius:2px}
+.slider b{position:absolute;left:62%;top:-5px;width:14px;height:14px;border-radius:50%;background:#fff;transform:translateX(-50%)}
+.btn-sm{font-size:11.5px;padding:5px 11px;border-radius:8px;background:var(--bg-bubble);color:var(--text);flex:none}
+.btn-sm.ghost{border:1px solid var(--border-strong);background:none;color:var(--text-2)}
+.btn-sm.warn{background:none;border:1px solid #4A3030;color:var(--err-text)}
+.danger-row{display:flex;justify-content:space-between;align-items:center;padding:11px 14px}
+.pill{font-family:var(--mono);font-size:10.5px;border-radius:999px;padding:2.5px 9px;flex:none}
+.pill.ok{color:var(--ok);background:var(--ok-soft)}
+.pill.warn{color:var(--warn);background:var(--warn-soft)}
+.pill.off{color:var(--text-3);border:1px solid var(--border-strong)}
+.note{font-size:10px;color:var(--text-3);padding:8px 14px 10px;line-height:1.6;border-top:1px solid var(--border-soft)}
+.secret{display:flex;align-items:center;gap:8px;flex:none}
+.secret code{font-family:var(--mono);font-size:11.5px;color:var(--text-2)}
+.mask{letter-spacing:1.5px}
+
+/* 引擎页 */
+.hero{background:var(--bg-raised);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:16px}
+.hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.hero-state{display:flex;align-items:center;gap:10px}
+.bigdot{width:12px;height:12px;border-radius:50%;background:var(--ok);animation:pulse 2s ease infinite}
+@keyframes pulse{50%{opacity:.35}}
+.hero-state h3{font-size:16px;font-weight:600}
+.hero-state .sub{font-size:11.5px;color:var(--text-3);margin-top:3px}
+.hero-btns{display:flex;gap:8px;flex:none}
+.btn-primary{height:36px;padding:0 16px;border-radius:10px;background:var(--btn);color:var(--btn-text);
+  font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:7px}
+.btn-ghost{height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--border-strong);
+  color:#CFCFCF;font-size:12.5px;display:inline-flex;align-items:center;gap:7px}
+.btn-danger{height:36px;padding:0 14px;border-radius:10px;border:1px solid #4A3030;color:var(--err-text);font-size:12.5px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border-soft);
+  border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:16px}
+.metric{background:var(--bg-raised);padding:12px 14px}
+.metric .k{font-size:11px;color:var(--text-2)}
+.metric .v{font-family:var(--mono);font-size:15px;margin-top:6px}
+.metric .u{font-size:10.5px;color:var(--text-3);margin-top:3px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.listcard{background:var(--bg-raised);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.listcard .hd{padding:11px 14px;font-size:12.5px;font-weight:600;border-bottom:1px solid var(--border-soft);
+  display:flex;justify-content:space-between;align-items:center}
+.li{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--border-soft)}
+.li:last-child{border-bottom:none}
+.li .nm{font-family:var(--mono);font-size:11.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.li .st{font-family:var(--mono);font-size:10px;color:var(--text-3);flex:none}
+.heat{width:56px;height:14px;border-radius:3px;flex:none;
+  background:linear-gradient(90deg,#2F6B4F 25%,#2A2A2A 25%)}
+.log{font-family:var(--mono);font-size:10.5px;line-height:1.9;color:var(--text-2);
+  padding:10px 14px;background:var(--code-bg);max-height:132px;overflow:hidden}
+.log .t{color:var(--text-3)}
+.log .ok{color:var(--ok)}
+.log .wn{color:var(--warn)}
+.banner{display:flex;align-items:center;gap:9px;background:var(--warn-soft);border:1px solid rgba(232,179,75,.28);
+  border-radius:10px;padding:9px 13px;font-size:11.5px;color:var(--warn);margin-bottom:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:11px 14px}
+.chip{font-size:10.5px;color:#CFCFCF;border:1px solid var(--border-strong);border-radius:6px;padding:3px 8px}
+.chip.ok{color:var(--ok);border-color:rgba(47,182,132,.35)}
+
+/* 手机设置页 */
+.phone{width:360px;height:792px;border-radius:22px;overflow:hidden;background:var(--bg);
+  display:flex;flex-direction:column;box-shadow:0 8px 40px rgba(0,0,0,.55)}
+.phone .pmhead{flex:none;padding:14px 16px 10px}
+.phone .pmhead h3{font-size:18px;font-weight:600}
+.phone .pmhead .sub{font-size:11px;color:var(--text-3);margin-top:3px}
+.phone .pmbody{flex:1;overflow-y:auto;padding:0 16px 12px;scrollbar-width:none}
+.phone .pmbody::-webkit-scrollbar{display:none}
+.phone .group{margin-bottom:12px}
+.phone .group-hd{padding-bottom:6px}
+.phone .row{padding:10px 12px;gap:10px}
+.phone .row-label{font-size:12.5px}
+.phone .row-desc{font-size:10.5px}
+.phone .pnav{flex:none;height:66px;background:var(--bg-side);border-top:1px solid var(--border-soft);
+  display:flex;padding-bottom:8px}
+.pn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  color:#8E8EA0;font-size:10px}
+.pn svg{width:20px;height:20px}
+.pn.active{color:var(--text)}
+.pn .dot{width:4px;height:4px;border-radius:50%}
+.pn.active .dot{background:var(--text)}
+</style>
+</head>
+<body>
+
+<!-- ═══════════ 屏 1：设置页（平板横屏 1280×854） ═══════════ -->
+<div class="statusbar"><span>14:32</span><span class="sb-icons">
+  <svg width="13" height="11" viewBox="0 0 16 12" fill="none"><path d="M2 9.5v-2M6 9.5v-4M10 9.5v-6M14 9.5V1" stroke="#9B9B9B" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <svg width="14" height="11" viewBox="0 0 16 12" fill="none"><path d="M8 10.5L15 3.6A9.4 9.4 0 0 0 1 3.6z" fill="#9B9B9B"/></svg>
+  <span class="sb-batt"></span></span>
+</div>
+
+<div class="app">
+  <aside class="rail">
+    <div class="logo">π</div>
+    <a class="railitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3"/></svg>引擎</a>
+    <a class="railitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h9"/></svg>会话</a>
+    <a class="railitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M20 4H4v12h4v4l5.5-4H20z"/></svg>聊天</a>
+    <a class="railitem active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.3 5.3l2 2M16.7 16.7l2 2M18.7 5.3l-2 2M7.3 16.7l-2 2"/></svg>设置</a>
+    <div class="railver">v1.0.6</div>
+  </aside>
+
+  <!-- 设置二级导航：12 组 -->
+  <nav class="setnav">
+    <div class="setnav-title">设置</div>
+    <div class="setnav-search">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+      搜索设置项
+    </div>
+    <div class="navgroup">模型与推理</div>
+    <a class="navitem active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>模型<span class="cnt">4 项</span></a>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.9 2.9M16.2 16.2l2.9 2.9M2 12h4M18 12h4M4.9 19.1l2.9-2.9M16.2 7.8l2.9-2.9"/></svg>内置工具<span class="cnt">8 项</span></a>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 17l6-6-6-6M12 19h8"/></svg>Shell<span class="cnt">2 项</span></a>
+    <div class="navgroup">会话与上下文</div>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>会话<span class="cnt">2 项</span></a>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h16M4 8l3-3M20 16H4M20 16l-3 3"/></svg>压缩与重试<span class="cnt">5 项</span></a>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 5h14M5 12h14M5 19h9"/></svg>消息队列<span class="cnt">2 项</span></a>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3l7 3.5v5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9v-5z"/></svg>上下文与信任<span class="cnt">3 项</span></a>
+    <div class="navgroup">扩展与生态</div>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><path d="M17 13v8M13 17h8"/></svg>扩展与技能<span class="cnt">5 项</span></a>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12l2 2 4-4"/></svg>供应商凭证<span class="cnt">38 项</span></a>
+    <div class="navgroup">体验与系统</div>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v18M5 8l7-5 7 5v8l-7 5-7-5z"/></svg>网络<span class="cnt">6 项</span></a>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M3 17l5-4 4 3 3-2 6 5"/></svg>图片<span class="cnt">2 项</span></a>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>外观<span class="cnt">2 项</span></a>
+    <a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.4"/></svg>关于<span class="cnt">2 项</span></a>
+  </nav>
+
+  <main class="main">
+    <div class="mhead">
+      <div class="mhead-title">模型<span style="font-size:11.5px;color:var(--text-3);font-weight:400">设置 / 模型与推理</span></div>
+      <div class="mhead-sub">默认供应商与模型随引擎资产下发；unknown 时读 settings 回退显示「（未生效）」</div>
+    </div>
+
+    <div class="mbody"><div class="inner">
+
+      <div class="group">
+        <div class="group-hd"><h4>默认模型</h4><span class="tag">重启引擎生效</span></div>
+        <div class="card">
+          <div class="row">
+            <div class="row-main"><div class="row-label">默认供应商</div>
+              <div class="row-desc">发往 providers.dart 目录中的供应商 ID</div></div>
+            <span class="row-val">deepseek</span>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-label">默认模型</div>
+              <div class="row-desc">数据源 get_available_models；无配置显示「未配置模型」</div></div>
+            <span class="row-val">deepseek-v4-flash</span>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-label">默认思考档位</div>
+              <div class="row-desc">受 thinkingLevelMap 限制，仅显示支持档位</div></div>
+            <span class="row-val">关</span>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-label">启用模型清单</div>
+              <div class="row-desc">enabledModels，控制聊天页模型 chip 可选范围</div></div>
+            <span class="row-val">3 个</span>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-hd"><h4>推理与预期</h4></div>
+        <div class="card">
+          <div class="row">
+            <div class="row-main"><div class="row-label">自动重试次数</div>
+              <div class="row-desc">retry.maxRetries · 429/网络错误时自动重试</div></div>
+            <input class="field" value="3" readonly>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-label">重试基础延迟</div>
+              <div class="row-desc">retry.baseDelayMs · 指数退避基数</div></div>
+            <input class="field" value="800" readonly>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-label">压缩上下文</div>
+              <div class="row-desc">compaction.enabled · 小会话可能无收益</div></div>
+            <div class="sw on"></div>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-label">保留近期 token</div>
+              <div class="row-desc">compaction.keepRecentTokens</div></div>
+            <span class="row-val">20k</span>
+          </div>
+        </div>
+        <div class="note">数值行保存链路已在 phase-71 加固（applyNested + barrierDismissible:false）；真机复验见 ISSUE-062。</div>
+      </div>
+
+      <div class="group">
+        <div class="group-hd"><h4>外观</h4><span class="tag">立即生效</span></div>
+        <div class="card">
+          <div class="row">
+            <div class="row-main"><div class="row-label">亮度</div>
+              <div class="row-desc">三档明暗</div></div>
+            <div class="seg"><span>浅色</span><span class="on">深色</span><span>跟随系统</span></div>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-label">种子色</div>
+              <div class="row-desc">Material You 种子 → 生成主题色板</div></div>
+            <div class="slider"><i></i><b></b></div>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-label">聊天显示思考过程</div>
+              <div class="row-desc">关闭后思考分块仍记录，仅不渲染折叠区</div></div>
+            <div class="sw on"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-hd"><h4>危险操作</h4></div>
+        <div class="card">
+          <div class="danger-row">
+            <div class="row-main"><div class="row-label">清除全部会话</div>
+              <div class="row-desc">删除 sessions/ 下 JSONL，不可恢复（二次确认）</div></div>
+            <button class="btn-sm warn">清除</button>
+          </div>
+        </div>
+      </div>
+
+    </div></div>
+  </main>
+</div>
+</div>
+
+<script>
+// 多屏渲染：?screen=1 设置页横屏 / 2 引擎页横屏 / 3 设置页手机
+(function(){
+  var q=new URLSearchParams(location.search), s=q.get('screen')||'1';
+  document.querySelectorAll('.app,.statusbar').forEach(function(el){
+    el.style.display = (s==='3')?'none':'';
+  });
+  if(s==='3'){ renderPhone(); }
+  if(s==='2'){ renderEngine(); }
+  if(s==='1'){}
+
+  function renderPhone(){
+    document.body.innerHTML=''
+    + '<div style="background:#0F0F0F;height:100vh;display:grid;place-items:center">'
+    + '<div class="phone"><div class="pmhead"><h3>设置</h3><div class="sub">亮度三档 × 种子色 · 立即生效</div></div>'
+    + '<div class="pmbody">'
+      + '<div class="group"><div class="group-hd"><h4>模型与推理</h4></div><div class="card">'
+        + '<div class="row"><div class="row-main"><div class="row-label">默认供应商</div><div class="row-desc">deepseek · 读自 settings.json</div></div><span class="row-val">deepseek</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></div>'
+        + '<div class="row"><div class="row-main"><div class="row-label">默认模型</div><div class="row-desc">deepseek-v4-flash</div></div><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></div>'
+        + '<div class="row"><div class="row-main"><div class="row-label">默认思考档位</div></div><span class="row-val">关</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></div>'
+        + '<div class="row"><div class="row-main"><div class="row-label">启用模型清单</div></div><span class="row-val">3 个</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></div>'
+      + '</div></div>'
+      + '<div class="group"><div class="group-hd"><h4>供应商凭证</h4></div><div class="card">'
+        + '<div class="row"><div class="row-main"><div class="row-label">deepseek</div><div class="row-desc">已配置 · Key 不回落界面</div></div><div class="secret"><code class="mask">••••••••</code><span class="pill ok">已配置</span></div></div>'
+        + '<div class="row"><div class="row-main"><div class="row-label">kimi-coding</div><div class="row-desc">订阅 OAuth 专用，不接受开放平台 key</div></div><span class="pill off">未配置</span></div>'
+        + '<div class="row"><div class="row-main"><div class="row-label">添加供应商</div><div class="row-desc">38 家目录 · 含 Base URL 覆盖与特有参数</div></div><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></div>'
+      + '</div></div>'
+      + '<div class="group"><div class="group-hd"><h4>外观</h4></div><div class="card">'
+        + '<div class="row"><div class="row-main"><div class="row-label">亮度</div></div><div class="seg"><span>浅</span><span class="on">深</span><span>自动</span></div></div>'
+        + '<div class="row"><div class="row-main"><div class="row-label">聊天显示思考过程</div></div><div class="sw on"></div></div>'
+      + '</div></div>'
+      + '<div class="group"><div class="group-hd"><h4>网络</h4></div><div class="card">'
+        + '<div class="row"><div class="row-main"><div class="row-label">HTTP 空闲超时</div><div class="row-desc">缓解 provider compact stall</div></div><span class="row-val">30s</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></div>'
+        + '<div class="row"><div class="row-main"><div class="row-label">离线模式</div><div class="row-desc">--offline</div></div><div class="sw"></div></div>'
+      + '</div></div>'
+      + '<div class="group"><div class="group-hd"><h4>关于</h4></div><div class="card">'
+        + '<div class="row"><div class="row-main"><div class="row-label">pi 版本</div><div class="row-desc">内嵌 node 实探</div></div><span class="row-val">0.87.1</span></div>'
+        + '<div class="row"><div class="row-main"><div class="row-label">版权说明</div><div class="row-desc">非官方 · 基于 MIT 开源 pi</div></div><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></div>'
+      + '</div></div>'
+    + '</div>'
+    + '<nav class="pnav">'
+      + '<a class="pn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3"/></svg>引擎<span class="dot"></span></a>'
+      + '<a class="pn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h9"/></svg>会话<span class="dot"></span></a>'
+      + '<a class="pn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M20 4H4v12h4v4l5.5-4H20z"/></svg>聊天<span class="dot"></span></a>'
+      + '<a class="pn active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.3 5.3l2 2M16.7 16.7l2 2M18.7 5.3l-2 2M7.3 16.7l-2 2"/></svg>设置<span class="dot"></span></a>'
+    + '</nav></div></div>';
+  }
+
+  function renderEngine(){
+    document.querySelector('.mhead').innerHTML =
+      '<div class="mhead-title">引擎<span style="font-size:11.5px;color:var(--text-3);font-weight:400">进程生命周期 · 保活 · 自愈</span></div>'
+      + '<div class="mhead-sub">EngineService 只管进程生命周期 + JSONL 帧拆装 + RPC 关联；两条执行通道刻意分开</div>';
+    document.querySelector('.setnav').innerHTML =
+      '<div class="setnav-title">引擎</div>'
+      + '<div class="navgroup">状态</div>'
+      + '<a class="navitem active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>运行状态<span class="cnt">正常</span></a>'
+      + '<a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v18M5 8l7-5 7 5v8l-7 5-7-5z"/></svg>资产版本<span class="cnt">av5</span></a>'
+      + '<div class="navgroup">扩展生态</div>'
+      + '<a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><path d="M17 13v8M13 17h8"/></svg>扩展与技能<span class="cnt">6</span></a>'
+      + '<a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19V5h16v14z"/><path d="M8 9h8M8 13h5"/></svg>本地安装<span class="cnt">./path</span></a>'
+      + '<div class="navgroup">诊断</div>'
+      + '<a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>引擎日志</a>'
+      + '<a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3l7 3.5v5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9v-5z"/></svg>诊断包</a>'
+      + '<a class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>连通性自检</a>';
+
+    document.querySelector('.mbody').innerHTML =
+      '<div class="inner">'
+      + '<div class="banner"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3L2 21h20z"/><path d="M12 10v5M12 17.6v.4"/></svg>引擎资产已过期：设备 assetVersion 5 < 内嵌 6，重启引擎后将自动重装（旧文本 marker 升级路径已真机验证）。</div>'
+      + '<div class="hero"><div class="hero-top">'
+        + '<div class="hero-state"><span class="bigdot"></span><div><h3>引擎运行中</h3><div class="sub">前台 Service · specialUse · PID 24318 · 已连续运行 2h 14m</div></div></div>'
+        + '<div class="hero-btns"><button class="btn-primary">连通性自检</button><button class="btn-ghost">停止引擎</button><button class="btn-danger">强制重启</button></div>'
+      + '</div></div>'
+      + '<div class="metrics">'
+        + '<div class="metric"><div class="k">pi 版本</div><div class="v">0.87.1</div><div class="u">assetVersion 5</div></div>'
+        + '<div class="metric"><div class="k">Node</div><div class="v">26.4.0</div><div class="u">arm64-v8a</div></div>'
+        + '<div class="metric"><div class="k">上下文</div><div class="v">32%</div><div class="u">1M 窗口 · 未压缩</div></div>'
+        + '<div class="metric"><div class="k">本会话花费</div><div class="v">$0.42</div><div class="u">18 条消息</div></div>'
+      + '</div>'
+      + '<div class="two">'
+        + '<div class="listcard"><div class="hd">已加载扩展与技能<span class="pill ok">信任已开启</span></div>'
+          + '<div class="li"><span class="nm">archify</span><span class="st">skill · 路径加载</span><span class="heat"></span></div>'
+          + '<div class="li"><span class="nm">pi-hello-world</span><span class="st">extension · ./local</span><span class="heat" style="background:linear-gradient(90deg,#2F6B4F 100%,#2A2A2A 100%)"></span></div>'
+          + '<div class="li"><span class="nm">template-compose</span><span class="st">template · 4 个</span><span class="heat" style="background:linear-gradient(90deg,#2F6B4F 60%,#2A2A2A 60%)"></span></div>'
+          + '<div class="li"><span class="nm">npm: 来源</span><span class="st">不可用 · 沙盒无 npm</span><span class="heat" style="background:#2A2A2A"></span></div>'
+          + '<div class="li"><span class="nm">git: 来源</span><span class="st">判 NO-GO · 见 ISSUE-048</span><span class="heat" style="background:#2A2A2A"></span></div>'
+        + '</div>'
+        + '<div class="listcard"><div class="hd">保活与自愈</div>'
+          + '<div class="li"><span class="nm">电池白名单</span><span class="st" style="color:#2FB684">已加入 · 后台存活 ≈30min</span></div>'
+          + '<div class="li"><span class="nm">崩溃自愈策略</span><span class="st">退避 1s / 2s / 4s · 上限 3 次</span></div>'
+          + '<div class="li"><span class="nm">engine_active 标记</span><span class="st">存在 · 重开自动拉起</span></div>'
+          + '<div class="li"><span class="nm">回前台对账</span><span class="st">get_state + touch status</span></div>'
+          + '<div class="li"><span class="nm">httpIdleTimeoutMs</span><span class="st">30s · 缓解 compact stall</span></div>'
+        + '</div>'
+      + '</div>'
+      + '<div class="listcard" style="margin-top:16px"><div class="hd">引擎日志<span class="st" style="font-family:var(--mono);font-size:10px;color:var(--text-3)">logs/engine-20260926.log · 2MB 截断 · 3 天清理</span></div>'
+        + '<div class="log">'
+          + '<div><span class="t">14:32:07</span> engine start · assetVersion=5 piVersion=0.87.1 <span class="ok">ok</span></div>'
+          + '<div><span class="t">14:32:08</span> rpc channel ready · stdin/stdout JSONL</div>'
+          + '<div><span class="t">14:32:09</span> load session header.cwd=/storage/emulated/0/AndroidDemo</div>'
+          + '<div><span class="t">14:32:11</span> extensions loaded=2 skills=1 templates=4</div>'
+          + '<div><span class="t">14:41:53</span> <span class="wn">retry 429 → attempt 1/3 baseDelay=800ms</span></div>'
+          + '<div><span class="t">14:41:54</span> stream resumed <span class="ok">ok</span></div>'
+          + '<div><span class="t">14:46:20</span> tool_execution bash exit=0 12.6s <span class="ok">ok</span></div>'
+        + '</div>'
+      + '</div>'
+      + '<div class="listcard" style="margin-top:16px"><div class="hd">工作区</div>'
+        + '<div class="li"><span class="nm">/storage/emulated/0/AndroidDemo</span><span class="st">当前 · 5 个会话</span></div>'
+        + '<div class="li"><span class="nm">/storage/emulated/0/pi-pocket-dev</span><span class="st">最近 · 2 个会话</span></div>'
+        + '<div class="li"><span class="nm">/storage/emulated/0/Documents</span><span class="st">最近 · 2 个会话</span></div>'
+        + '<div class="note">GUI /cd 共用同一入口 enter(path)；种 session 文件 + switch_session，切换时引擎 PID 不变、零模型调用（ISSUE-029）。</div>'
+      + '</div>'
+      + '</div>';
+  }
+})();
+</script>
+</body>
+</html>

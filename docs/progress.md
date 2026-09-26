@@ -1052,3 +1052,214 @@ Flutter Fix 面板把锅甩给 AGP 版本（误导）。可用配方：构建前
 ### 换思路（备份路线，待设备）
 - 若真机复验仍不通：不改设置，改用**新会话喂 filler 输出到 >20k tokens** 造可压缩
   会话，再跑两模型 compact 对照（ISSUE-061 剩余项）。
+
+## phase-72（2026-09-26）UI 重构 v2：双风格双 App（P0–P8 主体落地）
+
+### 依据
+- `pipocket-ui-redesign/`（双风格规格书 + 交互结构详解 + 4 HTML 原型 + 15 渲染图）。
+- 用户拍板：**先 B（暖白）后 A（深色）**；两个独立 APK（全新包名、数据不互通）；
+  应用名 **PiPoC / PiPoG**；自绘风格化图标；字体内置（F1：Noto Sans SC + Noto Serif SC
+  + JetBrains Mono 子集）；**保留亮度三档、取消种子色**；全量含新数据功能；
+  会话 meta 费用/条数走 JSONL 全量扫描。
+
+### 交付（代码）
+- **P0/P1 设计系统**：`ui/tokens.dart`（warmLight/warmDark/coolDark/coolLight 四套 token +
+  语法色 + 圆角）、`theme.dart` 重写（PiTokens ThemeExtension → ThemeData 组件映射，
+  Palette/PaletteScope 兼容层）、字体子集入库 `assets/fonts`（9 文件 16.65MB，GB2312 +
+  符号 7683 字，OFL 随包）、`ui/primitives.dart`（PiChip/PiCard/PiButton/PiSwitch/
+  PiSegmented/PiBadge/对话框等）、`layout_breakpoints.dart`（四档断点纯函数）。
+- **P0 打包**：Gradle productFlavors `pipoc`/`pipog`（包名 com.pipocket.pipoc/.pipog、
+  app_name、fileprovider authority、Termux 权限/动作随包名参数化）；自绘自适应图标
+  （π 矢量前景 + flavor 背景色 + 5 档 PNG 兜底，PIL 生成）。
+- **P2 Shell**：`main.dart` 四档自适应（底部导航 / icon rail 56 / rail 76 / **≥1101dp 四栏**），
+  `ui/nav.dart`（PiRail/PiBottomNav）、IndexedStack 保页状态、edge-to-edge、`shell_state.dart`
+  跨 Tab 路由。
+- **P3 聊天**：`ui/chat.dart`（ChatTopBar/UsageStatsBar/CommandStrip 键盘导航/Composer/
+  ThinkingTile/ToolCallCard 计时与 aborted/ErrorCard 归因路由/代码块语法高亮）、
+  `error_attribution.dart`、`syntax_lexer.dart`（纯函数）、markdown 代码块接语法高亮；
+  打字机/28% 跟随/toolCallId 回填逻辑未动。
+- **P4 会话**：`ui/sessions_page.dart`（搜索防抖/cwd 分组/长按菜单/删除确认/新旧会话切换），
+  `session_stats.dart` + `session_stats_service.dart`（**JSONL 全量扫描**：Isolate + mtime 缓存 +
+  只解码含 usage 行；费用=usage.cost.total 汇总，条数=user+assistant）。
+- **P5 引擎**：`ui/engine_page.dart`（EnginePage 完整版 + EnginePane 右列；hero/指标/
+  扩展与保活双列表/日志展开/工作区/自检回执持久化/诊断包/扩展信任弹窗），旧 `pages.dart` 删除。
+- **P6 设置**：二级导航列（≥1000dp 三栏，跳转锚点 + shellRequest 定向：错误卡 →
+  供应商/网络分组）；新增「供应商凭证」分组（内嵌 ProviderKeyCard）；手机整页滚动。
+- **P7 第二批**：steer/followUp 改居中单选弹窗（推荐标记、不可遮罩关闭）；工作区浏览器
+  新增「新建文件夹」；供应商目录页以设置分组形态先行（完整目录页后续批次）。
+
+### 闸门
+- `dart analyze` **零问题**；`tools/run-logic-tests.ps1` **18/18 全绿**
+  （新增 layout_breakpoints / error_attribution / syntax_lexer / session_stats 四组）。
+- 双 flavor release APK 构建成功：`pipoc-v1.1.0`、`pipog-v1.1.0`（各 67.1MB，含字体 ~16MB）。
+
+### 真机验证（2026-09-26，小米平板 7S Pro / HyperOS 3.0，**PASS**）
+- 安装：MIUI 首装需「USB 安装」放行；已装包用 `adb install --user 0 -r` 可静默更新。
+  两 App 共存：`com.pipocket.pipoc` + `com.pipocket.pipog`（数据各自独立）。
+- DPR：`wm density=400` → **2.5 实测**，逻辑 854×1280dp，与设计假设一致。
+- PiPoC（暖白）：平板竖屏（rail+单页）与横屏四栏（rail 76 + 会话 272 + 聊天 + 引擎 296）
+  均按设计渲染；引擎资产解压 → 启动 → **连通性自检 2.8s ✓**（kimi-k2.6 真实回复 OK）；
+  扩展信任弹窗（ISSUE-056 D15）正常；自检回执跨页/面板共享并持久化。
+- PiPoG（深色）：四栏渲染正确（白底主按钮、独立工作区 `…/com.pipocket.pipog/`），
+  首启引擎面板正确显示「安装引擎资产」入口。
+- 会话统计口径修正：按 pi `getSessionStats` 对齐后（所有 `type=="message"` 计数 +
+  toolResult usage 计费），真机列表 meta 与聊天统计条一致（12:47 会话 3 条）。
+- 修复项：`$vm.selfTestText` Dart 插值 bug（需 `${...}`）；会话列在 agent_settled 后自动刷新；
+  引擎面板补「安装资产」入口；自检回执改全局 ValueNotifier。
+
+### 交付 APK
+- `releases/pipoc-v1.1.0-arm64-release.apk`（67.1MB，`--flavor pipoc`）
+- `releases/pipog-v1.1.0-arm64-release.apk`（67.1MB，`--flavor pipog`）
+
+### phase-72 补充：平板版剩余项收尾（同日，真机逐项验证）
+- **供应商完整目录页**（设计 D.3）：`ui/providers_page.dart` —— 已配置行（Key ••••••••
+  蒙版+已配置+删除）、OAuth 行（kimi-coding 说明弹窗）、38 家目录（搜索/认证类型/状态/
+  配置按钮）、抽屉式表单（Key 明文切换/剪贴板导入/高级 Base URL+特有 env）；设置页改为
+  入口行 + 实时"已配置 N 家"计数；旧 `provider_card.dart` 删除。
+- **steer 记忆**（设计 D.4）：首次选择写入 `streamingBehavior`，之后流式发送直接投递；
+  设置「消息队列」新增「流式中发送（记忆）」行，可改回每次询问。
+- **会话搜索命中**（设计 D.5）：标题与 cwd 组头 `mark` 高亮 + 「N 条命中」计数。
+- **设置行状态**（设计 D.1）：二级导航项数（4/8/2/2/5/2/3/5/38/6/2/2/2）；
+  compaction 两行「🟡 待真机复验 (ISSUE-062)」；packages 行「npm 来源不可用 · 沙盒无 npm」；
+  开关改用 PiSwitch（40×23）。
+- **引擎页/面板**（设计 D.2/§3.10）：自检前确认弹窗；日志行级着色（时间戳三级灰、
+  ok 绿、warn amber、error 红）与长按复制单行；面板状态胶囊点击跳引擎页；整张工作区卡
+  可点进目录浏览器；已加载 chips 按 pi 命令来源统计（扩展/技能/模板）。
+- **工作区整页浏览器**（设计 D.6）：`dir_picker.dart` 由 AlertDialog 改整页（返回/新建
+  文件夹/刷新/权限提示条/面包屑+会话数/最近工作区/文件行含体积/底部「在当前目录新开会话」）。
+- **修复**：设置分组跳转因 ListView 懒构建导致 `ensureVisible` 目标 context 为空 ——
+  内容区改 `SingleChildScrollView`，跳转正常。
+- **四套变体真机确认**：暖白浅/深、深色浅/深 四栏渲染均正确（浅色下主按钮黑底白字）。
+- 交付 APK 更新：`releases/pipoc-v1.1.0-arm64-release.apk`（67.1MB）。
+
+### phase-72 补充 2：手机端（OPPO Find X9 Ultra，ColorOS 16 / Android 16）真机回归
+- 设备实测：`wm size=1440x3168, density=640` → **DPR 4.0、逻辑 360×792dp**，与设计假设一致。
+- 四档断点：竖屏走底部 NavigationBar（66 含手势区）；横屏 792×360 走 icon-only rail 56 +
+  单列紧凑布局（cwd/提示行/统计条右侧按设计隐藏）；页面 padding 收窄到 14。
+- 修复（真机抓到，代码已改）：
+  1. **手机横屏键盘遮挡输入区**：ColorOS 横屏不触发 Scaffold IME 缩放（实测 viewInsets
+     上报 215dp，但固定区总高超出 360dp 视口被裁）。改为 Shell `resizeToAvoidBottomInset:false`
+     + 聊天页底部自管 `viewInsets`（AnimatedPadding）；键盘弹出时隐藏统计条/横屏横幅并收紧
+     内边距，输入区完整可见（横竖屏均复验）。
+  2. **引擎页手机布局**：hero 状态块与按钮改纵向堆叠（原横向按钮压字）；指标卡 4 列改
+     2×2（原值被截断为「0.8…」）。
+  3. **发送键使能滞后**：`_canSend` 已接入输入监听但未传组件（协作者遗留半成品），
+     补 `PiComposer.canSend` 参数接通。
+- 双 App × 双设备安装：PiPoC/PiPoG 四端均装、版本 code 111→**112**（平板此前被外部
+  安装为 111 导致降级拒绝，pubspec 升 `1.1.0+112`）。
+- releases 双包刷新（67.1MB/个）。二真机闸门：`dart analyze` 零问题、逻辑测试 18/18。
+
+### phase-72 补充 3：手机免凭证补验 + 设备清理
+- **供应商目录页**（360dp）：目录列表、搜索、徽章/配置按钮、抽屉表单（Key 掩码切换/剪贴板/
+  高级折叠/保存）全部正常，无溢出。
+- **工作区整页浏览器**（360dp）：权限条/面包屑（存储 › Android › data › …）/..上一层/
+  空目录提示/底部「在当前目录新开会话」均正常。
+- **PiPoG 手机横屏**：icon rail 56 + 紧凑单列 + 输入区正常（浅色模式）。
+- **命令条键盘导航**：真机实测发现两个问题并修复 ——
+  ① 单行 TextField 会消费 ↑/↓（Home/End）与 Tab（焦点遍历），祖先 Shortcuts 收不到；
+     改为 `HardwareKeyboard.addHandler` 全局拦截（strip 激活时截断，其余键放行），
+     `adb keyevent 20/61` 实测：选中态迁移 + Tab 补全写入 `/pwd` 均通过；
+  ② 横屏「键盘 + 命令条」叠加再次挤出输入区：输入期间收起顶栏（标题/chips 非输入必需）。
+- **触控目标**：PiSwitch 视觉 40×23 不变、热区扩至 48×48（§6 要求），设置页开关行随之
+  略增高（真机复核正常）。
+- **设备清理（用户确认直接卸载）**：
+  - 卸载手机端 ISSUE-051 演示 App `com.example.myapp`；
+  - 卸载双机旧客户端 `com.pipocket.pipocket`（平板 v1.0.6 / 手机 v1.0.3，均闲置），
+    旧沙盒内历史会话/Key/工作区随之作废（无迁移，用户已确认）；
+  - 验证：双机 `pm list packages` 仅剩 `com.pipocket.pipoc` / `com.pipocket.pipog`。
+  - 保留：仓库 `ondevice-android/` 工具链与 `releases/pipocket-v1.0*.apk` 历史产物。
+- 手机 E2E 三项（steer 弹窗/会话长按菜单/附件链路）经确认不做（不录 Key），
+  以平板已验证结论为准。
+
+## phase-73（2026-09-26 14:32–14:38，平板端）ISSUE-062 真机复验 PASS——数值行保存修复闭环
+
+> 设备 = 小米平板 25053RP5CC，包 = `com.pipocket.pipoc` v1.1.0（phase-72 构建，
+> 含 phase-71 的 `settings_merge.dart` + UI 加固）。旧包 `com.pipocket.pipocket`
+> 已非交付目标，不再在其上复验。
+
+### 复验步骤与结果（全 PASS）
+1. 设置 → 压缩与重试 → `keepRecentTokens` 20000 → 8000：对话框无「保存失败」，
+   **行值即时刷新为 8000**。
+2. `reserveTokens` 16384 → 16000：行值即时刷新为 16000（第二行同路径交叉验证）。
+3. 引擎页「导出诊断包」：`settings.json` 实测
+   `"compaction": {"keepRecentTokens": 8000, "reserveTokens": 16000}` —— **写盘成功**。
+4. 停止 → 启动引擎（pi pid 13774，PPID=App 主进程）：再次导出，两键原样保留，
+   引擎正常启动（前台 Service 正常）。
+5. 加固回归：数值对话框打开时点对话框外空白（旧失败假说路径）→ 对话框不关闭、
+   编辑不丢（`barrierDismissible:false` 生效）。
+
+### 证据与产出
+- 诊断包 `_scratch/d0.txt`（14:33 键出现）、`d1.txt`（14:36 重启后持久）、`d2.txt`（14:38 两键齐全）；
+  界面 dump `_scratch/p0-13.xml`（两行显示新值）、`p0-14/15.xml`（点空不关对话框）。
+- `settings_page.dart` 移除两行「🟡 待真机复验 (ISSUE-062)」标记（phase-71 的
+  `barrierDismissible:false` + try/catch 加固被真机证明有效）。
+- 闸门：`dart analyze` 零问题；`tools/run-logic-tests.ps1` **18/18 全绿**。
+- ISSUE-062 状态改为 PASS；**ISSUE-061 的「调小 keepRecentTokens 造可压缩会话」路线解锁**。
+
+### 设备当前状态（留给 ISSUE-061 用）
+- 引擎运行中；凭证仅 `opencode-go`（deepseek 官方缺 key，跨供应商对照仍需用户补）；
+- `compaction.keepRecentTokens=8000` / `reserveTokens=16000`（测试值，正合 compact 对照；
+  如需还原，行内留空保存即删键）。
+
+## phase-74（2026-09-26 15:2x–16:5x，平板端）ISSUE-061 实测：stall 未复现，三模型 compact 全通 + 收益实证
+
+> 设备 = 小米平板 25053RP5CC。目标：用 phase-73 解锁的 `keepRecentTokens=8000` 造可压缩会话，
+> 在多模型上对照 compact，并 E2E 验证 30s HTTP 空闲超时。
+> ⚠️ 期间检测到并发会话在用同一台平板（16:12/16:51 两次覆盖安装 v1.1.0/112、
+> 16:48 SwipeUpClean 强停），按纪律及时停止自动化；污染情况逐条标注（见文末）。
+
+### 会话准备（零额外模型调用外的常规成本）
+- 用一条 prompt 让模型跑 `seq 1 1000|sed s/^/Lorem…/` 的 bash 填充：**上下文 8%（≈21k tokens）**，
+  5 条消息；这正是 phase-67 报告的会卡区间（~20k/30k）。
+- 全程 `httpIdleTimeoutMs=30000`（30s）并重启引擎，引擎卡「空闲超时 30s」确认生效。
+
+### compact 三模型对照（同一会话/同类填充，App 内「⋯ → 立即压缩上下文」）
+| # | 时间 | 模型（opencode-go） | 结果 | 压缩前 | 耗时 |
+|---|------|----------------------|------|--------|------|
+| 1 | 15:56 | deepseek-v4.1-flash | ✅ 压缩完成 | ~21151 tokens | ~8s |
+| 2 | 16:02 | qwen3.8-flash | ✅ 压缩完成 | ~20378 tokens | ~15s |
+| 3 | 16:37 | kimi-k2.6 | ✅ 压缩完成 | ~21592 tokens | ~15s |
+
+- 回执为 phase-66 的降级文案「压缩完成（压缩前 ~X tokens，压缩后统计暂不可用）」——
+  pi 压缩后 `contextUsage` 要到下一 assistant 回合才恢复，与 ISSUE-061 证据 B 一致。
+- **9/25 的「>10 分钟无响应/零计费」stall 今日未复现**：同一 provider 网关三种模型全部秒级完成。
+  → 判定为 **provider 侧当时性异常**，非 pi/App 缺陷；phase-67 的根因定性仍成立
+  （stall 时最坏 4×idle 才报错），App 侧 success 判定与超时设置继续作为缓解保留。
+- 30s 空闲超时对健康 compact 无副作用（8–15s 完成，未触发 idle 计时）。
+
+### 收益实证（回答 ISSUE-060「效果不可证」）
+- 压缩后发一条「Reply OK only.」→ 正常答 OK，用量条从 **8% → 1%**（同一 kimi 窗口，
+  ≈ 21.6k → 3–5k tokens，**降幅约 87%**），会话可继续对话。
+- 结论：compact 在 pi 0.87.1 + 健康 provider 下**有效且可观测**；ISSUE-060 的
+  「回执/占位/超时」修复全部在真机生效。
+
+### 顺带修复：v2 发送键「普通打字后禁用」回归（P0，阻塞本次测试）
+- v2 重构后 `chat_page.dart` 的 `_onInputChanged` 只在 `/` 命令态变化时 `setState`，
+  普通打字从不重建 `PiComposer` → `canSend=false` 恒定 → **发送键点了没反应**（纯手动输入无法发消息）。
+- 修复：新增 `_canSend` 状态并在翻转时 `setState`（`chat_page.dart:121/714-726`）；
+  构建 v1.1.1（111）装机实测：打字→发送成功。
+- 并发会话随后在 `PiComposer` 加了可选 `canSend` 参数并接线（`ui/chat.dart:707/721/726`、
+  `chat_page.dart:1329`），两处修改已合并、互不冲突。
+
+### 设备意外退出的归因（非 App 崩溃，已查实）
+`dumpsys activity exit-info`：16:48:45 pid=7102 reason=10(USER REQUESTED)/subreason=21(FORCE STOP)
+description=**SwipeUpClean**；16:12:16 与 16:51:58 reason=16（**PACKAGE UPDATED**，并发会话装机）。
+→ 两次「App 消失」均为并发会话操作，**不是 crash**；logcat 无 FATAL。
+
+### ⚠️ 遗留（平板已由用户取走，未能现场收尾）
+1. **恢复默认未完成**：设备上 `keepRecentTokens=8000` / `reserveTokens=16000` /
+   `httpIdleTimeoutMs=30000` 三项测试值仍在（settings.json 为 App 私有，下次连机在
+   设置页改回：HTTP 空闲超时选「5 分钟（默认）」、两行数值**留空保存**即删键，再重启引擎）。
+2. **测试会话未清理**：工作区 `/storage/emulated/0/pi agent/default` 下有一条
+   「Use the bash tool…」会话（15 条、$0.05，含两轮 filler + 三次 compact），
+   留作证据；下次连机可在会话页长按删除。
+3. **跨供应商对照（deepseek 官方）仍缺 key**：设备凭证只有 `opencode-go`，无法做；
+   建议用户录入官方 key 后补测（预期同样秒级，若复现 stall 则按 ISSUE-061 走诊断版）。
+4. Phase 4 诊断版 APK（落 compact 帧）：因 stall 未复现、无法复制的窗口，**不再需要**，
+   除非跨供应商补测再复现。
+
+### 污染标注（纪律要求）
+- compact #1/#2 跑在 v1.1.1（111）→ 可信；
+- compact #3 与收益实测跑在并发会话的 v1.1.0（112）构建上（共享树，含发送键修复）→ 结果可信，
+  但构建归属为并发会话，非本会话产物；
+- 恢复默认的三次点击发生在 16:47（紧接着 App 被强停/覆盖安装）→ **不作为**「已恢复」证据。

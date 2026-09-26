@@ -1,0 +1,1154 @@
+/// 引擎页（完整版）与引擎面板（四栏右列）——v2 重构。
+///
+/// 数据/行为全部沿用既有服务：EngineService（状态/启停/自愈/电池白名单）、
+/// EngineSetup（资产安装）、SettingsManager（启动参数/工具）、WorkspaceManager
+/// （工作区切换）、SessionManager（会话数/导出）、EngineLog（日志尾读）。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, rootBundle;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../chat_reducer.dart' show friendlyError;
+import '../dir_picker.dart';
+import '../engine_log.dart';
+import '../engine_service.dart';
+import '../engine_setup.dart';
+import '../engine_test.dart';
+import '../session_manager.dart';
+import '../settings_manager.dart';
+import '../shell_state.dart';
+import '../theme.dart';
+import '../workspace_manager.dart';
+import 'primitives.dart';
+
+/// 自检回执（跨引擎页/面板共享 + 持久化）。
+final engineSelfTestReceipt = ValueNotifier<String?>(null);
+
+/// 连通性自检确认（设计 D.2）：会产生一次最小模型调用，先确认再发送。
+Future<void> confirmSelfTest(BuildContext context, EngineViewModel vm) async {
+  if (vm.selfTesting) return;
+  final ok = await piConfirm(
+    context,
+    title: '连通性自检',
+    body: '将向当前模型发送一条最小消息（「只回复 OK」）并等待回复。\n\n'
+        '会产生一次极小额的模型调用（通常不到一分钱），消息会留在当前会话里。',
+    confirmText: '发送',
+  );
+  if (ok) await vm.runSelfTest();
+}
+
+class EnginePage extends StatefulWidget {
+  const EnginePage({super.key});
+  @override
+  State<EnginePage> createState() => _EnginePageState();
+}
+
+class EnginePane extends StatefulWidget {
+  const EnginePane({super.key});
+  @override
+  State<EnginePane> createState() => _EnginePaneState();
+}
+
+/// 引擎页/面板共用的数据模型（避免两处重复接线）。
+class EngineViewModel extends ChangeNotifier {
+  final _svc = EngineService.instance;
+  final _sess = SessionManager.instance;
+  final _ws = WorkspaceManager.instance;
+
+  bool? batteryIgnoring;
+  bool? hasAllFilesAccess;
+  String? workspacePath;
+  int? sessionCount;
+  int assetVersion = 0;
+  String piVersion = '—';
+  String? gitStatus;
+  String? npmStatus;
+  List<String> extensions = const [];
+  int toolCount = 0;
+  int? httpIdleTimeoutMs;
+  double? ctxPercent;
+  String costText = '—';
+  String? selfTestText;
+  bool selfTesting = false;
+  bool installing = false;
+  String installMsg = '';
+  bool busy = false;
+  List<String> logLines = const [];
+  bool logExpanded = false;
+
+  bool _attached = false;
+
+  void attach() {
+    if (_attached) return;
+    _attached = true;
+    _svc.status.addListener(_notify);
+    _svc.assetsReady.addListener(_notify);
+    _svc.assetsNeedsUpdate.addListener(_notify);
+    _svc.autoRestartCount.addListener(_notify);
+    engineSelfTestReceipt.addListener(_onReceipt);
+    _svc.refreshAssetsReady();
+    _loadManifest();
+    _loadReceipt();
+    refresh();
+  }
+
+  void detach() {
+    if (!_attached) return;
+    _attached = false;
+    _svc.status.removeListener(_notify);
+    _svc.assetsReady.removeListener(_notify);
+    _svc.assetsNeedsUpdate.removeListener(_notify);
+    _svc.autoRestartCount.removeListener(_notify);
+    engineSelfTestReceipt.removeListener(_onReceipt);
+    dispose();
+  }
+
+  void _onReceipt() {
+    selfTestText = engineSelfTestReceipt.value;
+    notifyListeners();
+  }
+
+  void _notify() => notifyListeners();
+
+  Future<void> _loadManifest() async {
+    try {
+      final raw = await rootBundle.loadString('assets/engine/engine_manifest.json');
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      assetVersion = (j['assetVersion'] as num?)?.toInt() ?? 0;
+      piVersion = (j['piVersion'] as String?) ?? '—';
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _loadReceipt() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final secs = sp.getDouble('engine.lastSelfTestSec');
+      if (secs != null) {
+        engineSelfTestReceipt.value = '上次自检 ${secs.toStringAsFixed(1)}s ✓';
+      }
+    } catch (_) {}
+  }
+
+  Future<void> refresh() async {
+    try {
+      batteryIgnoring = await _svc.isIgnoringBatteryOptimizations();
+    } catch (_) {}
+    try {
+      hasAllFilesAccess = await _ws.hasAllFilesAccess();
+      workspacePath = await _ws.currentPath() ?? await _ws.defaultPath();
+      final sessions = await _sess.listSessions();
+      final cwd = workspacePath;
+      sessionCount = sessions.where((s) => s['cwd'] == cwd).length;
+    } catch (_) {}
+    try {
+      final s = await SettingsManager.instance.readSettings();
+      httpIdleTimeoutMs = (s['httpIdleTimeoutMs'] as num?)?.toInt();
+      extensions = await SettingsManager.instance.engineExtensions();
+      toolCount = (await SettingsManager.instance.toolStates()).length;
+    } catch (_) {}
+    try {
+      final support = await EngineSetup.supportDir();
+      logLines = EngineLog.tail(support.path, 60);
+      if (_svc.isRunning) {
+        final st = await _svc.rpc({'type': 'get_session_stats'});
+        final d = st['data'] as Map<String, dynamic>? ?? {};
+        final cu = d['contextUsage'] as Map<String, dynamic>?;
+        final pct = (cu?['percent'] as num?)?.toDouble();
+        ctxPercent = pct == null ? null : (pct / 100).clamp(0.0, 1.0);
+        costText = d['cost'] == null ? '—' : '\$${(d['cost'] as num).toStringAsFixed(2)}';
+      }
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  Future<void> toggleEngine() async {
+    busy = true;
+    notifyListeners();
+    try {
+      if (_svc.status.value == EngineStatus.running ||
+          _svc.status.value == EngineStatus.starting) {
+        await _svc.stop();
+      } else {
+        await _svc.start();
+      }
+    } catch (_) {}
+    busy = false;
+    notifyListeners();
+    refresh();
+  }
+
+  Future<void> forceRestart() async {
+    busy = true;
+    notifyListeners();
+    try {
+      await _svc.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await _svc.start();
+    } catch (_) {}
+    busy = false;
+    notifyListeners();
+    refresh();
+  }
+
+  Future<void> installAssets() async {
+    final force = _svc.assetsNeedsUpdate.value;
+    installing = true;
+    installMsg = force ? '重装中…' : '解压中…';
+    notifyListeners();
+    try {
+      await EngineSetup.extractPi(
+        force: force,
+        onProgress: (n) {
+          installMsg = n < 0 ? '已安装（跳过）' : '已解压 $n 个文件…';
+          notifyListeners();
+        },
+      );
+      await _svc.refreshAssetsReady();
+      installMsg = '安装完成，可以启动引擎了';
+    } catch (e) {
+      installMsg = '失败: $e';
+    } finally {
+      installing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> runSelfTest() async {
+    if (!_svc.isRunning || selfTesting) return;
+    selfTesting = true;
+    notifyListeners();
+    final sw = Stopwatch()..start();
+    final done = Completer<Map<String, dynamic>>();
+    final sub = _svc.events.listen((e) {
+      if (e['type'] != 'message_end' || done.isCompleted) return;
+      final m = (e['message'] as Map?)?.cast<String, dynamic>();
+      if (m?['role'] != 'assistant') return;
+      final content = m?['content'];
+      final text = content is List
+          ? content.whereType<Map<dynamic, dynamic>>().map((c) => (c['text'] as String?) ?? '').join()
+          : content?.toString() ?? '';
+      done.complete({'error': m?['errorMessage'] as String?, 'text': text});
+    });
+    try {
+      await _svc.rpc({'type': 'prompt', 'message': '连通性自检：只回复两个字母 OK。'});
+      final r = await done.future.timeout(const Duration(seconds: 60),
+          onTimeout: () => <String, dynamic>{'error': '60 秒内没有收到回复（超时）', 'text': ''});
+      sw.stop();
+      final secs = sw.elapsedMilliseconds / 1000;
+      final err = r['error'] as String?;
+      final text = (r['text'] as String?) ?? '';
+      engineSelfTestReceipt.value = (err == null && text.isNotEmpty)
+          ? '上次自检 ${secs.toStringAsFixed(1)}s ✓'
+          : '自检失败：${friendlyError(err ?? '回复为空（content 空数组）').split('\n').first}';
+      try {
+        final sp = await SharedPreferences.getInstance();
+        await sp.setDouble('engine.lastSelfTestSec', secs);
+      } catch (_) {}
+    } catch (e) {
+      engineSelfTestReceipt.value = '自检发送失败：$e';
+    } finally {
+      sub.cancel();
+      selfTesting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String> exportDiagnostics() => _svc.exportDiagnostics();
+
+  /// 展开日志：异步补读最近 400 行。
+  Future<void> loadFullLog() async {
+    try {
+      final support = await EngineSetup.supportDir();
+      logLines = EngineLog.tail(support.path, 400);
+      logExpanded = true;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void collapseLog() {
+    logExpanded = false;
+    notifyListeners();
+  }
+
+  Future<String> exportHtml() async {
+    final file = _sess.currentSessionFile;
+    if (file == null || file.isEmpty) {
+      throw StateError('当前没有会话文件');
+    }
+    final id = file.split('/').last.replaceAll('.jsonl', '');
+    return _sess.exportHtml(id);
+  }
+
+  Future<WorkspaceEnterResult?> changeWorkspace(BuildContext context) async {
+    final picked = await pickDirectory(context, initial: workspacePath);
+    if (picked == null) return null;
+    final r = await _sess.enterWorkspace(picked);
+    await refresh();
+    return r;
+  }
+
+  Future<void> setTrust(bool on) async {
+    await SettingsManager.instance.setEngineFlag('--approve', on);
+    await SettingsManager.instance.setEngineFlag('--no-approve', !on);
+    notifyListeners();
+  }
+
+  bool get trustEnabled {
+    return true; // 默认 --approve；UI 状态由设置页管理（此处仅展示）
+  }
+}
+
+// ── 页面与面板 ────────────────────────────────────────────────────────
+
+class _EnginePageState extends State<EnginePage> {
+  final vm = EngineViewModel();
+  final probe = EngineProbe();
+  bool probeRunning = false;
+  bool exporting = false;
+  bool _trustChecking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    vm.attach();
+    vm.addListener(_onVm);
+    // ISSUE-056（D15）：首次检测到扩展时一次性信任确认（扩展与 pi 同权限）。
+    EngineService.instance.commandsVersion.addListener(_maybeTrustPrompt);
+    EngineService.instance.commandsVersion.addListener(_onVm);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeTrustPrompt());
+  }
+
+  /// 首次检测到扩展时弹信任确认；确认/禁用后不再弹（`ext_trust_ack`）。
+  Future<void> _maybeTrustPrompt() async {
+    if (_trustChecking || !mounted) return;
+    _trustChecking = true;
+    try {
+      final exts = {
+        for (final c in EngineService.instance.piCommands)
+          if (c['source'] == 'extension')
+            ((c['sourceInfo'] as Map?)?['path'] as String? ?? '?')
+      };
+      if (exts.isEmpty) return;
+      final sp = await SharedPreferences.getInstance();
+      if (sp.getBool('ext_trust_ack') == true) return;
+      await sp.setBool('ext_trust_ack', true);
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (bc) => AlertDialog(
+          title: const Text('检测到项目扩展'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final e in exts)
+              Text(e, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 8),
+            const Text('扩展与 pi 同权限：可读工具调用、文件与 App 内 API Key。'
+                '如非本人放置，请禁用扩展发现。'),
+          ]),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(bc);
+                await SettingsManager.instance.setEngineFlag('--no-extensions', true);
+              },
+              child: const Text('禁用扩展发现'),
+            ),
+            FilledButton(
+                onPressed: () => Navigator.pop(bc), child: const Text('是我放的，继续')),
+          ],
+        ),
+      );
+    } finally {
+      _trustChecking = false;
+    }
+  }
+
+  void _onVm() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    EngineService.instance.commandsVersion.removeListener(_maybeTrustPrompt);
+    EngineService.instance.commandsVersion.removeListener(_onVm);
+    vm.removeListener(_onVm);
+    vm.detach();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    final svc = EngineService.instance;
+    final narrow = MediaQuery.sizeOf(context).width < 400;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(narrow ? 14 : 24, narrow ? 10 : 18, narrow ? 14 : 24, 28),
+      children: [
+        _header(t, svc),
+        const SizedBox(height: 14),
+        if (svc.assetsNeedsUpdate.value) ...[
+          _banner(t, '引擎资产已过期：设备 assetVersion ${vm.assetVersion} 与内嵌版本不一致，'
+              '停止引擎后点「安装资产」重装，下次启动生效。'),
+          const SizedBox(height: 12),
+        ],
+        _hero(t, svc),
+        const SizedBox(height: 12),
+        _metrics(t, svc),
+        const SizedBox(height: 12),
+        LayoutBuilder(builder: (ctx, c) {
+          final two = c.maxWidth >= 900;
+          final left = _extCard(t);
+          final right = _keepAliveCard(t, svc);
+          return two
+              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: left),
+                  const SizedBox(width: 12),
+                  Expanded(child: right),
+                ])
+              : Column(children: [left, const SizedBox(height: 12), right]);
+        }),
+        const SizedBox(height: 12),
+        _logCard(t, svc),
+        const SizedBox(height: 12),
+        _workspaceCard(t, svc),
+        const SizedBox(height: 12),
+        _probeCard(t),
+        const SizedBox(height: 12),
+        _providersEntry(t),
+      ],
+    );
+  }
+
+  Widget _header(PiTokens t, EngineService svc) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('引擎',
+          style: piText(t,
+              size: 17, weight: FontWeight.w700, color: t.text, serif: t.isWarm)),
+      const SizedBox(height: 3),
+      Text('EngineService 只管进程生命周期 · JSONL 帧拆装 · RPC 关联；两条执行通道刻痕分开',
+          style: piText(t, size: 11.5, color: t.text3)),
+    ]);
+  }
+
+  Widget _banner(PiTokens t, String text) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+        decoration: BoxDecoration(
+          color: t.warnSoft,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: t.warn.withValues(alpha: .5)),
+        ),
+        child: Row(children: [
+          Icon(Icons.warning_amber_rounded, size: 16, color: t.warn),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: piText(t, size: 11.5, height: 1.5, color: t.text))),
+        ]),
+      );
+
+  Widget _hero(PiTokens t, EngineService svc) {
+    final status = svc.status.value;
+    final running = status == EngineStatus.running;
+    final starting = status == EngineStatus.starting;
+    final ready = svc.assetsReady.value;
+    final title = switch (status) {
+      EngineStatus.running => '引擎运行中',
+      EngineStatus.starting => '启动中…',
+      EngineStatus.crashed => '引擎异常（已自愈 ${svc.autoRestartCount.value} 次）',
+      EngineStatus.stopped => ready == false ? '引擎未就绪（先安装资产）' : '引擎已停止',
+    };
+    final dotColor = switch (status) {
+      EngineStatus.running => t.ok,
+      EngineStatus.starting => t.warn,
+      EngineStatus.crashed => t.errText,
+      EngineStatus.stopped => ready == false ? t.warn : t.text3,
+    };
+    final subtitle = [
+      '前台 Service · specialUse',
+      '已自愈 ${svc.autoRestartCount.value} 次（退避 1s/2s/4s ×3）',
+      vm.batteryIgnoring == true ? '电池白名单 ✓' : '电池白名单未加',
+      if (vm.httpIdleTimeoutMs != null)
+        '空闲超时 ${vm.httpIdleTimeoutMs == 0 ? '不限' : '${vm.httpIdleTimeoutMs! ~/ 1000}s'}',
+      if (vm.selfTestText != null) vm.selfTestText!,
+    ].join(' · ');
+    Widget statusBlock() => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: PiStatusDot(color: dotColor, size: 12, pulse: running),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: piText(t, size: 16, weight: FontWeight.w600, color: t.text)),
+              const SizedBox(height: 3),
+              Text(subtitle, style: piText(t, size: 11.5, color: t.text3)),
+              if (svc.lastError.value != null) ...[
+                const SizedBox(height: 4),
+                Text('错误：${svc.lastError.value}',
+                    style: piText(t, size: 11.5, color: t.errText)),
+              ],
+            ]),
+          ),
+        ]);
+
+    List<Widget> actions({required bool narrow}) {
+      if (vm.installing) {
+        return [PiGhostButton(label: vm.installMsg, expand: narrow, height: 34, onTap: null)];
+      }
+      if (ready == false) {
+        return [
+          PiPrimaryButton(
+            label: svc.assetsNeedsUpdate.value ? '重装引擎资产' : '安装引擎资产',
+            expand: narrow,
+            height: 34,
+            icon: Icons.download_outlined,
+            onTap: vm.installAssets,
+          ),
+        ];
+      }
+      final selfTest = PiPrimaryButton(
+        label: vm.selfTesting ? '自检中…' : '连通性自检',
+        expand: narrow,
+        height: 34,
+        onTap: vm.selfTesting ? null : () => confirmSelfTest(context, vm),
+      );
+      final startStop = PiGhostButton(
+        label: running || starting ? '停止引擎' : '启动引擎',
+        expand: narrow,
+        height: 34,
+        onTap: vm.busy ? null : vm.toggleEngine,
+      );
+      final restart = PiGhostButton(
+        label: '强制重启',
+        expand: narrow,
+        height: 34,
+        danger: true,
+        onTap: vm.busy ? null : vm.forceRestart,
+      );
+      if (narrow) {
+        return [
+          selfTest,
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: startStop),
+            const SizedBox(width: 8),
+            Expanded(child: restart),
+          ]),
+        ];
+      }
+      return [
+        selfTest,
+        const SizedBox(width: 8),
+        startStop,
+        const SizedBox(width: 8),
+        restart,
+      ];
+    }
+
+    return PiCard(
+      padding: const EdgeInsets.all(16),
+      child: LayoutBuilder(builder: (ctx, c) {
+        // 手机竖屏（360dp）：状态块在上、按钮组整行在下，避免按钮压字。
+        final narrow = c.maxWidth < 560;
+        if (!narrow) {
+          return Row(children: [
+            Expanded(child: statusBlock()),
+            const SizedBox(width: 10),
+            ...actions(narrow: false),
+          ]);
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          statusBlock(),
+          const SizedBox(height: 12),
+          ...actions(narrow: true),
+        ]);
+      }),
+    );
+  }
+
+  Widget _metrics(PiTokens t, EngineService svc) {
+    Widget cell(String label, String value, String sub) => PiCard(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: piText(t, size: 11, color: t.text3)),
+            const SizedBox(height: 4),
+            Text(value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: piText(t, size: 15, mono: true, color: t.text)),
+            const SizedBox(height: 2),
+            Text(sub, style: piText(t, size: 10.5, color: t.text3)),
+          ]),
+        );
+    final cells = [
+      cell('pi 版本', vm.piVersion, 'assetVersion ${vm.assetVersion}'),
+      cell('Node', '26.4.0', 'arm64-v8a'),
+      cell('上下文', vm.ctxPercent == null ? '—' : '${(vm.ctxPercent! * 100).round()}%',
+          '当前会话'),
+      cell('本会话花费', vm.costText, '与聊天统计条同源'),
+    ];
+    return LayoutBuilder(builder: (ctx, c) {
+      // 手机竖屏：2×2 网格（4 列会把「0.87.1」截成「0.8…」）。
+      if (c.maxWidth < 620) {
+        return Column(children: [
+          Row(children: [
+            Expanded(child: cells[0]),
+            const SizedBox(width: 10),
+            Expanded(child: cells[1]),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: cells[2]),
+            const SizedBox(width: 10),
+            Expanded(child: cells[3]),
+          ]),
+        ]);
+      }
+      return Row(children: [
+        Expanded(child: cells[0]),
+        const SizedBox(width: 10),
+        Expanded(child: cells[1]),
+        const SizedBox(width: 10),
+        Expanded(child: cells[2]),
+        const SizedBox(width: 10),
+        Expanded(child: cells[3]),
+      ]);
+    });
+  }
+
+  Widget _extCard(PiTokens t) {
+    final cmds = EngineService.instance.piCommands;
+    int n(String source) => cmds.where((c) => c['source'] == source).length;
+    final chips = <Widget>[
+      PiBadge(label: '扩展 ×${vm.extensions.length}', fg: t.text2),
+      if (n('extension') > 0) PiBadge(label: '扩展命令 ×${n('extension')}', fg: t.text2),
+      if (n('skill') > 0) PiBadge(label: '技能 ×${n('skill')}', fg: t.text2),
+      if (n('template') > 0) PiBadge(label: '模板 ×${n('template')}', fg: t.text2),
+      PiBadge(label: '工具 ×${vm.toolCount}', fg: t.text2),
+      PiBadge(label: '信任已开启', fg: t.ok),
+      if (vm.gitStatus != null) PiBadge(label: vm.gitStatus!, fg: t.text3),
+      if (vm.npmStatus != null) PiBadge(label: vm.npmStatus!, fg: t.text3),
+    ];
+    return PiCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('已加载扩展与技能',
+              style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text)),
+          const Spacer(),
+          PiBadge(label: '信任已开启', fg: t.ok),
+        ]),
+        const SizedBox(height: 10),
+        for (final e in vm.extensions.take(6))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(children: [
+              Expanded(
+                child: Text(e,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: piText(t, size: 11.5, mono: true, color: t.text)),
+              ),
+              PiProgressBar(value: .7, width: 56, height: 10, color: t.ok),
+            ]),
+          ),
+        if (vm.extensions.isEmpty)
+          Text('（未配置扩展；在设置「扩展与技能」里添加）',
+              style: piText(t, size: 11.5, color: t.text3)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 6, children: chips),
+      ]),
+    );
+  }
+
+  Widget _keepAliveCard(PiTokens t, EngineService svc) {
+    final ok = vm.batteryIgnoring == true;
+    Widget row(String k, String v, {Color? vc}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(children: [
+            Expanded(child: Text(k, style: piText(t, size: 12, color: t.text2))),
+            Flexible(
+              child: Text(v,
+                  textAlign: TextAlign.right,
+                  style: piText(t, size: 11, mono: true, color: vc ?? t.text)),
+            ),
+          ]),
+        );
+    return PiCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('保活与自愈',
+            style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text)),
+        const SizedBox(height: 6),
+        row('电池白名单', ok ? '已加入 · 后台存活 ≈30min' : '未加入（可能被系统杀）',
+            vc: ok ? t.ok : t.warn),
+        row('崩溃自愈策略', '退避 1s / 2s / 4s · 上限 3 次'),
+        row('engine_active 标记', '存在 · 重开自动拉起'),
+        row('回前台对账', 'get_state + touch status'),
+        row('httpIdleTimeoutMs',
+            vm.httpIdleTimeoutMs == null ? '—' : '${vm.httpIdleTimeoutMs} · 缓解 compact stall'),
+        if (!ok) ...[
+          const SizedBox(height: 8),
+          PiGhostButton(
+            label: '允许后台运行',
+            height: 32,
+            onTap: () => svc.requestIgnoreBatteryOptimizations(),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  /// 日志行着色（设计 D.2）：时间戳三级灰；ok 绿 / warn amber / error 红。
+  TextSpan _logSpan(PiTokens t, String line) {
+    final base = piText(t, size: 10.5, mono: true, height: 1.9, color: t.text2);
+    final spans = <TextSpan>[];
+    var rest = line;
+    final ts = RegExp(r'^(\d{2}:\d{2}:\d{2})\s').firstMatch(line);
+    if (ts != null) {
+      spans.add(TextSpan(
+          text: '${ts.group(1)} ', style: base.copyWith(color: t.text3)));
+      rest = line.substring(ts.end);
+    }
+    final re = RegExp(r'\b(ok|OK)\b|\b(warn|WARN)\b|\b(error|ERROR|failed|Failed)\b');
+    var cursor = 0;
+    for (final m in re.allMatches(rest)) {
+      if (m.start > cursor) {
+        spans.add(TextSpan(text: rest.substring(cursor, m.start), style: base));
+      }
+      final txt = m.group(0)!;
+      final isOk = txt.toLowerCase() == 'ok';
+      final isWarn = txt.toLowerCase() == 'warn';
+      spans.add(TextSpan(
+        text: txt,
+        style: base.copyWith(
+          color: isOk ? t.ok : (isWarn ? t.warn : t.errText),
+          fontWeight: FontWeight.w600,
+        ),
+      ));
+      cursor = m.end;
+    }
+    if (cursor < rest.length) {
+      spans.add(TextSpan(text: rest.substring(cursor), style: base));
+    }
+    return TextSpan(children: spans, style: base);
+  }
+
+  Widget _logCard(PiTokens t, EngineService svc) {
+    final lines = vm.logLines;
+    return PiCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('引擎日志',
+              style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text)),
+          const Spacer(),
+          PiTextAction(
+            label: exporting ? '导出中…' : '导出诊断包',
+            icon: Icons.bug_report_outlined,
+            color: t.accentStrong,
+            onTap: exporting ? null : () => _exportDiagnostics(svc),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          constraints: BoxConstraints(maxHeight: vm.logExpanded ? 400 : 132),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: t.codeBg,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (lines.isEmpty)
+                  Text('（暂无日志）',
+                      style: piText(t,
+                          size: 10.5, mono: true, height: 1.9, color: t.text3))
+                else
+                  for (final line in lines)
+                    GestureDetector(
+                      onLongPress: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        await Clipboard.setData(ClipboardData(text: line));
+                        messenger.showSnackBar(
+                            const SnackBar(content: Text('已复制该行')));
+                      },
+                      child: Text.rich(_logSpan(t, line)),
+                    ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        PiTextAction(
+          label: vm.logExpanded ? '收起日志' : '展开完整日志（400 行）',
+          color: t.text3,
+          onTap: () {
+            if (vm.logExpanded) {
+              vm.collapseLog();
+            } else {
+              vm.loadFullLog();
+            }
+          },
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _exportDiagnostics(EngineService svc) async {
+    setState(() => exporting = true);
+    try {
+      final path = await svc.exportDiagnostics();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('诊断包已导出（key 已脱敏）：\n$path'),
+          duration: const Duration(seconds: 6),
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('导出失败：$e')));
+      }
+    } finally {
+      if (mounted) setState(() => exporting = false);
+    }
+  }
+
+  Widget _workspaceCard(PiTokens t, EngineService svc) {
+    final running = svc.status.value == EngineStatus.running;
+    Future<void> openPicker() async {
+      final messenger = ScaffoldMessenger.of(context);
+      final r = await vm.changeWorkspace(context);
+      if (r != null && mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(r.message)));
+      }
+    }
+
+    return GestureDetector(
+      onTap: openPicker,
+      child: PiCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('工作区',
+              style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text)),
+          const Spacer(),
+          if (vm.sessionCount != null)
+            Text('${vm.sessionCount} 个会话在此目录',
+                style: piText(t, size: 10.5, color: t.text3)),
+        ]),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: t.bgSoft,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(vm.workspacePath ?? '加载中…',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: piText(t, size: 11, mono: true, color: t.text)),
+        ),
+        const SizedBox(height: 6),
+        Text('GUI 与 /cd 共用同一入口；切换不重启引擎（PID 不变、零模型调用）。'
+            '${running ? '' : ' 引擎未运行：下次启动使用该目录。'}',
+            style: piText(t, size: 10.5, height: 1.6, color: t.text3)),
+        const SizedBox(height: 10),
+        Row(children: [
+          PiGhostButton(
+            label: '更换工作区…',
+            expand: false,
+            height: 32,
+            onTap: openPicker,
+          ),
+        ]),
+      ]),
+      ),
+    );
+  }
+
+  Widget _probeCard(PiTokens t) {
+    return PiCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('内嵌引擎自检（node 执行链路）',
+              style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text)),
+          const Spacer(),
+          PiGhostButton(
+            label: probeRunning ? '运行中…' : '运行',
+            expand: false,
+            height: 30,
+            onTap: probeRunning
+                ? null
+                : () async {
+                    setState(() => probeRunning = true);
+                    await probe.run();
+                    if (mounted) setState(() => probeRunning = false);
+                  },
+          ),
+        ]),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxHeight: 160),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: t.codeBg,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: SingleChildScrollView(
+            child: Text(
+              probe.log.isEmpty
+                  ? '点击「运行」在 App 沙盒内测试 node 执行链路。'
+                  : probe.log.join('\n'),
+              style: piText(t, size: 10.5, mono: true, height: 1.6, color: t.text2),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _providersEntry(PiTokens t) {
+    return PiCard(
+      child: Row(children: [
+        Icon(Icons.key_outlined, size: 18, color: t.text2),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('供应商凭证', style: piText(t, size: 13, color: t.text)),
+            Text('Key 只落 App 私有目录，永不外传、界面永不回显',
+                style: piText(t, size: 11, color: t.text3)),
+          ]),
+        ),
+        PiGhostButton(
+          label: '前往设置',
+          expand: false,
+          height: 30,
+          onTap: () => requestTab(tabSettings, settingsGroup: 'providers'),
+        ),
+      ]),
+    );
+  }
+}
+
+class _EnginePaneState extends State<EnginePane> {
+  final vm = EngineViewModel();
+
+  @override
+  void initState() {
+    super.initState();
+    vm.attach();
+    vm.addListener(_onVm);
+    EngineService.instance.commandsVersion.addListener(_onVm);
+  }
+
+  void _onVm() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    EngineService.instance.commandsVersion.removeListener(_onVm);
+    vm.removeListener(_onVm);
+    vm.detach();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    final svc = EngineService.instance;
+    final status = svc.status.value;
+    final running = status == EngineStatus.running;
+
+    Widget row(String k, String v) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4.5),
+          child: Row(children: [
+            Expanded(child: Text(k, style: piText(t, size: 12, color: t.text2))),
+            Flexible(
+              child: Text(v,
+                  textAlign: TextAlign.right,
+                  style: piText(t, size: 11, mono: true, color: t.text)),
+            ),
+          ]),
+        );
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+      children: [
+        Row(children: [
+          Text('引擎',
+              style: piText(t,
+                  size: 14, weight: FontWeight.w700, color: t.text, serif: t.isWarm)),
+          const Spacer(),
+          InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => requestTab(tabEngine),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: running ? t.okSoft : t.bgSoft,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                PiStatusDot(color: running ? t.ok : t.text3, size: 7, pulse: running),
+                const SizedBox(width: 5),
+                Text(
+                  switch (status) {
+                    EngineStatus.running => '运行中',
+                    EngineStatus.starting => '启动中',
+                    EngineStatus.crashed => '异常',
+                    EngineStatus.stopped => '已停止',
+                  },
+                  style: piText(t, size: 11.5, color: running ? t.ok : t.text2),
+                ),
+              ]),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        PiCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const PiSectionLabel('运行时'),
+            const SizedBox(height: 6),
+            row('pi 版本', vm.piVersion),
+            row('Node', '26.4.0 · arm64'),
+            row('资产', 'assetVersion ${vm.assetVersion}'),
+            row('保活', vm.batteryIgnoring == true ? '前台服务 · 白名单 ✓' : '前台服务 · 白名单 ✗'),
+            row('自愈', '退避 1s/2s/4s ×3'),
+          ]),
+        ),
+        const SizedBox(height: 11),
+        PiCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const PiSectionLabel('已加载'),
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              ...(() {
+                final cmds = svc.piCommands;
+                int n(String source) =>
+                    cmds.where((c) => c['source'] == source).length;
+                return [
+                  if (n('extension') > 0)
+                    PiBadge(label: '扩展 ×${n('extension')}', fg: t.text2, mono: false),
+                  if (n('skill') > 0)
+                    PiBadge(label: '技能 ×${n('skill')}', fg: t.text2, mono: false),
+                  if (n('template') > 0)
+                    PiBadge(label: '模板 ×${n('template')}', fg: t.text2, mono: false),
+                ];
+              })(),
+              PiBadge(label: '工具 ×${vm.toolCount}', fg: t.text2, mono: false),
+              PiBadge(
+                  label: vm.selfTestText ?? '未自检',
+                  fg: vm.selfTestText?.contains('✓') == true ? t.ok : t.text3,
+                  mono: false),
+            ]),
+          ]),
+        ),
+        const SizedBox(height: 11),
+        GestureDetector(
+          onTap: () async {
+            final messenger = ScaffoldMessenger.of(context);
+            final r = await vm.changeWorkspace(context);
+            if (r != null && mounted) {
+              messenger.showSnackBar(SnackBar(content: Text(r.message)));
+            }
+          },
+          child: PiCard(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const PiSectionLabel('工作区'),
+              const SizedBox(height: 8),
+              Text(vm.workspacePath ?? '加载中…',
+                  maxLines: 2,
+                  style: piText(t, size: 11, mono: true, height: 1.6, color: t.text)),
+              const SizedBox(height: 6),
+              Text('GUI 与 /cd 共用同一入口；点击可更换（不重启引擎，PID 不变）。',
+                  style: piText(t, size: 10, height: 1.6, color: t.text3)),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (svc.assetsReady.value == false) ...[
+          PiPrimaryButton(
+            label: vm.installing ? vm.installMsg : '安装引擎资产',
+            icon: Icons.download_outlined,
+            onTap: vm.installing ? null : vm.installAssets,
+          ),
+          const SizedBox(height: 7),
+        ],
+        PiPrimaryButton(
+          label: vm.selfTesting
+              ? '自检中…'
+              : (vm.selfTestText == null ? '连通性自检' : '连通性自检（${vm.selfTestText}）'),
+          onTap: vm.selfTesting || !running
+              ? null
+              : () => confirmSelfTest(context, vm),
+        ),
+        const SizedBox(height: 7),
+        PiGhostButton(
+          label: '导出 HTML',
+          onTap: running ? _exportHtml : null,
+        ),
+        const SizedBox(height: 7),
+        PiGhostButton(label: '诊断包（三层脱敏）', onTap: _exportDiagnostics),
+        const SizedBox(height: 7),
+        PiGhostButton(
+          label: running ? '停止引擎' : '启动引擎',
+          onTap: vm.busy ? null : vm.toggleEngine,
+        ),
+        if (svc.assetsNeedsUpdate.value) ...[
+          const SizedBox(height: 10),
+          _miniBanner(t, svc),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _exportHtml() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final p = await vm.exportHtml();
+      messenger.showSnackBar(SnackBar(content: Text('已导出：$p')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('导出失败：$e')));
+    }
+  }
+
+  Future<void> _exportDiagnostics() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final p = await vm.exportDiagnostics();
+      messenger.showSnackBar(SnackBar(
+        content: Text('诊断包已导出：$p'),
+        duration: const Duration(seconds: 5),
+      ));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('导出失败：$e')));
+    }
+  }
+
+  Widget _miniBanner(PiTokens t, EngineService svc) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: t.warnSoft,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: t.warn.withValues(alpha: .5)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('引擎资产已过期：停止后可重装。',
+            style: piText(t, size: 11, color: t.text)),
+        const SizedBox(height: 6),
+        PiGhostButton(
+          label: vm.installing ? vm.installMsg : '安装/重装资产',
+          height: 28,
+          onTap: vm.installing ? null : vm.installAssets,
+        ),
+      ]),
+    );
+  }
+}

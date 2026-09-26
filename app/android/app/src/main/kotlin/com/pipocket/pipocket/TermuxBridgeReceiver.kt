@@ -136,8 +136,13 @@ class TermuxBridgeReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_RUN = "com.pipocket.pipocket.TERMUX_RUN"
-        const val ACTION_INSTALL = "com.pipocket.pipocket.INSTALL_APK"
+        // v2 双 App：动作名跟随 applicationId（ccom.pipocket.pipoc/.pipog），
+        // 避免两 App 同时安装时广播互相串台。
+        @JvmField
+        val ACTION_RUN = "${BuildConfig.APPLICATION_ID}.TERMUX_RUN"
+
+        @JvmField
+        val ACTION_INSTALL = "${BuildConfig.APPLICATION_ID}.INSTALL_APK"
         const val EXTRA_PATH = "path"
         const val EXTRA_ARGS = "args"
         const val EXTRA_WORKDIR = "workdir"

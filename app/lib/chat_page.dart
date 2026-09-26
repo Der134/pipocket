@@ -10,19 +10,22 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'attach.dart';
 import 'chat_reducer.dart';
 import 'compact_receipt.dart';
 import 'dir_picker.dart';
 import 'engine_service.dart';
+import 'error_attribution.dart';
 import 'extension_ui.dart';
 import 'local_commands.dart';
 import 'markdown_view.dart';
 import 'scroll_follow.dart';
 import 'session_manager.dart';
 import 'settings_manager.dart';
-import 'theme.dart';
+import 'shell_state.dart';
+import 'ui/chat.dart';
 import 'widgets.dart';
 import 'workspace_manager.dart';
 
@@ -53,33 +56,7 @@ class _SystemNote extends StatelessWidget {
   }
 }
 
-/// 错误卡（ISSUE-022）：pi 的请求失败原本被静默丢弃，这里明确渲染出来。
-class _ErrorCard extends StatelessWidget {
-  const _ErrorCard({required this.text});
-  final String text;
-  @override
-  Widget build(BuildContext context) {
-    final p = PaletteScope.of(context);
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: p.danger.withValues(alpha: .10),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: p.danger.withValues(alpha: .45)),
-      ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.error_outline, size: 18, color: p.danger),
-        const SizedBox(width: 9),
-        Expanded(
-          child: SelectableText(text,
-              style: TextStyle(fontSize: 13.5, height: 1.65, color: p.onSurface)),
-        ),
-      ]),
-    );
-  }
-}
+
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key});
   @override
@@ -91,6 +68,7 @@ class _ChatPageState extends State<ChatPage>
   final _svc = EngineService.instance;
   final _sess = SessionManager.instance;
   final _input = TextEditingController();
+  final _inputFocus = FocusNode();
   final _listCtrl = ScrollController();
   StreamSubscription<Map<String, dynamic>>? _sub;
   StreamSubscription<ExtUiRequest>? _extSub;
@@ -138,12 +116,37 @@ class _ChatPageState extends State<ChatPage>
   /// query 前后都是空串 —— 靠它比较会**认为界面没变化而不重建**，
   /// 补全条就永远不出现（真机上实测踩到）。
   bool _cmdMode = false;
+  /// 输入框是否有可发送内容；PiComposer 的发送键使能状态依赖它。
+  /// 不监听则普通打字不触发重建 → 发送键永远禁用（phase-74 真机抓到）。
+  bool _canSend = false;
   bool _streaming = false;
   String _modelId = '…';
+  String _modelProvider = '';
   String _thinking = '…';
   List<Map<String, dynamic>> _models = const [];
-  String _stats = '';
   String _sessionId = '';
+
+  // ── v2 统计条（结构化字段；percent 为 0~1 小数口径转换后的值）─────────
+  double? _ctxPercent;
+  String _costText = '—';
+  String _countText = '—';
+
+  /// 连通性自检回执（持久化，显示在统计条右侧）。
+  String? _selfTestText;
+
+  /// `/` 命令补全条键盘选中项（-1 = 无）。
+  int _cmdIndex = -1;
+
+  /// 会话标题（取首条用户消息），顶栏显示用。
+  String get _sessionTitle {
+    for (final m in _items) {
+      if (m.role == 'user' && m.blocks.isNotEmpty) {
+        final s = m.blocks.first.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (s.isNotEmpty) return s;
+      }
+    }
+    return '新会话';
+  }
 
   // ── ISSUE-025：打字机渲染 + 平滑跟随滚动 ───────────────────────────────
   //
@@ -174,18 +177,50 @@ class _ChatPageState extends State<ChatPage>
   String _modelFallback = '';
 
   String get _modelChipLabel {
-    if (!_modelUnknown) return '$_modelId ▾';
-    if (_modelFallback.isNotEmpty) return '$_modelFallback（未生效）▾';
-    return '未配置模型 ▾';
+    // 设计顶栏 chip：`DeepSeek · deepseek-v4-flash`（provider 已知时带前缀）
+    if (!_modelUnknown) {
+      return _modelProvider.isEmpty ? _modelId : '$_modelProvider · $_modelId';
+    }
+    if (_modelFallback.isNotEmpty) return '$_modelFallback（未生效）';
+    return '未配置模型';
   }
 
   /// 用户消息回显抑制（ISSUE-012）在 [ChatReducer.pendingUserEcho] 里
   /// （ISSUE-033 起随状态机走）：本地已渲染的消息在 message_start 回显时跳过；
   /// 流式中 steer/followUp 排队的消息则在回显时正式吸收进列表。
 
+  /// 命令条键盘导航（设计 §3.8）：全局硬件键拦截。
+  ///
+  /// 为什么不用 Shortcuts/CallbackShortcuts：单行 TextField 会把 ↑/↓（Home/End）
+  /// 与 Tab（焦点遍历）在自身 focus 节点消费掉，祖先 Shortcuts 根本收不到
+  /// （手机横屏外接/模拟键盘实测）。`HardwareKeyboard.addHandler` 在焦点分发
+  /// 之前调用，命中命令条时返回 true 截断，其余键原样放行。
+  bool _onHardwareKey(KeyEvent e) {
+    if (e is! KeyDownEvent || !_cmdMode) return false;
+    if (_cmdItems.isEmpty) return false;
+    if (e.logicalKey == LogicalKeyboardKey.arrowDown) {
+      _moveCmd(1);
+      return true;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.arrowUp) {
+      _moveCmd(-1);
+      return true;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.tab) {
+      _completeCmd();
+      return true;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.escape) {
+      setState(() => _cmdIndex = -1);
+      return true;
+    }
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
     _sub = _svc.events.listen(_onEvent);
     // ISSUE-056：扩展的 set_editor_text 直接落到输入框（其余 fire-and-forget 上引擎页卡）。
     _extSub = _svc.extensionUi.listen((r) {
@@ -197,6 +232,7 @@ class _ChatPageState extends State<ChatPage>
     // ISSUE-056（E17）：get_commands 缓存更新时重画补全条。
     _svc.commandsVersion.addListener(_onCommandsChanged);
     if (_svc.isRunning) _refreshState();
+    _loadSelfTestReceipt();
   }
 
   void _onCommandsChanged() {
@@ -219,6 +255,7 @@ class _ChatPageState extends State<ChatPage>
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _ticker?.dispose();
     _sess.sessionChanged.removeListener(_onSessionChanged);
     _svc.status.removeListener(_onEngineRunningChanged);
@@ -227,6 +264,7 @@ class _ChatPageState extends State<ChatPage>
     _sub?.cancel();
     _extSub?.cancel();
     _input.dispose();
+    _inputFocus.dispose();
     _listCtrl.dispose();
     super.dispose();
   }
@@ -346,6 +384,7 @@ class _ChatPageState extends State<ChatPage>
       final isUnknown = rawModel.isEmpty || rawModel == 'unknown' || rawModel == '—';
       setState(() {
         _modelId = rawModel;
+        _modelProvider = (data['model']?['provider'] as String?) ?? _modelProvider;
         _modelUnknown = isUnknown;
         _thinking = (data['thinkingLevel'] ?? '—') as String;
         _sessionId = (data['sessionId'] ?? '') as String;
@@ -391,16 +430,14 @@ class _ChatPageState extends State<ChatPage>
       final s = await _svc.rpc({'type': 'get_session_stats'});
       final d = s['data'] as Map<String, dynamic>? ?? {};
       final cu = d['contextUsage'] as Map<String, dynamic>?;
-      // 实测修正（ISSUE-018 复测）：percent 已是百分数单位（如 0.15 = 0.15%），勿再 ×100
-      final pct = cu == null ? null : (cu['percent'] as num?)?.toDouble();
-      // ISSUE-060 #3：compact 刚结束那一刻 get_session_stats 可能不返 contextUsage，
-      // 原来 `if (pct != null)` 直接省略整段 → 用量条宽度跳变 + 上下文信息消失。
-      // 拿不到就显示占位，绝不整段消失。
-      setState(() => _stats = [
-            pct != null ? '上下文 ${pct.toStringAsFixed(2)}%' : '上下文 —',
-            if (d['cost'] != null) '本会话 \$${(d['cost'] as num).toStringAsFixed(4)}',
-            if (d['totalMessages'] != null) '${d['totalMessages']} 条',
-          ].join(' · '));
+      // 实测修正（ISSUE-018 复测）：percent 已是百分数单位（如 0.15 = 0.15%），
+      // 进度条需要 0~1 小数，这里换算（占位时置 null，整条不消失，ISSUE-060）。
+      final rawPct = (cu?['percent'] as num?)?.toDouble();
+      setState(() {
+        _ctxPercent = rawPct == null ? null : (rawPct / 100).clamp(0.0, 1.0);
+        _costText = d['cost'] == null ? '—' : '\$${(d['cost'] as num).toStringAsFixed(2)}';
+        _countText = d['totalMessages'] == null ? '—' : '${d['totalMessages']} 条';
+      });
       return (cu?['tokens'] as num?)?.toInt();
     } catch (_) {
       return null;
@@ -472,6 +509,8 @@ class _ChatPageState extends State<ChatPage>
                   if (mounted) {
                     setState(() {
                       _modelId = (data['model']?['id'] ?? _modelId) as String;
+                      _modelProvider =
+                          (data['model']?['provider'] as String?) ?? _modelProvider;
                       _thinking = (data['thinkingLevel'] ?? _thinking) as String;
                     });
                   }
@@ -523,7 +562,8 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
-  /// debug 自检：程序化发送英文提示，验证 bash 工具链（绕过 adb 输入法乱码问题）
+  /// debug 自检：程序化发送英文提示，验证 bash 工具链（绕过 adb 输入法乱码问题）。
+  /// v2：记录耗时回执（统计条右侧「上次自检 Ns ✓」，持久化）。
   Future<void> _selfTest() async {
     const text = 'Use your bash tool to run: echo hello-pocket-99 then report its output.';
     setState(() {
@@ -533,11 +573,27 @@ class _ChatPageState extends State<ChatPage>
       _streaming = true;
     });
     _scrollDown();
+    final sw = Stopwatch()..start();
     try {
       await _svc.rpc({'type': 'prompt', 'message': text});
+      sw.stop();
+      final secs = sw.elapsedMilliseconds / 1000;
+      if (mounted) setState(() => _selfTestText = '上次自检 ${secs.toStringAsFixed(1)}s ✓');
+      final sp = await SharedPreferences.getInstance();
+      await sp.setDouble('engine.lastSelfTestSec', secs);
     } catch (e) {
       if (mounted) setState(() => _streaming = false);
     }
+  }
+
+  Future<void> _loadSelfTestReceipt() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final secs = sp.getDouble('engine.lastSelfTestSec');
+      if (secs != null && mounted) {
+        setState(() => _selfTestText = '上次自检 ${secs.toStringAsFixed(1)}s ✓');
+      }
+    } catch (_) {}
   }
 
   // ── ISSUE-029 阶段 2：本地命令（零模型调用）──────────────────────────
@@ -654,16 +710,18 @@ class _ChatPageState extends State<ChatPage>
     return true;
   }
 
-  /// 输入框内容变化：只维护 `/` 命令补全提示，避免每键都重建整页。
+  /// 输入框内容变化：维护 `/` 命令补全提示与发送键使能，避免每键都重建整页。
   void _onInputChanged() {
     final raw = _input.text;
+    final canSend = raw.trim().isNotEmpty;
     final inCmd = raw.startsWith('/') && !raw.contains(' ');
     final q = inCmd ? raw.substring(1).toLowerCase() : '';
-    if (inCmd != _cmdMode || q != _cmdQuery) {
+    if (inCmd != _cmdMode || q != _cmdQuery || canSend != _canSend) {
       if (mounted) {
         setState(() {
           _cmdMode = inCmd;
           _cmdQuery = q;
+          _canSend = canSend;
         });
       }
     }
@@ -801,30 +859,119 @@ class _ChatPageState extends State<ChatPage>
   /// ISSUE-028：images 随消息一起投递（两个命令都接受该字段，ISSUE-026 实测）。
   Future<void> _sendDuringStream(String text,
       {List<Map<String, String>> images = const []}) async {
-    final mode = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text('引擎正在输出，这条消息怎么发？')),
-          ListTile(
-            leading: const Icon(Icons.bolt_outlined),
-            title: const Text('steer · 尽快介入', style: TextStyle(fontSize: 14.5)),
-            subtitle: const Text('当前工具调用结束后、下一次模型调用前投递',
-                style: TextStyle(fontSize: 12)),
-            onTap: () => Navigator.pop(ctx, 'steer'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.queue_outlined),
-            title: const Text('followUp · 排队等完', style: TextStyle(fontSize: 14.5)),
-            subtitle: const Text('本轮完全结束后再发送', style: TextStyle(fontSize: 12)),
-            onTap: () => Navigator.pop(ctx, 'followUp'),
-          ),
-        ]),
-      ),
-    );
+    // v2（设计 D.4）：记忆优先（设置「消息队列」可改回每次询问）；
+    // 未记忆时弹居中单选卡片，选择后写入记忆。
+    final sp = await SharedPreferences.getInstance();
+    final remembered = sp.getString('streamingBehavior');
+    String? mode;
+    if (remembered == 'steer' || remembered == 'followUp') {
+      mode = remembered;
+    } else {
+      mode = await _askStreamingBehavior();
+      if (mode == null) return;
+      await sp.setString('streamingBehavior', mode);
+    }
     if (mode == null) return;
+    await _sendQueued(text, mode, images);
+  }
+
+  Future<String?> _askStreamingBehavior() {
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setSt) {
+        var selected = 'steer';
+        final t = PiTokens.of(ctx);
+        Widget option(String value, String title, String desc, {bool recommended = false}) {
+          final sel = selected == value;
+          return InkWell(
+            onTap: () => setSt(() => selected = value),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              margin: const EdgeInsets.only(top: 9),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+              decoration: BoxDecoration(
+                color: sel ? t.accentSoft : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                    color: sel ? t.accentStrong : t.border, width: sel ? 1.5 : 1),
+              ),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                  width: 17,
+                  height: 17,
+                  margin: const EdgeInsets.only(top: 2),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: sel ? t.accent : Colors.transparent,
+                    border: Border.all(color: sel ? t.accent : t.borderStrong, width: 1.5),
+                  ),
+                  child: sel
+                      ? Center(
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                                shape: BoxShape.circle, color: Colors.white),
+                          ),
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Text(title,
+                          style: piText(t, size: 14, weight: FontWeight.w600, color: t.text)),
+                      if (recommended) ...[
+                        const SizedBox(width: 6),
+                        PiBadge(label: '推荐', fg: t.ok, mono: false, fontSize: 10),
+                      ],
+                    ]),
+                    const SizedBox(height: 3),
+                    Text(desc, style: piText(t, size: 12, height: 1.5, color: t.text2)),
+                  ]),
+                ),
+              ]),
+            ),
+          );
+        }
+
+        return AlertDialog(
+          title: const Text('当前正在生成回复'),
+          content: SizedBox(
+            width: 430,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('选择这条消息如何进入对话。该选择会被记住，用于后续流式期间的发送。',
+                  style: piText(t, size: 12.5, height: 1.6, color: t.text2)),
+              option('steer', '同轮换口 steer',
+                  '立即打断当前生成，把新指令并入本轮，模型以新方向继续回答。',
+                  recommended: true),
+              option('followUp', '排队下一轮 followUp',
+                  '本轮回答完整结束后再执行，多用于补充需求不打断输出。'),
+            ]),
+          ),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text('取消', style: piText(t, size: 13, color: t.text2)),
+            ),
+            PiPrimaryButton(
+              label: '确认发送',
+              expand: false,
+              height: 36,
+              onTap: () => Navigator.pop(ctx, selected),
+            ),
+          ],
+        );
+      }),
+    );
+  }
+
+  /// 实际投递流式消息（记忆模式或弹窗选择后）。
+  Future<void> _sendQueued(
+      String text, String mode, List<Map<String, String>> images) async {
     _input.clear();
     _reducer.pendingUserEcho.add({'text': text, 'mode': 'absorb'});
     try {
@@ -848,6 +995,10 @@ class _ChatPageState extends State<ChatPage>
   }
 
   Future<void> _stop() async {
+    // 本地即刻把运行中的工具卡标记为「已中止」（设计 §3.6.3），
+    // 引擎侧的 abort 结果到达时 reducer 会覆盖为终态。
+    setState(() => _reducer.markRunningToolsAborted());
+    _itemsDirty = true;
     try {
       await _svc.rpc({'type': 'abort'});
     } catch (_) {}
@@ -1042,269 +1193,341 @@ class _ChatPageState extends State<ChatPage>
 
   @override
   Widget build(BuildContext context) {
-    final p = PaletteScope.of(context);
+    final t = PiTokens.of(context);
+    final metrics = PiMetrics.of(context);
+    // 手机竖屏（设计 §3.5/§3.9）：cwd 与底部提示行隐藏，给内容让位。
+    final size = MediaQuery.sizeOf(context);
+    final density = resolveDensity(size.width, size.height);
+    final isPhone = density == PiDensity.phone;
+    // 键盘弹起：竖屏空间够，保留统计条；横屏只有 360dp 高，
+    // 隐藏统计条与横幅并收紧输入区，保证输入区完整可见（真机实测）。
+    final ime = MediaQuery.viewInsetsOf(context).bottom;
+    final kbdOpen = ime > 0;
+    final kbdLandscape = kbdOpen && density == PiDensity.phoneLandscape;
+    final commands = _cmdItems;
     return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          // 窄屏（手机）下 chip + 用量放不下：用 Wrap 折行，
-          // 右侧 ⋯ 菜单固定不被挤出屏幕。
-          Expanded(
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                ModelChip(
-                  label: _modelChipLabel,
-                  selected: !_modelUnknown,
-                  onTap: _pickModel,
-                ),
-                ModelChip(label: '思考:$_thinking ▾', onTap: _pickThinking),
-                Text(_stats, style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
-                if (!_svc.isRunning)
-                  GestureDetector(onTap: _refreshState, child: Text('启动引擎后可用', style: TextStyle(fontSize: 12, color: p.danger))),
-              ],
-            ),
+      // 横屏 360dp + 键盘 + 命令条同时出现时顶栏没有容身之地：输入期间收起
+      // （标题/chips 非输入必需），保证「命令条 + 输入区」完整可见。
+      if (!kbdLandscape)
+        PiChatTopBar(
+          title: _sessionTitle,
+          cwd: (metrics.compact || isPhone) ? null : _cwdLabel,
+          modelLabel: _modelChipLabel,
+          modelOnline: !_modelUnknown && _svc.isRunning,
+          thinkingLabel: '思考 $_thinkingLabel',
+          busy: _streaming,
+          onModelTap: _pickModel,
+          onThinkingTap: _pickThinking,
+          onCopyLast: () => _onMenu('copyLast'),
+          onMenu: _showSessionMenu,
+        ),
+      if (!_svc.isRunning && !kbdLandscape)
+        InkWell(
+          onTap: () => requestTab(tabEngine),
+          child: Container(
+            width: double.infinity,
+            color: t.warnSoft,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            child: Text('引擎未运行 · 点击前往引擎页启动',
+                style: piText(t, size: 11.5, color: t.warn)),
           ),
-          // 会话操作菜单（ISSUE-012）：重命名/克隆/导出/立即压缩
-          SizedBox(
-            width: 34,
-            height: 34,
-            child: PopupMenuButton<String>(
-              padding: EdgeInsets.zero,
-              icon: Icon(Icons.more_vert, size: 19, color: p.onSurfaceDim),
-              onSelected: _onMenu,
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'copyLast', height: 42, child: Text('复制最后回复', style: TextStyle(fontSize: 13.5))),
-                PopupMenuItem(value: 'rename', height: 42, child: Text('重命名会话', style: TextStyle(fontSize: 13.5))),
-                PopupMenuItem(value: 'clone', height: 42, child: Text('克隆会话', style: TextStyle(fontSize: 13.5))),
-                PopupMenuItem(value: 'export', height: 42, child: Text('导出 HTML', style: TextStyle(fontSize: 13.5))),
-                PopupMenuItem(value: 'compact', height: 42, child: Text('立即压缩上下文', style: TextStyle(fontSize: 13.5))),
-              ],
-            ),
-          ),
-          // 仅 debug 构建提供自动化测试入口（release 不渲染）
-          if (kDebugMode)
-            IconButton(
-              tooltip: '工具链自检（debug）',
-              icon: Icon(Icons.science_outlined, size: 20, color: p.onSurfaceDim),
-              onPressed: _streaming || !_svc.isRunning ? null : _selfTest,
-            ),
-        ]),
-      ),
+        ),
       Expanded(
         child: _items.isEmpty
-            ? Center(child: Text('引擎已就绪：$_modelId · $_thinking\n输入问题开始对话。', textAlign: TextAlign.center, style: TextStyle(color: p.onSurfaceDim, fontSize: 13, height: 1.8)))
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    '引擎已就绪：$_modelId · $_thinking\n输入问题开始对话。',
+                    textAlign: TextAlign.center,
+                    style: piText(t, size: 13, height: 1.8, color: t.text2),
+                  ),
+                ),
+              )
             : NotificationListener<ScrollNotification>(
                 // ISSUE-025：用户往上翻就停止自动跟随，别跟用户抢滚动条
                 onNotification: _onScrollNotification,
                 child: ListView.builder(
                   controller: _listCtrl,
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                  padding: EdgeInsets.symmetric(
+                      horizontal: metrics.msgPadH, vertical: metrics.msgPadV),
                   itemCount: _items.length,
                   // ISSUE-038：ObjectKey（消息对象身份稳定）让 ListView 复用时可对位，
                   // 避免"某条消息更新 → 整行重建"。
                   itemBuilder: (context, i) {
                     final m = _items[i];
-                    return KeyedSubtree(key: ObjectKey(m), child: _render(context, m));
+                    return KeyedSubtree(
+                      key: ObjectKey(m),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: metrics.msgMaxWidth),
+                          child: _render(context, m),
+                        ),
+                      ),
+                    );
                   },
                 ),
               ),
       ),
+      // 手机横屏键盘不会自动顶起（Shell 已关闭全局 IME 缩放）：
+      // 统计条 + 输入区整体上移 viewInsets，保证输入区始终可见。
+      AnimatedPadding(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+      if (!kbdOpen)
+        PiUsageStatsBar(
+          percent: _ctxPercent,
+          costText: _costText,
+          countText: _countText,
+          selfTestText: _selfTestText,
+          dense: metrics.compact,
+        ),
       SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
+          padding: kbdLandscape
+              ? EdgeInsets.fromLTRB(metrics.msgPadH, 4, metrics.msgPadH, 6)
+              : EdgeInsets.fromLTRB(metrics.msgPadH, 8, metrics.msgPadH, 14),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             // ISSUE-028：待发送附件 chip（名称 + 体积 + 可删除）
             if (_pending.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: SizedBox(
-                  height: 36,
+                  height: 30,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
                       for (final f in _pending)
                         Padding(
                           padding: const EdgeInsets.only(right: 6),
-                          child: InputChip(
-                            avatar: Icon(
-                                f.isImage ? Icons.image_outlined : Icons.description_outlined,
-                                size: 17, color: p.accent),
-                            label: Text('${f.name} · ${f.sizeLabel}',
-                                style: const TextStyle(fontSize: 12)),
-                            onDeleted: () {
-                              setState(() => _pending.remove(f));
-                            },
-                          ),
+                          child: _pendingChip(t, f),
                         ),
                     ],
                   ),
                 ),
               ),
-            // ISSUE-029 阶段 2：`/` 命令补全提示。
-            // 打字命令的最大弱点是"不提示就没人知道有命令"，这条就是补它的。
-            if (_cmdMode) _cmdHint(p),
-            Row(children: [
-              // ISSUE-028：插入文件（图片走 prompt.images / 文本内联）
-              IconButton(
-                tooltip: '插入文件（图片/文本；PDF、Office 做不到）',
-                icon: _picking
-                    ? const SizedBox(
-                        width: 18, height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : Icon(Icons.add_circle_outline, color: p.accent, size: 22),
-                onPressed: _picking ? null : _pickAndAttach,
+            // ISSUE-029 阶段 2：`/` 命令补全条（v2：键盘 ↑↓/Tab 导航）
+            if (_cmdMode)
+              PiCommandStrip(
+                commands: commands,
+                selectedIndex: _cmdIndex,
+                onPick: _pickCommand,
+                onHover: (i) => setState(() => _cmdIndex = i),
+                dense: metrics.compact,
               ),
-              Expanded(
-                child: TextField(
-                  controller: _input,
-                  enabled: true, // 本地命令（/cd）在引擎没跑时也要能用
-                  style: TextStyle(color: p.onSurface, fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: _streaming ? '引擎输出中…可直接再发（将询问介入/排队）' : '发送消息…（/ 开头是本地命令，不花钱）',
-                    hintStyle: TextStyle(color: p.onSurfaceDim, fontSize: 13),
-                    filled: true,
-                    fillColor: p.surfaceAlt,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
-                  ),
-                  onSubmitted: (_) => _send(),
-                ),
-              ),
-              const SizedBox(width: 10),
-              // ISSUE-025：手动翻上去后给一个明确的一键回底入口，
-              // 否则"自动跟随被关掉"看起来像卡住了。
-              if (!_follow && _items.isNotEmpty)
-                IconButton(
-                  tooltip: '回到底部（恢复自动跟随）',
-                  icon: Icon(Icons.arrow_downward, color: p.accent, size: 20),
-                  onPressed: () {
+            PiComposer(
+              controller: _input,
+              focusNode: _inputFocus,
+              onSend: _send,
+              onStop: _stop,
+              streaming: _streaming,
+              onAttach: _picking ? () {} : _pickAndAttach,
+              dense: metrics.compact,
+              canSend: _canSend,
+              hint: _streaming ? '引擎输出中…可直接再发（将询问介入/排队）' : '输入消息，或继续输入命令名…',
+              hintLine: (metrics.compact || isPhone)
+                  ? null
+                  : 'Enter 发送 · Shift+Enter 换行 · 「/」本地命令零费用，永不发送给模型',
+            ),
+            // ISSUE-025：手动翻上去后给一个明确的一键回底入口
+            if (!_follow && _items.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: PiTextAction(
+                  label: '回到底部（恢复自动跟随）',
+                  icon: Icons.arrow_downward,
+                  color: t.accent,
+                  fontSize: 11.5,
+                  onTap: () {
                     setState(() => _follow = true);
                     _startTicker();
                   },
                 ),
-              if (_streaming)
-                IconButton.filled(
-                  tooltip: '停止本轮输出',
-                  icon: const Icon(Icons.stop),
-                  color: p.scaffold,
-                  onPressed: _stop,
-                ),
-              if (_streaming) const SizedBox(width: 6),
-              IconButton.filled(
-                tooltip: '发送',
-                icon: const Icon(Icons.send),
-                color: p.scaffold,
-                onPressed: _send,
               ),
-            ]),
           ]),
         ),
+      ),
+        ]),
       ),
     ]);
   }
 
-    /// `/` 命令补全条：本地命令 + pi 侧命令（get_commands 缓存，ISSUE-056 E 段）
-  /// 横向列出匹配项，点一下补全。pi 命令用次级色底区分（它们会转发执行）。
-  Widget _cmdHint(Palette p) {
+  Widget _pendingChip(PiTokens t, PendingAttachment f) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: t.bgRaised,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: t.borderStrong),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(f.isImage ? Icons.image_outlined : Icons.description_outlined,
+            size: 13, color: t.accent),
+        const SizedBox(width: 6),
+        Text('${f.name} · ${f.sizeLabel}', style: piText(t, size: 11.5, color: t.text)),
+        const SizedBox(width: 8),
+        InkWell(
+          onTap: () => setState(() => _pending.remove(f)),
+          child: Icon(Icons.close, size: 13, color: t.text3),
+        ),
+      ]),
+    );
+  }
+
+  /// 会话 ⋮ 菜单（保持与旧版同样的动作集合）。
+  Future<void> _showSessionMenu() async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final size = overlay.size;
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(size.width - 8, 56, 8, 0),
+      items: [
+        const PopupMenuItem(value: 'copyLast', height: 42, child: Text('复制最后回复')),
+        const PopupMenuItem(value: 'rename', height: 42, child: Text('重命名会话')),
+        const PopupMenuItem(value: 'clone', height: 42, child: Text('克隆会话')),
+        const PopupMenuItem(value: 'export', height: 42, child: Text('导出 HTML')),
+        const PopupMenuItem(value: 'compact', height: 42, child: Text('立即压缩上下文')),
+        if (kDebugMode)
+          const PopupMenuItem(value: 'selfTest', height: 42, child: Text('连通性自检（debug）')),
+      ],
+    );
+    if (action != null) {
+      if (action == 'selfTest') {
+        if (!_streaming && _svc.isRunning) _selfTest();
+      } else {
+        _onMenu(action);
+      }
+    }
+  }
+
+  void _moveCmd(int delta) {
+    if (!_cmdMode) return;
+    final items = _cmdItems;
+    if (items.isEmpty) return;
+    setState(() {
+      _cmdIndex = (_cmdIndex + delta).clamp(0, items.length - 1);
+    });
+  }
+
+  void _completeCmd() {
+    if (!_cmdMode || _cmdIndex < 0) return;
+    _pickCommand(_cmdIndex);
+  }
+
+  void _pickCommand(int index) {
+    final items = _cmdItems;
+    if (index < 0 || index >= items.length) return;
+    final c = items[index];
+    _input.text = c.insert ?? '${c.name} ';
+    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    setState(() => _cmdIndex = -1);
+  }
+
+  /// `/` 命令补全条数据：本地命令（零费用）+ pi 侧命令（转发执行，ISSUE-056 E 段）。
+  List<PiCommandItem> get _cmdItems {
     final local = commandsMatching(_cmdQuery);
     final pi = _svc.piCommands
         .where((c) => (c['name'] as String? ?? '').toLowerCase().startsWith(_cmdQuery))
         .toList();
-    if (local.isEmpty && pi.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: SizedBox(
-        height: 34,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          children: [
-            for (final c in local)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ActionChip(
-                  label: Text('/${c.name}${c.args.isEmpty ? '' : ' ${c.args}'}',
-                      style: const TextStyle(fontSize: 12)),
-                  onPressed: () {
-                    _input.text = '/${c.name}${c.args.isEmpty ? '' : ' '}';
-                    _input.selection = TextSelection.collapsed(offset: _input.text.length);
-                  },
-                ),
-              ),
-            for (final c in pi)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ActionChip(
-                  backgroundColor: p.surfaceAlt,
-                  // 描述截断，来源放 tooltip（user/project/extension/skill 语义在 description 里）
-                  label: Text('/${c['name']}',
-                      style: TextStyle(fontSize: 12, color: p.onSurfaceDim)),
-                  tooltip: c['description'] as String?,
-                  onPressed: () {
-                    _input.text = '/${c['name']} ';
-                    _input.selection = TextSelection.collapsed(offset: _input.text.length);
-                  },
-                ),
-              ),
-          ],
+    return [
+      for (final c in local)
+        PiCommandItem(
+          name: '/${c.name}${c.args.isEmpty ? '' : ' ${c.args}'}',
+          desc: _localCmdDesc(c.name),
+          local: true,
+          insert: '/${c.name}${c.args.isEmpty ? '' : ' '}',
         ),
-      ),
-    );
+      for (final c in pi)
+        PiCommandItem(
+          name: '/${c['name']}',
+          desc: _piCmdDesc(c),
+          insert: '/${c['name']} ',
+        ),
+    ];
+  }
+
+  String _localCmdDesc(String name) => switch (name) {
+        'cd' => '切换工作区',
+        'pwd' => '当前目录',
+        'ws' => '工作区',
+        'help' => '帮助',
+        _ => '',
+      };
+
+  String _piCmdDesc(Map<String, dynamic> c) {
+    final d = (c['description'] as String? ?? '').trim();
+    if (d.isEmpty) return '';
+    return d.length > 18 ? '${d.substring(0, 18)}…' : d;
+  }
+
+  String get _thinkingLabel => switch (_thinking) {
+        'off' => '关',
+        '' => '—',
+        _ => _thinking,
+      };
+
+  String get _cwdLabel {
+    final c = _svc.cwdOverride;
+    if (c == null || c.isEmpty) return '';
+    return SessionManager.shortCwd(c);
   }
 
   Widget _render(BuildContext context, ChatMessage m) {
-    final p = PaletteScope.of(context);
+    final t = PiTokens.of(context);
+    final metrics = PiMetrics.of(context);
     // ISSUE-029：本地命令回显（App 自己的提示，不是对话内容）
     if (m.role == 'system') {
       return _SystemNote(text: m.blocks.first.text);
     }
     if (m.role == 'user') {
-      return Align(
-        alignment: Alignment.centerRight,
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 520),
-          margin: const EdgeInsets.symmetric(vertical: 6),
-          padding: const EdgeInsets.fromLTRB(14, 12, 4, 6),
-          decoration: BoxDecoration(
-            color: p.accentSoft,
-            borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(22), topRight: Radius.circular(22),
-                bottomLeft: Radius.circular(22), bottomRight: Radius.circular(4)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              // ISSUE-057：用户消息改 SelectableText 自由选取复制；
-              // 原长按分叉（ISSUE-012）迁到尾部图标，避免与选区长按手势互抢。
-              Flexible(
-                child: SelectableText(m.blocks.first.text,
-                    style: TextStyle(fontSize: 14.5, color: p.onSurface, height: 1.6)),
+      return LayoutBuilder(builder: (ctx, c) {
+        return Align(
+          alignment: Alignment.centerRight,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Container(
+              constraints: BoxConstraints(maxWidth: c.maxWidth * metrics.bubbleMax),
+              margin: const EdgeInsets.symmetric(vertical: 6),
+              padding: EdgeInsets.symmetric(
+                  horizontal: metrics.compact ? 13 : 16, vertical: metrics.compact ? 9 : 10),
+              decoration: BoxDecoration(
+                color: t.isWarm ? t.bgRaised : t.bgBubble,
+                borderRadius: BorderRadius.circular(t.radiusBubble),
+                border: t.isWarm ? Border.all(color: t.border) : null,
+                boxShadow: t.isWarm ? t.shadow : null,
               ),
-              IconButton(
-                icon: const Icon(Icons.content_copy, size: 15),
-                tooltip: '复制全文',
-                color: p.onSurfaceDim,
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.all(4),
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                onPressed: () => _copyMessage(m),
+              // ISSUE-057：用户消息保持 SelectableText 自由选取复制；
+              // 长按分叉迁到气泡下方操作行（避免与选区长按手势互抢）。
+              child: SelectableText(
+                m.blocks.first.text,
+                style: piText(t,
+                    size: metrics.bodySize, color: t.text, height: 1.6),
               ),
-              IconButton(
-                icon: const Icon(Icons.call_split, size: 15),
-                tooltip: '从此处分叉',
-                color: p.onSurfaceDim,
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.all(4),
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                onPressed: () => _forkFromMessage(m),
-              ),
-            ],
-          ),
-        ),
-      );
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 2),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                PiTextAction(
+                  label: '复制',
+                  icon: Icons.content_copy,
+                  color: t.text3,
+                  onTap: () => _copyMessage(m),
+                ),
+                const SizedBox(width: 10),
+                PiTextAction(
+                  label: '分叉',
+                  icon: Icons.call_split,
+                  color: t.text3,
+                  onTap: () => _forkFromMessage(m),
+                ),
+              ]),
+            ),
+          ]),
+        );
+      });
     }
     // ISSUE-037：长按助手消息 → 复制全文（用户消息的复制/分叉见上，ISSUE-057）
     return GestureDetector(
@@ -1314,26 +1537,66 @@ class _ChatPageState extends State<ChatPage>
         children: [
           for (final b in m.blocks)
             switch (b.kind) {
-              'thinking' => ThinkingCard(text: b.visible.trim()),
-              'error' => _ErrorCard(text: b.text),
-              'tool' => ToolCallCard(
+              'thinking' => PiThinkingTile(
+                  text: b.text.trim(),
+                  seconds: b.seconds,
+                  dense: metrics.compact,
+                ),
+              'error' => PiErrorCard(
+                  text: b.text,
+                  onRoute: _onErrorRoute,
+                  dense: metrics.compact,
+                ),
+              'tool' => PiToolCallCard(
                   toolName: b.toolName.isEmpty ? 'tool' : b.toolName,
                   args: b.args.isEmpty ? '…' : b.args.replaceAll('\n', ' '),
-                  output: b.output.isEmpty ? '（运行中）' : b.output,
+                  output: b.output,
+                  seconds: b.seconds,
                   running: b.runningTool,
+                  aborted: b.aborted,
+                  dense: metrics.compact,
+                  onStop: _stop,
                 ),
               // ISSUE-025：正文用 visible —— 打字机揭示到哪就渲染到哪。
-              // 渲染层一期：markdown 子集本地渲染（零 token，对齐桌面 TUI）。
+              // 渲染层：markdown 子集本地渲染（零 token，对齐桌面 TUI）。
               _ => Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: MarkdownView(
-                      source: b.visible,
-                      base: TextStyle(fontSize: 15, height: 1.75, color: p.onSurface)),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Flexible(
+                        child: MarkdownView(
+                          source: b.visible,
+                          base: piText(
+                            t,
+                            size: metrics.bodySize,
+                            height: metrics.bodyHeight,
+                            color: t.text,
+                            serif: t.isWarm,
+                          ),
+                        ),
+                      ),
+                      if (b.reveal >= 0 && _streaming && b.visible.length < b.text.length)
+                        const PiTypingCursor(),
+                    ],
+                  ),
                 ),
             },
           const SizedBox(height: 8),
         ],
       ),
     );
+  }
+
+  /// 错误卡动作路由 → 设置页对应分组（供应商凭证 / 网络）。
+  void _onErrorRoute(ErrorRoute route) {
+    switch (route) {
+      case ErrorRoute.provider:
+        requestTab(tabSettings, settingsGroup: 'providers');
+      case ErrorRoute.network:
+        requestTab(tabSettings, settingsGroup: 'network');
+      case ErrorRoute.none:
+        break;
+    }
   }
 }
