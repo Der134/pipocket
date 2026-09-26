@@ -1263,3 +1263,35 @@ description=**SwipeUpClean**；16:12:16 与 16:51:58 reason=16（**PACKAGE UPDAT
 - compact #3 与收益实测跑在并发会话的 v1.1.0（112）构建上（共享树，含发送键修复）→ 结果可信，
   但构建归属为并发会话，非本会话产物；
 - 恢复默认的三次点击发生在 16:47（紧接着 App 被强停/覆盖安装）→ **不作为**「已恢复」证据。
+
+## phase-75（2026-09-27 01:08–01:22，平板端）phase-74 遗留 1/2 收尾：设置还原 + 测试会话清理 PASS
+
+> 承接 phase-74「⚠️ 遗留」第 1/2 项（第 3 项跨供应商对照仍待用户补 deepseek 官方 key；
+> 第 4 项诊断版维持「不需要」）。设备重连：Xiaomi 25053RP5CC，包 `com.pipocket.pipoc`
+> v1.1.0（112），凭证保留 `opencode-go`，打开 App 时引擎经 `engine_active` 自动恢复。
+
+### 执行与结果（全 PASS）
+1. 设置 → 压缩与重试：`keepRecentTokens` 8000 → **清空保存** → 行值即时刷新为 **20000**（pi 默认）；
+   `reserveTokens` 16000 → **清空保存** → 行值即时刷新为 **16384**（pi 默认）。
+   （即 ISSUE-062 phase-71 修复的「留空=删键」路径，反向场景再次真机通过。）
+2. 设置 → 网络：HTTP 空闲超时 30 秒 → **5 分钟（默认）**；保存后引擎页保活卡
+   `httpIdleTimeoutMs —`（不再显示 30s）。
+3. 引擎「停止 → 启动」（日志 01:15:26 退出 code=143 / 01:15:44 启动；`pi` pid 2646、
+   PPID=App 主进程）——让还原后的设置生效；引擎卡恢复「运行中」且无空闲超时覆盖字样。
+4. 会话页长按「Use the bash tool…（昨天 16:38 · 15 条 · $0.05）」→ 删除会话 → 二次确认「删除」；
+   删除后引擎页工作区计数 **2 → 1 个会话**。
+5. 导出诊断包（改后 `_scratch/e0.txt`、重启后 `_scratch/e1.txt`）：`settings.json` 仅剩
+   `defaultProvider/defaultModel/defaultThinkingLevel/shellPath` —— `compaction.*` 与
+   `httpIdleTimeoutMs` **均已删键**，引擎日志含 01:15:26 停 / 01:15:44 起两行。
+
+### 证据
+- 截图：`_scratch/p75_set5.png`（compaction 两行默认值）、`p75_set1.png`（5 分钟（默认））、
+  `p75_eng.png`（保活卡 `httpIdleTimeoutMs —`）、`p75_sess.png`（bash 会话已消失）；
+- 诊断包：`_scratch/e0.txt` / `_scratch/e1.txt`；UI dump：`_scratch/cur.xml` / `sess.xml`。
+
+### 收尾后的设备状态（留给后续）
+- 引擎运行中（前台 Service 正常）；凭证 `opencode-go`（deepseek 官方 key 仍缺，跨供应商对照待补）；
+- 设置全部为默认：compaction 无覆盖键、`httpIdleTimeoutMs` 无覆盖；
+- 未动的历史痕迹：`pi agent/default` 下 1 条空会话「（无文本消息）0 条 · —」、
+  App 私有工作区 2 条「连通性自检」会话（phase-72/73 验证产物，按需再清）；
+- ISSUE-061 仅剩「跨供应商对照（deepseek 官方）」一项，属用户 key 依赖。
