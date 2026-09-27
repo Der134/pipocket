@@ -392,14 +392,15 @@ class _SettingsPageState extends State<SettingsPage> {
           autofocus: true,
           decoration: const InputDecoration(
             // 实测（pi 0.85.1 `install --help`）：来源**必须带前缀**，
-            // 裸名字会被当成相对路径。所以提示里把五种合法写法列全。
-            // ISSUE-048：目前只有 npm: 与 ./local/path 可用——git 系列写法
-            // （git:/https:/ssh:/git@）因沙盒无 git 全灭（`spawn git EACCES`，
-            // 见 ISSUE-047），ssh 更是连二进制都没有；先如实只列可用的，
-            // git 修好那天再加回来。
-            hintText: 'npm:@foo/bar',
-            helperText: '合法写法：npm:@foo/bar ／ ./local/path\n'
-                '裸包名会被当成相对路径而报「Path does not exist」。',
+            // 裸名字会被当成相对路径（但裸相对名恰好也能工作，见下）。
+            // 2026-09-23 真机实测（acceptance §5）：`npm:` 已死——pi 的
+            // getNpmCommand() 默认返回裸 `npm`，而 pi 资产不含 npm、引擎
+            // PATH 里也没有任何 App 目录 → `spawn npm ENOENT`；`git:`/`https:`/
+            // `ssh:` 同样全灭（ISSUE-047/048）。**唯一活着的是本地路径**，
+            // 所以这里不再把 npm: 当合法写法列出（ISSUE-064 文案如实化）。
+            hintText: './local/path',
+            helperText: '目前唯一可用写法：./local/path（相对 cwd 的本地包目录）\n'
+                'npm: 不可用（引擎沙盒无 npm，见 ISSUE-047）；裸名字会被当成相对路径。',
             helperMaxLines: 5,
             border: OutlineInputBorder(),
           ),

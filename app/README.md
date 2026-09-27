@@ -11,10 +11,9 @@ lib/
 ├── engine_setup.dart    资产落盘、native lib 目录、pihome 路径
 ├── session_manager.dart 会话列表/切换/新建（从 EngineService 拆分）
 ├── settings_manager.dart settings.json / auth.json / models.json 读写 + RPC set_*
-├── providers.dart       pi 供应商目录（30+ 家，含各家参数字段）
-├── provider_card.dart   供应商凭证录入卡片
+├── providers.dart       pi 供应商目录（38 家，含各家参数字段）
 ├── chat_page.dart       流式聊天页
-├── pages.dart           引擎页 / 会话页 / 设置页
+├── ui/                  双风格 v2 界面层（chat / engine_page / sessions_page / nav / panes / primitives / tokens）
 └── widgets.dart         共用组件与 PaletteScope
 
 android/

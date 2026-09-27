@@ -188,7 +188,8 @@ O3 长时间稳定性首轮实测（2026-09-23，**已完成**，phase-49）：
 | ISSUE-060 | compact 效果不可观测：回执缺 tokens 差值 + 上下文占比不降 + "上下文 X%"整段消失 | 无 ✅ **phase-74 收益实证**：健康 provider 下 21.6k 会话 compact 成功（~15s），上下文 **8%→1%**（≈ −87%）且会话可继续；回执/占位/超时修复真机生效。此前"无效"结论系 provider stall + `keepRecentTokens` 默认 20k 叠加的假象。详见 `ISSUE-060.md` |
 | ISSUE-061 | compact 大会话 >10 分钟无响应：**provider 侧摘要请求 stall**（pi 流程本地 mock 697ms 无挂点；每次尝试等 `httpIdleTimeoutMs=300s`、重试 3 次 → 最坏 ≈20min 才报错）；App 已修 `success` 判定 | 无 ✅ **phase-74 平板复测：stall 未复现**——opencode-go 三模型（deepseek-v4.1-flash / qwen3.8-flash / kimi-k2.6）compact 全通（8–15s，`httpIdleTimeoutMs=30s` 下）；判定为 provider 当时性异常，Phase 4 诊断版不再需要。跨供应商（deepseek 官方）仍缺 key。详见 `ISSUE-061.md` |
 | ISSUE-062 | 设置页数值行保存不生效（`_editInt` → `setNested`；真机 4 次复现未写盘，下拉框 `setValue` 对照正常） | 无 ✅ **phase-71 离线定位+加固 → phase-73 真机复验 PASS**：keepRecentTokens/reserveTokens 两行改值→行刷新→诊断包 settings.json 写入→重启引擎键值保留（PiPoC v1.1.0）。详见 `ISSUE-062.md` |
-| ISSUE-063 | 手机端 v2 五连修：顶栏长模型名挤压（用户报）/ 统计条自检未按规格隐藏 / 设置值行标签值碰撞 / **流式 steer 入口丢失（功能性回归）** / 设置页跨 Tab 偏好陈旧 | 无 ✅ **phase-76 手机真机 PASS**（PiPoC/PiPoG v1.1.1：竖/横屏无重叠 + steer 弹窗投递 + 附件/长按菜单 E2E 补齐）。平板四栏待下次连机抽查。详见 `ISSUE-063.md` |
+| ISSUE-063 | 手机端 v2 五连修：顶栏长模型名挤压（用户报）/ 统计条自检未按规格隐藏 / 设置值行标签值碰撞 / **流式 steer 入口丢失（功能性回归）** / 设置页跨 Tab 偏好陈旧 | 无 ✅ **phase-76 手机真机 PASS**（PiPoC/PiPoG v1.1.1：竖/横屏无重叠 + steer 弹窗投递 + 附件/长按菜单 E2E 补齐）。**平板四栏已在 phase-77 连机抽查 PASS**（见 ISSUE-064）。详见 `ISSUE-063.md` |
+| ISSUE-064 | 平板/宽屏（四栏 ≥1101dp）专有缺陷：rail 版本号陈旧 / 聊天「更多」菜单按整窗定位压住引擎面板 / 旋转丢 ChatPage 状态 / 面板按钮长回执 overflow / 自检失败仍记「上次自检 ✓」/ 面板长路径静默裁切 / 装包对话框仍列已死的 `npm:` | 无 ✅ **phase-77 全部修复并真机复验**（Xiaomi 25053RP5CC v1.1.2 双 flavor：四栏 + 竖屏逐页无裁切，旋转保状态、菜单贴按钮、rail `v1.1.2`）。未修留档：T6 重复 ViewModel、T4/T9 规格偏差（<48dp 触控目标）。详见 `ISSUE-064.md` |
 
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
 多会话并行（pi 单 runtime 不支持）。

@@ -242,13 +242,19 @@ class EngineViewModel extends ChangeNotifier {
       final secs = sw.elapsedMilliseconds / 1000;
       final err = r['error'] as String?;
       final text = (r['text'] as String?) ?? '';
-      engineSelfTestReceipt.value = (err == null && text.isNotEmpty)
+      final ok = err == null && text.isNotEmpty;
+      engineSelfTestReceipt.value = ok
           ? '上次自检 ${secs.toStringAsFixed(1)}s ✓'
           : '自检失败：${friendlyError(err ?? '回复为空（content 空数组）').split('\n').first}';
-      try {
-        final sp = await SharedPreferences.getInstance();
-        await sp.setDouble('engine.lastSelfTestSec', secs);
-      } catch (_) {}
+      // ISSUE-064：**只在成功时**落盘。此前失败也写 engine.lastSelfTestSec，
+      // 而两处读方（引擎页/聊天统计条）无条件拼「上次自检 Ns ✓」→ 一次 401/超时后
+      // 界面会长期显示假的 ✓。该统计只在平板/宽屏可见，属平板专有回归。
+      if (ok) {
+        try {
+          final sp = await SharedPreferences.getInstance();
+          await sp.setDouble('engine.lastSelfTestSec', secs);
+        } catch (_) {}
+      }
     } catch (e) {
       engineSelfTestReceipt.value = '自检发送失败：$e';
     } finally {
@@ -1064,6 +1070,7 @@ class _EnginePaneState extends State<EnginePane> {
               const SizedBox(height: 8),
               Text(vm.workspacePath ?? '加载中…',
                   maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: piText(t, size: 11, mono: true, height: 1.6, color: t.text)),
               const SizedBox(height: 6),
               Text('GUI 与 /cd 共用同一入口；点击可更换（不重启引擎，PID 不变）。',

@@ -831,6 +831,7 @@ class PiChatTopBar extends StatelessWidget {
     this.onThinkingTap,
     this.onCopyLast,
     this.onMenu,
+    this.menuAnchorKey,
     this.busy = false,
   });
 
@@ -843,6 +844,9 @@ class PiChatTopBar extends StatelessWidget {
   final VoidCallback? onThinkingTap;
   final VoidCallback? onCopyLast;
   final VoidCallback? onMenu;
+
+  /// ISSUE-064：「更多」按钮的锚点 key——菜单要贴着按钮弹，不能按整窗定位。
+  final Key? menuAnchorKey;
   final bool busy;
 
   @override
@@ -910,6 +914,7 @@ class PiChatTopBar extends StatelessWidget {
         iconSize: 16,
       ),
       PiIconButton(
+        key: menuAnchorKey,
         icon: Icons.more_vert,
         tooltip: '更多',
         onTap: onMenu,

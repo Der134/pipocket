@@ -1334,3 +1334,90 @@ description=**SwipeUpClean**；16:12:16 与 16:51:58 reason=16（**PACKAGE UPDAT
   （v1.1.0 保留为上一版）。
 - 遗留：平板（四栏宽屏）本轮未连机，改动共享、下次连机抽查；手机当前空会话的模型被切到
   `deepseek-v4-flash-vision-exp`（原 `kimi-k2.6` 不在当前可用列表，无法从 picker 切回）。
+
+## phase-77（2026-09-27 21:33–23:1x，平板端）剩余工作收尾：四栏宽屏真机验收 + 平板专有缺陷修复（ISSUE-064）
+
+> **范围**（用户拍板「完成平板端所有剩余工作」）：补上 phase-76 的唯一遗留——**平板四栏宽屏未连机**；
+> 顺带把该路径上从未被验过的代码跑一遍，抓到的平板/宽屏专有缺陷全部修掉。
+> 设备 = Xiaomi Pad 7S Pro `25053RP5CC`（Android 16 / HyperOS，2136×3200@400dpi → 竖屏 854dp / 横屏 1280dp）；
+> 交付 = PiPoC / PiPoG **v1.1.2 (114)**。
+
+### 装机与基线
+
+- v1.1.1（113）双 flavor 同签名覆盖安装 → 数据/凭证（`opencode-go`）保留；其后同法装入 v1.1.2（114）。
+- 横屏 **1280dp** 命中 `PiDensity.wide`（四栏），竖屏 854dp 命中 `tablet`（rail + 单页）。
+- 引擎：`pi` 为 App 子进程 + `EngineForegroundService.isForeground=true`；`engine_active` 自动恢复复验
+  （`am force-stop` → 重开 App → `pi` 自动拉起 PASS）。
+  ⚠️ 如实记录一处：**装包后首次启动（21:33）未自动恢复**（引擎页显示「引擎已停止」），
+  其后 `force-stop` 重开、22:24 装 v1.1.2 后重开**都恢复了**；2/3 次成功，未复现稳定条件，留作观察项。
+
+### 四栏宽屏（≥1101dp）真机验收——phase-76 遗留项，PASS
+
+| 面 | 结果 |
+|---|---|
+| 骨架 | rail 76 + 会话列 272 + 聊天 636 + 引擎面板 296 四栏并置，1280dp 下无裁切/重叠 ✅ |
+| 聊天顶栏（ISSUE-063 改动） | 按钮进标题行、chips 行独占整宽；长模型名 `opencode-go · deepseek-v4.1-flash` 在 chip 内省略、**不推挤思考 chip** ✅ |
+| 统计条 | 平板保留「上次自检」（仅手机竖屏隐藏，规格 §5）✅ |
+| 设置数值行（ISSUE-063 改动） | `keepRecentTokens 20000` / `reserveTokens 16384` / `HTTP 空闲超时 5 分钟（默认）` 标签与值各就各位，长说明换行不碰撞 ✅ |
+| 供应商页 / 工作区选择器 | 全屏路由居中布局；38 家目录 + 已配置 1 家；面包屑 + 「在当前目录新开会话」✅ |
+| 双 flavor | PiPoC（暖色）/ PiPoG（深色）四栏 + 引擎页均 PASS；PiPoG 自带资产（assetVersion 5）与电池白名单（已加入 · ≈30min）✅ |
+
+### 核心链路回归（v1.1.1 → v1.1.2，模型 `opencode-go / deepseek-v4.1-flash`）
+
+- **聊天 E2E**：模型跑 `echo tbok9271` → 流式 → 工具卡 → **展开显示真实输出 `tbok9271`**（ISSUE-044 在平板复验）✅
+- **流式 steer**（ISSUE-063 修复 + phase-64 语义，平板四栏复验）：`sleep 30` 造 30 秒工具窗口 →
+  流式中再发 → **弹出「当前正在生成回复」二选一卡片（steer 推荐 / followUp）** → 选 steer →
+  snackbar「已排队（steer，尽快介入）」→ **同一轮内**模型改口回 `steerOK` ✅
+  （注：v2 是「记忆优先」——设置页「流式中发送（记忆）」非「每次询问」时不再弹窗，本次先复现弹窗再验证投递。）
+- 模型 picker、会话长按菜单（重命名/克隆/分叉/导出 HTML/删除）、**导出 HTML 回执**
+  （`已导出：/data/user/0/com.pipocket.pipoc/files/pihome/exports/<id>.html`）、删除二次确认、目录选择器 ✅
+- 记账：本轮真机约 6 次 flash 级调用（<$0.02）。
+
+### 平板专有缺陷：6 修 + 1 文案（详见 `ISSUE-064.md`）
+
+只在平板/宽屏出现、手机端 phase-76 看不到的问题：
+
+| # | 症状 | 修复 |
+|---|---|---|
+| T8 | rail 显示陈旧 `v1.1.0`（版本位只在 tablet/wide 渲染） | `main.dart` 常量 → `v1.1.2` |
+| T2 | 聊天「更多」菜单弹到窗口最右、**压在引擎面板上** | 改为按按钮 RenderBox 锚定 |
+| T5 | 平板**旋转后输入框内容丢失**（附件/流式状态同理） | ChatPage 加 GlobalKey，跨密度搬移 State |
+| T1 | 引擎面板 296dp 的按钮放长回执 → RenderFlex overflow | 按钮 label 包 Flexible + 单行省略 |
+| T10 | 自检失败后仍长期显示「上次自检 Ns ✓」（假 ✓） | 仅成功才落盘 |
+| T3 | 面板工作区长路径静默裁切 | 加 `TextOverflow.ellipsis` |
+| C1 | 装包对话框仍把 `npm:@foo/bar` 列为合法写法 | 只列 `./local/path` + 注明 npm 不可用 |
+
+未修但如实留档：**T6 重复 ViewModel**（wide 下 page/pane 双挂，`get_session_stats`/`listSessions`/`EngineLog.tail`
+各跑两遍，架构项）、**T4/T9 规格偏差**（触控目标 <48dp、`PiMetrics` 死字段）。
+
+### compact 复测：**在平板复现了 ISSUE-061 的 stall**（重要）
+
+- 对「say a few phrases…」（11 条 / 上下文 5%）走聊天菜单「立即压缩上下文」：`压缩中…（会消耗一次模型调用）`
+  toast 正常，费用 $0.03 → $0.04（**确实发起了模型调用**），上下文条按设计转 `—`；
+  **结果回执 6 分钟未到**（45 轮 × 8s 轮询无果），期间 App 与其余 RPC 正常响应。
+- 两次尝试的采集本身各踩一坑：第一次 8 秒等待错过 4 秒 snackbar；第二次设备 5 分钟自动息屏导致漏采。
+  已把「回执是短 toast，必须 1–2 秒内抓」与「测试期先调长 `screen_off_timeout`」写进脚手架（`_scratch/tb*.py`）。
+- 结论：ISSUE-061 的 provider 摘要请求 stall **在 v1.1.2 平板 + opencode-go 上可复现**（非手机独有）；
+  「真数字回执」仍取不到，**跨供应商对照（deepseek 官方 key）依旧缺凭证**，ISSUE-061 维持开放。
+
+### 设备收尾（PASS）
+
+- 删除 4 条 agent 造的测试会话（空会话、2 条「连通性自检」、本轮 bash 测试会话）；
+  **保留**「say a few phrases…（13 条 / $0.04）」作为 phase-74 compact 佐证。
+- 还原测试偏好：`流式中发送（记忆）` steer → **每次询问**；`screen_off_timeout` 1800000 → **300000**；
+  `accelerometer_rotation` → 1（自动旋转）；`user_rotation` → 0；PiPoG 引擎停止（回到到手时状态）。
+- phase-75 的 compaction / httpIdleTimeout 还原未被本轮改动破坏（`settings.json` 仍只有四个键）。
+
+### 交付与闸门
+
+- `dart analyze` 零问题；`tools/run-logic-tests.ps1` **18/18**；`check-engine-libs.dart` 22 个 ELF 自洽。
+- `pipoc|pipog-v1.1.2-arm64-release.apk`：`aapt2` 校验 `com.pipocket.pipoc|pipog` / **1.1.2 / 114** /
+  label PiPoC|PiPoG / minSdk 24 / targetSdk 36；`apksigner` 证书 SHA-256 `450abf95…10b556`（同签名覆盖升级）。
+- 构建：`JAVA_HOME=C:\Program Files\Java\jdk-22` 前台构建，pipoc 150.9s + pipog 65.7s；改文案后增量 27.1s / 26.7s。
+
+### 本轮明确不做（如实）
+
+- ISSUE-061 跨供应商对照（**缺 deepseek 官方 key**，设备凭证只有 `opencode-go`）；T6 架构去重；
+  T4/T9 规格偏差；O8（把 npm 真接上，需 npm JS 入资产 + bump assetVersion）；O2/D5（bash 无 node 的
+  `BASH_ENV` 注入）；O10（装包对话框输入法污染防护）；O5（图片附件模型描述实测）。
+

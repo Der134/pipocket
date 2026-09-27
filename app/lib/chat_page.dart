@@ -108,6 +108,9 @@ class _ChatPageState extends State<ChatPage>
   final List<PendingAttachment> _pending = [];
   bool _picking = false;
 
+  /// ISSUE-064：「更多」按钮的锚点（见 [_showSessionMenu]）。
+  final GlobalKey _moreBtnKey = GlobalKey();
+
   /// `/` 命令模式的补全提示（可发现性：不提示用户不会知道有这些命令）。
   String _cmdQuery = '';
   /// 是否处于 `/` 命令态。
@@ -1220,6 +1223,7 @@ class _ChatPageState extends State<ChatPage>
           onThinkingTap: _pickThinking,
           onCopyLast: () => _onMenu('copyLast'),
           onMenu: _showSessionMenu,
+          menuAnchorKey: _moreBtnKey,
         ),
       if (!_svc.isRunning && !kbdLandscape)
         InkWell(
@@ -1379,13 +1383,26 @@ class _ChatPageState extends State<ChatPage>
   }
 
   /// 会话 ⋮ 菜单（保持与旧版同样的动作集合）。
+  ///
+  /// ISSUE-064（平板四栏）：菜单必须锚定在「更多」按钮上。旧实现按 **overlay
+  /// （整窗）** 宽 - 8 + 硬编码 y=56 定位——四栏宽屏下聊天列右缘在 984dp，
+  /// 菜单却弹到窗口最右（x≈1272dp），压在 296dp 的引擎面板上，看起来与按钮脱节。
   Future<void> _showSessionMenu() async {
-    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
-    if (overlay == null) return;
-    final size = overlay.size;
+    final overlayBox = Overlay.of(context).context.findRenderObject() as RenderBox?;
+    final btn = _moreBtnKey.currentContext?.findRenderObject() as RenderBox?;
+    if (overlayBox == null || btn == null) return;
+    final topLeft = btn.localToGlobal(Offset.zero, ancestor: overlayBox);
+    final bottomRight =
+        btn.localToGlobal(btn.size.bottomRight(Offset.zero), ancestor: overlayBox);
     final action = await showMenu<String>(
       context: context,
-      position: RelativeRect.fromLTRB(size.width - 8, 56, 8, 0),
+      // 锚点矩形右缘 = 按钮右缘（菜单宽约 180dp，向左展开对齐）。
+      position: RelativeRect.fromLTRB(
+        topLeft.dx - 180,
+        bottomRight.dy + 4,
+        overlayBox.size.width - bottomRight.dx,
+        0,
+      ),
       items: [
         const PopupMenuItem(value: 'copyLast', height: 42, child: Text('复制最后回复')),
         const PopupMenuItem(value: 'rename', height: 42, child: Text('重命名会话')),

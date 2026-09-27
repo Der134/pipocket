@@ -77,6 +77,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _index = 2;
   static const _native = MethodChannel('pipocket/native');
 
+  /// ISSUE-064：平板旋转（854dp↔1280dp）会让 slot 2 在 `ChatPage` 与
+  /// `WideChatRow`（内含 ChatPage）之间换 widget 类型 → State 整棵重建：
+  /// 未发送的附件、`/` 命令回显、流式中的停止按钮、模型 chip 全丢。
+  /// 同一个 GlobalKey 挂在两处的 ChatPage 上，Flutter 会**搬移**而非重建。
+  final GlobalKey _chatKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -129,7 +135,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final pages = <Widget>[
       const EnginePage(),
       const SessionsPage(),
-      density == PiDensity.wide ? const WideChatRow() : const ChatPage(),
+      density == PiDensity.wide
+          ? WideChatRow(chatKey: _chatKey)
+          : ChatPage(key: _chatKey),
       const SettingsPage(),
     ];
 
@@ -182,5 +190,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     );
   }
 
-  static const _version = 'v1.1.0';
+  /// ISSUE-064：版本号只在这里硬编码一处，必须与 `app/pubspec.yaml` 的 version 同步。
+  /// 此前停在 v1.1.0 而 pubspec 已 1.1.1——手机端看不出来（iconOnly 无版本位），
+  /// 平板/四栏 rail 底部会显示陈旧版本，是 phase-76 漏掉的平板专有回归。
+  static const _version = 'v1.1.2';
 }

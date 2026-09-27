@@ -305,7 +305,16 @@ class PiPrimaryButton extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (icon != null) ...[Icon(icon, size: 15, color: fg), const SizedBox(width: 6)],
-              Text(label, style: piText(t, size: fontSize, weight: FontWeight.w600, color: fg)),
+              // ISSUE-064：label 必须是 Flexible。平板四栏的引擎面板只有 296dp
+              // （内宽 240dp），而自检/安装回执会被塞进按钮文案——失败时是
+              // 「自检失败：<friendlyError 首行>」这种 500dp 级长串，定宽 Row
+              // 里必然 RenderFlex overflow（黄黑条）。省略号截断即可。
+              Flexible(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: piText(t, size: fontSize, weight: FontWeight.w600, color: fg)),
+              ),
             ],
           ),
         ),
@@ -357,7 +366,13 @@ class PiGhostButton extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (icon != null) ...[Icon(icon, size: 15, color: fg), const SizedBox(width: 6)],
-              Text(label, style: piText(t, size: fontSize, color: fg)),
+              // ISSUE-064：同 PiPrimaryButton——四栏引擎面板里会有长文案/长回执。
+              Flexible(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: piText(t, size: fontSize, color: fg)),
+              ),
             ],
           ),
         ),
