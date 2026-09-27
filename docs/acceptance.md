@@ -2,8 +2,9 @@
 
 > 逐条 PASS/FAIL。真机：Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36，serial 02888C1205441540）
 > 与 OPPO PMA110（3B1647011PA00000，Android 16 / ColorOS，360dp 手机）。
-> 更新日期：**2026-09-27**，同步到 **phase-78**（ISSUE-063 手机 v1.1.1、ISSUE-064 平板四栏专有缺陷
-> 修复 + 四栏宽屏真机验收；ISSUE-061 compact stall 在平板复现；**O5 图片附件模型描述实测关闭**）。
+> 更新日期：**2026-09-28**，同步到 **phase-79**（ISSUE-063 手机 v1.1.1、ISSUE-064 平板四栏专有缺陷
+> 修复 + 四栏宽屏真机验收；ISSUE-061 compact stall 在平板复现；O5 图片附件模型描述实测关闭；
+> ISSUE-056 尾项补验并**修掉 v2 丢掉的扩展状态上屏**）。
 > 本文件只记**验收结论**；逐 phase 的过程叙述与真机验收明细在 `docs/progress.md`。
 
 ## 1. 主线闸门（B1 纯本机架构，ISSUE-017~021）
@@ -25,6 +26,7 @@
 |------|--------|------|------|
 | P1 引擎页 | 引擎状态卡 / key 一次性录入（不回显）/ 工作目录选择 | ✅ PASS | 远程桥接已移除（B1 拍板）；工作目录经 `switch_session` 实现（cwd 无法由 RPC 直设） |
 | P1 引擎页 | 状态文案随引擎启停如实翻转 | ✅ PASS | phase-45（ISSUE-045）平板真机双向复验 |
+| P1 引擎页 | 扩展加载可见性 + 扩展 `setTitle/setStatus/setWidget` 上屏 | ✅ **PASS（2026-09-28 phase-79）** | 平板：登记 `fixtures/uidemo2.ts` → 重启引擎 → `/uidemo2`（零 token）→ 卡片实拍「标题：TITLE-MARKER-7788 / 状态 uidemo2：K1-状态-已写入 / W1-line-1 / W1-line-2」；跨 Tab 可达 + 取消路径 + 停引擎清空落点均 PASS。**顺带修掉 v2 重写丢失的上屏回显**（v1.1.0~v1.1.2 只落 bridge 不上屏，issue 正文曾记「上屏成立」） |
 | P2 会话列表 | 真数据列表 / 继续 / 新建 / 搜索 | ✅ PASS | 搜索为 phase-36（ISSUE-040） |
 | P2 会话列表 | 删除 / 重命名 / 导出 HTML / 克隆 / 分叉 | ✅ PASS | phase-16（ISSUE-012）全量实现（`session_manager.dart`）；**fork 在线回归已 PASS**（§6 O4，phase-64）；手机端长按菜单 + 导出 HTML 回执 phase-76 复验 PASS |
 | P3 聊天页 | 流式渲染 / 发送 / 停止 / 模型与思考双 chip / 用量费用条 | ✅ PASS | phase-09/10，打字机与平滑跟随由 phase-30（ISSUE-025）补强；顶栏长模型名重排（ISSUE-063）后手机竖/横屏 phase-76 复验 PASS |
@@ -70,7 +72,8 @@
 | 09-25 11:02 | release APK（v1.0.6 / 106，phase-67+68） | ✅ `releases/pipocket-v1.0.6-arm64-release.apk` 58,585,838 B；同签名、`apksigner` 通过；含 compact `success` 判定修复 + 设置页 HTTP 空闲超时。**真机已验证**（11:12 覆盖安装）：设置行渲染 + 选 30 秒后 `settings.json` 实测 `httpIdleTimeoutMs: 30000`；compact 对阈值内小会话正确回「会话太小，无需压缩（未调用模型）」（不再假回执） |
 | 09-26 | **双风格重构**（phase-72~74） | ✅ 交付物改为**两个 App**：`com.pipocket.pipoc`（PiPoC）/ `com.pipocket.pipog`（PiPoG），单包 `com.pipocket.pipocket` 不再交付（同名覆盖升级不成立、数据不迁移） |
 | 09-27 12:34 | release APK（v1.1.1 / 113，phase-76） | ✅ `releases/pipoc|pipog-v1.1.1-arm64-release.apk`（70,352,673 / 70,340,897 B）；同签名 `450abf95…10b556`；手机（OPPO）全页体检 + 三项 E2E PASS；**平板四栏当轮未连机**（phase-77 补齐） |
-| 09-27 22:2x | **当前交付 APK**（v1.1.2 / 114，phase-77） | ✅ `releases/pipoc|pipog-v1.1.2-arm64-release.apk`（70,352,809 / 70,340,993 B）；`aapt2` 校验 `com.pipocket.pipoc|pipog` / 1.1.2 / 114 / minSdk 24 / targetSdk 36；`apksigner` 证书 SHA-256 `450abf95…10b556`；小米平板同签名覆盖安装（凭证/会话保留）后完成**四栏宽屏 + 竖屏全页 + 双 flavor + 核心链路**验收（含 ISSUE-064 六项修复真机复验） |
+| 09-27 22:2x | release APK（v1.1.2 / 114，phase-77+78） | ✅ `releases/pipoc|pipog-v1.1.2-arm64-release.apk`（70,352,809 / 70,340,993 B）；`aapt2` 校验 `com.pipocket.pipoc|pipog` / 1.1.2 / 114 / minSdk 24 / targetSdk 36；`apksigner` 证书 SHA-256 `450abf95…10b556`；小米平板同签名覆盖安装（凭证/会话保留）后完成**四栏宽屏 + 竖屏全页 + 双 flavor + 核心链路**验收（含 ISSUE-064 六项修复真机复验） |
+| 09-28 00:3x | **当前交付 APK**（v1.1.3 / 115，phase-79） | ✅ `releases/pipoc|pipog-v1.1.3-arm64-release.apk`；同签名、`aapt2` 校验包名/版本；含 **ISSUE-056 上屏回显修复**（v2 回归）+ 四栏面板徽章口径修正；平板同签名覆盖安装后逐项复验（扩展标题/状态/widget 上屏、取消路径、停引擎清空、跨 Tab 可达） |
 
 ## 5. 已知限制（实话实说）
 

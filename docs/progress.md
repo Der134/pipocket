@@ -1461,4 +1461,49 @@ description=**SwipeUpClean**；16:12:16 与 16:51:58 reason=16（**PACKAGE UPDAT
 - 删除本轮视觉测试会话；移除推入的 `/sdcard/Download/vision_probe.png`；设备回到「1 条真实会话 + 引擎运行中」。
 - 本轮**无代码改动**，闸门沿用 phase-77：`dart analyze` 零问题 / `run-logic-tests` 18/18 / `check-engine-libs` 22 ELF。
 
+## phase-79（2026-09-27 23:55–2026-09-28 00:4x，平板端）ISSUE-056 尾项逐条补验 → **抓到并修掉 v2 回归**（v1.1.3）
+
+> 承 phase-78，继续补平板端剩余项。ISSUE-056 的「扩展钩子上屏」是全项目**唯一一项既无验证记录、
+> 文档又互相矛盾**的验收：issue 清单大半没勾，但正文写着「setStatus/setWidget 上屏成立」。
+> 设备 = 小米平板 25053RP5CC，PiPoC v1.1.2 → **v1.1.3（115）**。
+
+### 做法：自写补验夹具（零模型调用）
+
+`fixtures/uidemo2.ts`（新增入库）注册 `/uidemo2`，覆盖旧 `uidemo.ts` 没做的：**notify 三色 /
+setTitle / set_editor_text / confirm 取消路径 / setStatus+setWidget 清除**；为让「跨 Tab 可达」
+可确定性复现，handler 开头先 `setTimeout` 4 秒再动 UI。推到 `/sdcard/pipocket-ext/`，经
+设置页「扩展（启动）→ 添加扩展文件（--extension）」登记 + 重启引擎加载，聊天里敲 `/uidemo2` 触发。
+
+### 抓到的真问题：**v2 重写丢了扩展状态上屏（回归）**
+
+- v1（`pages.dart` 的 `_ExtCommandsCard`）确实读 `bridge.statusText / widgets / lastTitle` 并回显；
+  phase-72~74 的 v2 重写把这段整块丢了，宿主里只留一句注释「上屏呈现按 issue 分期留待下一轮」。
+- 于是 **v1.1.0~v1.1.2 实际不上屏**，而 `ISSUE-056.md` 正文与 `progress.md` 一直记着「上屏成立」——
+  文档与真机不符（本轮先按文档预期去验，才暴露出来）。
+- 修复（`app/lib/ui/engine_page.dart`）：① `_EnginePageState` 订阅 `extensionUi` 流 **+ `engine.status`**
+  （后者覆盖「引擎停止清空落点时不发流事件」，ISSUE-059 #4）；② `_extCard` 按 v1 语义回显
+  `标题 / 状态 key：值 / widget 行`（单行省略）；③ 四栏引擎面板徽章「扩展 ×N」→「扩展命令 ×N」
+  （原来与引擎页的「扩展 ×N（文件数）」同名不同义）。
+
+### 验收结果（平板实测）
+
+| 项 | 结果 |
+|---|---|
+| 加载可见性 | 引擎页卡 `/sdcard/pipocket-ext/uidemo2.ts` + `扩展 ×1 · 扩展命令 ×2 · 工具 ×8 · 信任已开启` ✅ |
+| 命令转发 | `/uidemo2` 不再回本地帮助，pi 侧执行扩展，对话框链启动；**零 token**（上下文 0% / $0.00）✅ |
+| **跨 Tab 可达** | 延迟 4 秒后弹窗 → 发送后切到**引擎页**，`uidemo2 confirm` 照样出现（`_scratch/ext1.png`）✅ |
+| 对话框取消路径 | 点「否」→ 扩展收到 `confirm 返回 false`，后续步骤继续、无挂起 ✅ |
+| set_editor_text | 输入框出现 `EDITOR-MARKER-8899` ✅ |
+| **setTitle/setStatus/setWidget 上屏** | 修后实拍 `标题：TITLE-MARKER-7788` / `状态 uidemo2：K1-状态-已写入` / `W1-line-1` / `W1-line-2` ✅ |
+| 清除语义 | status/widget 传 `undefined` → 结束运行时两行消失、只剩标题 ✅ |
+| 停引擎清空落点 | 停止引擎后「标题」行消失（`cancelAll()` 的可观测半边）✅ |
+| 面板徽章口径 | 修后显示「扩展命令 ×2」✅ |
+| 「未答时点停止引擎」 | ⚠️ **真机不可达**：对话框是根导航模态 + 全屏 barrier，未答完时够不到「停止引擎」；release 无 run-as 也不能从外部杀引擎 → 如实记为不可验证（单测兜底） |
+
+### 交付与闸门
+
+- v1.1.3（115）双 flavor：`dart analyze` 零问题；同签名 `450abf95…10b556` 覆盖安装；`releases/pipoc|pipog-v1.1.3-arm64-release.apk`。
+- 设备收尾：删除夹具登记与 `/sdcard/pipocket-ext/`、重启引擎回到「未配置扩展」；`screen_off_timeout`/自动旋转复位。
+
+
 

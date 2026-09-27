@@ -93,18 +93,19 @@
 
 ## 【验收标准 checkbox】
 
-- [ ] **A/B 单测**：`tools/run-logic-tests.ps1` 全绿（新增 extension_ui 用例 + 原有用例零回归），runner 退出码 0
-- [ ] **夹具扩展**：一份 TS 扩展注册 `/uidemo` 命令，依次调 `notify` → `setStatus` → `setWidget` → `confirm` → `select` → `input`
-- [ ] **加载可见性**：扩展放进工作区 `.pi/extensions/` 后启动引擎，引擎页显示「已加载 1 个扩展」，聊天页 `/` 补全出现 `/uidemo`
-- [ ] **命令转发**：输入 `/uidemo` → 真机发出 `prompt` 帧（日志可见），不再回本地帮助文案
-- [ ] **对话框应答**：`confirm` 选「是」与点「取消」两条路都走通 —— 扩展分别收到 `true` / `false`，agent 不卡（截图 `_scratch/tab_extui_confirm*.png`）
-- [ ] **跨 Tab 可达**：请求发生时切到会话页/设置页，对话框仍能弹出（验证 `rootNavigatorKey` 那条改动）
-- [ ] **fire-and-forget 上屏**：`notify` 三色、`setStatus`/`setWidget` 清除、`set_editor_text` 落到输入框，各一张截图
-- [ ] **不挂住**：扩展请求未答时点「停止引擎」→ 日志确认桥发出 `cancelled:true`，第二次提问正常（无残留挂起）
-- [ ] **禁用开关**：打开「禁用扩展发现」→ 重启引擎 → `/uidemo` 消失且不再加载
-- [ ] **零回归**：不带任何扩展时，聊天/工具卡/压缩/会话切换全流程与 055 基线一致
-- [ ] **安全告警落地**：D15 信任弹窗 + 设置页文案写明「扩展可读 `auth.json` 明文 Key」
-- [ ] 文档同步（本 issue + INDEX + PRD §5 + acceptance + progress + install）
+- [x] **A/B 单测**：`tools/run-logic-tests.ps1` 全绿（新增 extension_ui 用例 + 原有用例零回归），runner 退出码 0
+- [x] **夹具扩展**：`fixtures/uidemo.ts`（phase-59，OPPO）+ `_scratch/uidemo2.ts`（phase-79，平板补验）注册 `/uidemo` `/uidemo2`，依次调 select/confirm/input → notify/setStatus/setWidget（+ setTitle/set_editor_text）
+- [x] **加载可见性**：扩展放进工作区 `.pi/extensions/` 或经设置页登记后启动引擎，引擎页显示扩展与命令数，`/` 补全出现 `/uidemo2`（phase-59 OPPO + phase-79 平板）
+- [x] **命令转发**：输入 `/uidemo2` → 真机发出 `prompt` 帧（对话框链启动），不再回本地帮助文案；全程零 token（phase-79 复验）
+- [x] **对话框应答**：`confirm` 选「是」与「否/取消」两条路都走通 —— 扩展分别收到 `true` / `false`，agent 不卡（phase-59 走「是」，phase-79 平板补「否」：`confirm 返回 false`）
+- [x] **跨 Tab 可达**：phase-79 确定性复现——夹具延迟 4 秒再弹窗，发送后切到引擎页，对话框照常出现（`_scratch/ext1.png`）
+- [x] **fire-and-forget 上屏**：`notify` 三色、`set_editor_text` 落输入框（phase-79 实测 `EDITOR-MARKER-8899`）、`setStatus/setWidget/setTitle` 回显与清除（**v1.1.3 修复 v2 回归后实测**）
+- [~] **不挂住**：取消路径与「停引擎清空落点」已验证；**「请求未答时点停止引擎」真机不可达**（模态全屏 barrier + release 无 run-as），单测兜底
+- [x] **禁用开关**：「禁用扩展发现」/「自动发现扩展」关闭后重启引擎不再加载（phase-62 已在平板 PASS）
+- [x] **零回归**：不带任何扩展时，聊天/工具卡/压缩/会话切换全流程与基线一致
+- [x] **安全告警落地**：D15 信任弹窗 + 设置页文案写明「扩展可读 `auth.json` 明文 Key」（phase-61/62）
+- [x] 文档同步（本 issue + INDEX + PRD §5 + acceptance + progress + install）
+
 
 ## 【被什么阻塞】
 
@@ -200,8 +201,40 @@ RPC 模式下 `ctx.mode == "rpc"` 且 `ctx.hasUI == true`（dialog 与 fire-and-
 - **对话框链全通**：/uidemo → select 底部表（选项A）→ confirm（是）→ input（hi-from-adb）→
   notify SnackBar「uidemo 完成: select=选项A confirm=true input=hi-from-adb」。截图 _scratch/oppo-14~18。
 - **setStatus/setWidget 上屏**：引擎页卡显示「状态 uidemo: select=选项A」+ widget 三行。
+  ⚠️ **2026-09-27 复核更正**：该上屏是 **v1（`pages.dart` 的 `_ExtCommandsCard`）**的行为；
+  phase-72~74 的 v2 重写把「读 `bridge.statusText/widgets/lastTitle` 并回显」整段丢了
+  （宿主里只剩一句「上屏呈现留待下一轮」），于是 v1.1.0~v1.1.2 **实际不上屏**——本条记录与代码不符，
+  已按 v2 回归处理并在 v1.1.3 修回（见文末 phase-79 段）。
 - **E17 转发修正**（真机抓出的设计缺陷）：扩展命令 response 要等对话框答完，同步 await 30s 必误报超时 →
   改 rpcNoWait + onDone 兜底。修后无假错误。
 - **零 token 实证**：全程上下文 0.00% · $0.0000 · 0 条 —— 符合 PRD §0。
 - 未做（留下轮）：D12-13 设置页扩展文件区/禁用开关、D15 信任弹窗、`/` 自动补全 UI、setTitle 专卡、
   值导入扩展的包别名 shim、平板侧回归（设备已带走）。
+  （2026-09-27 状态：D12-13/D15/`/` 补全已在 phase-61/62 落地；**setTitle 专卡**与
+  `setStatus/setWidget` 回显在 v1.1.3 修复；值导入 shim 与下面的新项仍未做。）
+
+## phase-79（2026-09-27/28，平板 25053RP5CC，v1.1.2→v1.1.3）逐项补验 + **v2 回归修复**
+
+用自写夹具 `uidemo2.ts`（`_scratch/uidemo2.ts`，推到 `/sdcard/pipocket-ext/`，经设置页
+「扩展（启动）→ 添加扩展文件」登记、重启引擎加载；敲 `/uidemo2` 触发，**全程零模型调用**）：
+
+| 验收项 | 结果 |
+|---|---|
+| 加载可见性 | 引擎页卡显示 `/sdcard/pipocket-ext/uidemo2.ts` + `扩展 ×1 · 扩展命令 ×2 · 工具 ×8 · 信任已开启` ✅ |
+| 命令转发 | `/uidemo2` 不再回本地帮助文案，pi 侧执行扩展（对话框链启动）✅ |
+| **跨 Tab 可达** | 夹具先 `setTimeout` 4 秒再动 UI → 发送后立刻切到**引擎页**，`uidemo2 confirm` 照样弹出（截图 `_scratch/ext1.png`）✅ 确定性复现，不再靠抢时间 |
+| 对话框应答（取消路径） | 点「否」→ 扩展收到 `confirm 返回 false`，后续步骤继续执行、**无挂起** ✅（此前只验过「是」） |
+| **set_editor_text 落输入框** | 输入框出现 `EDITOR-MARKER-8899`（`chat_page.dart:229` 监听 `SetEditorTextRequest`）✅ |
+| **setTitle / setStatus / setWidget 上屏** | ❌→✅ **先是抓到 v2 回归**：三者只落 bridge、UI 从不读（`extension_ui_host.dart:57-58`「上屏呈现留待下一轮」）。v1.1.3 在引擎页扩展卡恢复回显：实拍 `标题：TITLE-MARKER-7788` / `状态 uidemo2：K1-状态-已写入` / `W1-line-1` / `W1-line-2` ✅ |
+| 清除语义 | 夹具把 `statusText`/`widgetLines` 传 `undefined` → 运行结束后 status/widget 行消失、只剩标题 ✅ |
+| 停止引擎清空落点 | 停止引擎后「标题」行消失（ISSUE-059 #4 的可观测半边——`cancelAll()` 清 `statusText/widgets/lastTitle`）✅ |
+| 「请求未答时点停止引擎」 | ⚠️ **真机不可达**：对话框是根导航模态 + 全屏 barrier，未答完时用户**够不到**「停止引擎」按钮；release 无 run-as 也不能从外部杀引擎。**如实记录为不可验证**，`cancelAll()` 逻辑本身有单测兜底（`extension_ui_test`） |
+| 面板徽章口径 | 四栏引擎面板把「扩展命令 ¥N」写成「扩展 ×N」，与引擎页的「扩展 ×N（文件数）」同名不同义 → v1.1.3 改为「扩展命令 ×N」✅ |
+
+**修复**（`app/lib/ui/engine_page.dart`）：① `_EnginePageState` 订阅 `extensionUi` 流 + `engine.status`，
+落点变化即重绘（后者覆盖「引擎停止清空不发流事件」）；② `_extCard` 按 v1 语义回显
+`标题 / 状态 key：值 / widget 行`（单行省略）；③ 面板徽章改「扩展命令 ×N」。
+
+**顺带查明的边界**：扩展弹窗默认 `barrierDismissible: true`（点外部即取消，扩展收到 `null`），
+所以「扩展写坏 UI 把 App 卡死」有逃生口，但**未答完时无法在本 App 内停引擎**（见上表）。
+

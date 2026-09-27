@@ -318,6 +318,9 @@ class _EnginePageState extends State<EnginePage> {
   bool exporting = false;
   bool _trustChecking = false;
 
+  /// ISSUE-065：扩展 setTitle/setStatus/setWidget 到货即刷新扩展卡。
+  StreamSubscription<dynamic>? _extSub;
+
   @override
   void initState() {
     super.initState();
@@ -326,6 +329,13 @@ class _EnginePageState extends State<EnginePage> {
     // ISSUE-056（D15）：首次检测到扩展时一次性信任确认（扩展与 pi 同权限）。
     EngineService.instance.commandsVersion.addListener(_maybeTrustPrompt);
     EngineService.instance.commandsVersion.addListener(_onVm);
+    // ISSUE-065（v2 回归修复）：v1 的 `_ExtCommandsCard` 监听 extensionUi + status
+    // 把扩展的标题/状态/widget 回显到引擎卡；v2 重写时监听与回显一起丢了
+    // （宿主注释还留着「上屏呈现留待下一轮」），而 ISSUE-056/进度表一直记着"上屏成立"。
+    // ① 流事件：setStatus/setWidget/setTitle 到达时重绘；
+    // ② engine status：引擎停止/重启会**清空**桥里的落点，而清空不发流事件（ISSUE-059 #4）。
+    _extSub = EngineService.instance.extensionUi.listen((_) => _onVm());
+    EngineService.instance.status.addListener(_onVm);
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeTrustPrompt());
   }
 
@@ -382,6 +392,8 @@ class _EnginePageState extends State<EnginePage> {
   void dispose() {
     EngineService.instance.commandsVersion.removeListener(_maybeTrustPrompt);
     EngineService.instance.commandsVersion.removeListener(_onVm);
+    _extSub?.cancel();
+    EngineService.instance.status.removeListener(_onVm);
     vm.removeListener(_onVm);
     vm.detach();
     super.dispose();
@@ -627,6 +639,7 @@ class _EnginePageState extends State<EnginePage> {
 
   Widget _extCard(PiTokens t) {
     final cmds = EngineService.instance.piCommands;
+    final bridge = EngineService.instance.extUi;
     int n(String source) => cmds.where((c) => c['source'] == source).length;
     final chips = <Widget>[
       PiBadge(label: '扩展 ×${vm.extensions.length}', fg: t.text2),
@@ -663,6 +676,25 @@ class _EnginePageState extends State<EnginePage> {
         if (vm.extensions.isEmpty)
           Text('（未配置扩展；在设置「扩展与技能」里添加）',
               style: piText(t, size: 11.5, color: t.text3)),
+        // ISSUE-065：扩展的 fire-and-forget 落点回显（v1 `_ExtCommandsCard` 的行为，v2 丢过一次）。
+        if (bridge.lastTitle != null ||
+            bridge.statusText.isNotEmpty ||
+            bridge.widgets.isNotEmpty) ...[
+          const SizedBox(height: 9),
+          if (bridge.lastTitle != null)
+            Text('标题：${bridge.lastTitle}',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: piText(t, size: 11.5, color: t.text3)),
+          for (final e in bridge.statusText.entries)
+            Text('状态 ${e.key}：${e.value}',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: piText(t, size: 11.5, color: t.text3)),
+          for (final w in bridge.widgets.entries)
+            for (final line in w.value)
+              Text(line,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 11.5, mono: true, color: t.text3)),
+        ],
         const SizedBox(height: 8),
         Wrap(spacing: 6, runSpacing: 6, children: chips),
       ]),
@@ -1039,8 +1071,10 @@ class _EnginePaneState extends State<EnginePane> {
                 int n(String source) =>
                     cmds.where((c) => c['source'] == source).length;
                 return [
+                  // ISSUE-065：这里数的是**扩展命令**条数，旧文案写「扩展 ×N」与
+                  // 引擎页的「扩展 ×N（文件数）」同名不同义，四栏下两处并排看着矛盾。
                   if (n('extension') > 0)
-                    PiBadge(label: '扩展 ×${n('extension')}', fg: t.text2, mono: false),
+                    PiBadge(label: '扩展命令 ×${n('extension')}', fg: t.text2, mono: false),
                   if (n('skill') > 0)
                     PiBadge(label: '技能 ×${n('skill')}', fg: t.text2, mono: false),
                   if (n('template') > 0)
