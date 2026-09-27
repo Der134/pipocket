@@ -26,17 +26,17 @@
 | P1 引擎页 | 引擎状态卡 / key 一次性录入（不回显）/ 工作目录选择 | ✅ PASS | 远程桥接已移除（B1 拍板）；工作目录经 `switch_session` 实现（cwd 无法由 RPC 直设） |
 | P1 引擎页 | 状态文案随引擎启停如实翻转 | ✅ PASS | phase-45（ISSUE-045）平板真机双向复验 |
 | P2 会话列表 | 真数据列表 / 继续 / 新建 / 搜索 | ✅ PASS | 搜索为 phase-36（ISSUE-040） |
-| P2 会话列表 | 删除 / 重命名 / 导出 HTML / 克隆 / 分叉 | ✅ PASS | phase-16（ISSUE-012）全量实现（`session_manager.dart`）；**fork 在线回归已 PASS**（§6 O4，phase-64） |
-| P3 聊天页 | 流式渲染 / 发送 / 停止 / 模型与思考双 chip / 用量费用条 | ✅ PASS | phase-09/10，打字机与平滑跟随由 phase-30（ISSUE-025）补强 |
+| P2 会话列表 | 删除 / 重命名 / 导出 HTML / 克隆 / 分叉 | ✅ PASS | phase-16（ISSUE-012）全量实现（`session_manager.dart`）；**fork 在线回归已 PASS**（§6 O4，phase-64）；手机端长按菜单 + 导出 HTML 回执 phase-76 复验 PASS |
+| P3 聊天页 | 流式渲染 / 发送 / 停止 / 模型与思考双 chip / 用量费用条 | ✅ PASS | phase-09/10，打字机与平滑跟随由 phase-30（ISSUE-025）补强；顶栏长模型名重排（ISSUE-063）后手机竖/横屏 phase-76 复验 PASS |
 | P3 聊天页 | 工具调用折叠卡显示实时输出 | ✅ PASS | **phase-44 才是真 PASS**（见 §1 ISSUE-021 修正）；按 `toolCallId` 精确回填 |
-| P3 聊天页 | steer/followUp 询问、立即压缩、长按分叉 | ✅ PASS（compact 收益不可证） | 在线回归 phase-64 PASS（§6 O4）；compact 回执具体数字与上下文占位为 phase-66（ISSUE-060），**压缩收益不可证**见 §6 O11 |
-| P3 聊天页 | 附件：文本内联 + 图片 base64 + PDF/Office 明确拒绝 | ✅ 文本通道 PASS | phase-35（ISSUE-028）真机端到端 PASS；图片的**模型描述实测**未做（§6 O5） |
+| P3 聊天页 | steer/followUp 询问、立即压缩、长按分叉 | ✅ PASS（compact 收益不可证） | 在线回归 phase-64 PASS（§6 O4）；**手机端 steer 弹窗/投递 phase-76 复验 PASS**（并修掉 v2 发送入口丢失，ISSUE-063）；compact 回执具体数字与上下文占位为 phase-66（ISSUE-060），**压缩收益不可证**见 §6 O11 |
+| P3 聊天页 | 附件：文本内联 + 图片 base64 + PDF/Office 明确拒绝 | ✅ 文本通道 PASS | phase-35（ISSUE-028）真机端到端 PASS；**手机 SAF → 内联 → 模型 phase-76 复验 PASS**；图片的**模型描述实测**未做（§6 O5） |
 | P3 聊天页 | 本地命令 `/cd /pwd /ws /help` | ✅ PASS | phase-28（ISSUE-029 阶段 2） |
 | P3 聊天页 | 复制最后回复 / 连通性自检 | ✅ PASS | phase-35（ISSUE-037/039），自检 0.9s 回复 OK |
 | P4 设置页 | PRD §5 全部 42 项映射（12 分组，无空白项） | ✅ PASS | phase-15（ISSUE-013）+ `engine_args.json` 启动参数机制，真机验证 |
 | P4 设置页 | 扩展与技能安装面板文案如实 | ❌ **半不实**：`./local/path` 真机 PASS，但 `npm:` 不可用 | 2026-09-23 实测：`pi install pipocket-pkg-probe` → `Installed`（退出码 0）；`pi install npm:lodash` → **`spawn npm ENOENT`**（退出码 1）。→ 只该列本地路径，或按 §6 O8 把 npm 接上 |
 | 「关于」 | 版权说明 / 真实 pi 版本 | ✅ PASS | 设置页内联卡（`settings_page.dart`），版本号经内嵌 node 实探；PRD 原列的独立 P5 由该卡承载 |
-| 全平台 | 窄屏 <700dp 自适应（底部 NavigationBar） | ✅ PASS | phase-42（ISSUE-042）OPPO 360dp 四页真机无裁切；宽屏 NavigationRail 平板 PASS |
+| 全平台 | 窄屏 <700dp 自适应（底部 NavigationBar） | ✅ PASS | phase-42（ISSUE-042）OPPO 360dp 四页真机无裁切；宽屏 NavigationRail 平板 PASS；phase-76（ISSUE-063）顶栏重排后手机竖/横屏 + PiPoG 复验无重叠（v1.1.1） |
 
 ## 3. 工程质量
 

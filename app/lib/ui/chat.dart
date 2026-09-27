@@ -748,6 +748,12 @@ class PiComposer extends StatelessWidget {
               focusNode: focusNode,
               enabled: enabled,
               maxLines: 1,
+              // ISSUE-063：流式中发送钮同位替换为「停止」，steer/followUp 的入口
+              // 只能用键盘发送键/回车触发（v1 行为，v2 重构时丢过一次）。
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) {
+                if (sendable && enabled) onSend();
+              },
               style: piText(t, size: dense ? 13.5 : 14.5, color: t.text),
               cursorColor: t.accent,
               decoration: InputDecoration(
@@ -843,17 +849,20 @@ class PiChatTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
     final metrics = PiMetrics.of(context);
+    // ISSUE-063：模型 chip 弹性收缩——长模型名先省略，绝不推挤思考 chip 与右侧按钮。
     final chips = Row(mainAxisSize: MainAxisSize.min, children: [
-      PiChip(
-        label: modelLabel,
-        height: metrics.chipHeight,
-        fontSize: metrics.chipFont,
-        maxWidth: 240,
-        onTap: onModelTap,
-        leading: PiStatusDot(
-          color: modelOnline ? t.ok : t.text3,
-          size: 6,
-          pulse: busy && modelOnline,
+      Flexible(
+        child: PiChip(
+          label: modelLabel,
+          height: metrics.chipHeight,
+          fontSize: metrics.chipFont,
+          maxWidth: 240,
+          onTap: onModelTap,
+          leading: PiStatusDot(
+            color: modelOnline ? t.ok : t.text3,
+            size: 6,
+            pulse: busy && modelOnline,
+          ),
         ),
       ),
       const SizedBox(width: 7),
@@ -892,41 +901,51 @@ class PiChatTopBar extends StatelessWidget {
       ],
     ]);
 
+    final actions = Row(mainAxisSize: MainAxisSize.min, children: [
+      PiIconButton(
+        icon: Icons.content_copy_outlined,
+        tooltip: '复制最后回复',
+        onTap: onCopyLast,
+        size: metrics.compact ? 28 : 32,
+        iconSize: 16,
+      ),
+      PiIconButton(
+        icon: Icons.more_vert,
+        tooltip: '更多',
+        onTap: onMenu,
+        size: metrics.compact ? 28 : 32,
+        iconSize: 16,
+      ),
+    ]);
+
     return Container(
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.border))),
       padding: EdgeInsets.symmetric(
         horizontal: metrics.msgPadH,
         vertical: metrics.topPadV,
       ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        Expanded(
-          child: metrics.compact
-              ? Row(children: [
+      // 竖屏/平板（原型 A/B 版）：按钮在标题行右侧，chips 行独占整宽。
+      // 横屏 compact（规格 §5）：标题 + chips + 按钮同行，chips 仍受限可收缩。
+      child: metrics.compact
+          ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              Expanded(
+                child: Row(children: [
                   Expanded(child: titleBlock),
                   const SizedBox(width: 12),
-                  chips,
-                ])
-              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  titleBlock,
-                  const SizedBox(height: 7),
-                  chips,
+                  Flexible(child: chips),
                 ]),
-        ),
-        PiIconButton(
-          icon: Icons.content_copy_outlined,
-          tooltip: '复制最后回复',
-          onTap: onCopyLast,
-          size: metrics.compact ? 28 : 32,
-          iconSize: 16,
-        ),
-        PiIconButton(
-          icon: Icons.more_vert,
-          tooltip: '更多',
-          onTap: onMenu,
-          size: metrics.compact ? 28 : 32,
-          iconSize: 16,
-        ),
-      ]),
+              ),
+              actions,
+            ])
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: titleBlock),
+                const SizedBox(width: 8),
+                actions,
+              ]),
+              const SizedBox(height: 7),
+              chips,
+            ]),
     );
   }
 }

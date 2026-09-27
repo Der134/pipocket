@@ -1282,7 +1282,8 @@ class _ChatPageState extends State<ChatPage>
           percent: _ctxPercent,
           costText: _costText,
           countText: _countText,
-          selfTestText: _selfTestText,
+          // 规格 §5：手机竖屏隐藏统计条右侧自检信息，给费用/条数让位。
+          selfTestText: isPhone ? null : _selfTestText,
           dense: metrics.compact,
         ),
       SafeArea(

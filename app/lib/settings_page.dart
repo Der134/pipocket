@@ -93,13 +93,20 @@ class _SettingsPageState extends State<SettingsPage> {
     // 跨 Tab 动作路由（错误卡 → 供应商/网络设置）：跳到对应分组。
     shellRequest.addListener(_onShellRequest);
     _onShellRequest();
+    // 常驻页（IndexedStack）切回设置页时重载：聊天页可能改过跨页偏好。
+    activeTab.addListener(_onActiveTab);
   }
 
   @override
   void dispose() {
     shellRequest.removeListener(_onShellRequest);
+    activeTab.removeListener(_onActiveTab);
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _onActiveTab() {
+    if (activeTab.value == tabSettings) _reload();
   }
 
   void _onShellRequest() {
@@ -295,25 +302,34 @@ class _SettingsPageState extends State<SettingsPage> {
       onTap: () async => onEdit(),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 9),
-        child: Row(children: [
-          Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: TextStyle(fontSize: 14, color: p.onSurface)),
-              if (sub != null)
-                Text(sub,
-                    style:
-                        TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
-            ]),
-          ),
-          Flexible(
-            child: Text(value.isEmpty ? '默认' : value,
-                textAlign: TextAlign.end,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12.5, color: p.accent)),
-          ),
-          Icon(Icons.chevron_right, size: 18, color: p.onSurfaceDim),
-        ]),
+        // 手机窄屏（ISSUE-063）：标题可换行，值列限宽 45% 且保证 10dp 间距——
+        // 否则长标题（如「保留最近 tokens（keepRecentTokens）」）与值会挤在一起。
+        child: LayoutBuilder(builder: (context, c) {
+          return Row(children: [
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: TextStyle(fontSize: 14, color: p.onSurface)),
+                    if (sub != null)
+                      Text(sub,
+                          style: TextStyle(
+                              fontSize: 11.5, color: p.onSurfaceDim)),
+                  ]),
+            ),
+            const SizedBox(width: 10),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: c.maxWidth * .45),
+              child: Text(value.isEmpty ? '默认' : value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(fontSize: 12.5, color: p.accent)),
+            ),
+            Icon(Icons.chevron_right, size: 18, color: p.onSurfaceDim),
+          ]);
+        }),
       ),
     );
   }

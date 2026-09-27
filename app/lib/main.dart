@@ -88,8 +88,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void _onShellRequest() {
     final r = shellRequest.value;
     if (r == null || !mounted) return;
-    setState(() => _index = r.tab);
+    _select(r.tab);
     // settingsGroup 由设置页自行消费后清空，这里不重置整个请求。
+  }
+
+  void _select(int i) {
+    activeTab.value = i;
+    setState(() => _index = i);
   }
 
   @override
@@ -131,13 +136,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final Widget body = switch (density) {
       PiDensity.phone => Column(children: [
           Expanded(child: IndexedStack(index: _index, children: pages)),
-          PiBottomNav(index: _index, onSelect: (i) => setState(() => _index = i)),
+          PiBottomNav(index: _index, onSelect: _select),
         ]),
       PiDensity.phoneLandscape => Row(children: [
           PiRail(
             index: _index,
             iconOnly: true,
-            onSelect: (i) => setState(() => _index = i),
+            onSelect: _select,
           ),
           Expanded(child: IndexedStack(index: _index, children: pages)),
         ]),
@@ -145,7 +150,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           PiRail(
             index: _index,
             version: _version,
-            onSelect: (i) => setState(() => _index = i),
+            onSelect: _select,
           ),
           Expanded(child: IndexedStack(index: _index, children: pages)),
         ]),
@@ -153,7 +158,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           PiRail(
             index: _index,
             version: _version,
-            onSelect: (i) => setState(() => _index = i),
+            onSelect: _select,
           ),
           Expanded(child: IndexedStack(index: _index, children: pages)),
         ]),

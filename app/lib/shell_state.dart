@@ -13,6 +13,10 @@ class ShellRequest {
 
 final shellRequest = ValueNotifier<ShellRequest?>(null);
 
+/// 当前激活 Tab（Shell 切换时更新）。常驻页面（IndexedStack）可监听它，
+/// 在被切回时重载跨页共享的偏好（如「流式中发送（记忆）」）。
+final activeTab = ValueNotifier<int>(tabChat);
+
 void requestTab(int tab, {String? settingsGroup}) {
   shellRequest.value = ShellRequest(tab: tab, settingsGroup: settingsGroup);
 }

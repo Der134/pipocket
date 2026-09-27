@@ -1295,3 +1295,42 @@ description=**SwipeUpClean**；16:12:16 与 16:51:58 reason=16（**PACKAGE UPDAT
 - 未动的历史痕迹：`pi agent/default` 下 1 条空会话「（无文本消息）0 条 · —」、
   App 私有工作区 2 条「连通性自检」会话（phase-72/73 验证产物，按需再清）；
 - ISSUE-061 仅剩「跨供应商对照（deepseek 官方）」一项，属用户 key 依赖。
+
+## phase-76（2026-09-27 10:3x–13:0x，手机端）v1.1.1：顶栏重排 + 全页体检 + E2E 三项补齐（ISSUE-063）
+
+> 范围（用户拍板）：修 bug + 手机全页体检 + 补齐 phase-72 因无 Key 跳过的 E2E 三项。
+> 设备 = OPPO PMA110（360×792dp，ColorOS 16）；交付 = PiPoC/PiPoG **v1.1.1 (113)**。
+
+### 用户报的本体：聊天顶栏长模型名挤压（复现 + 修复）
+- 复现：`opencode-go · deepseek-v4.1-flash` 即触发；根因是 `PiChatTopBar` 的按钮跨两行
+  居中、chips 行被按钮吃掉 ~70dp，模型 chip（上限 240dp）+ 思考 chip ≈ 313dp > 可用 ~262dp。
+- 修复（`ui/chat.dart`，按设计原型）：竖屏/平板 = 标题行右侧放按钮、chips 行独占整宽；
+  模型 chip 包 `Flexible`（先省略模型名，永不推挤思考 chip / 按钮）；横屏 compact 单行
+  不变、chips 加 `Flexible` 兜底。
+- 验证：最坏命名 42 字符竖屏 chip 内省略、无重叠；横屏单行正常（ph30/ph31）。
+
+### 体检/回归抓到的其它 4 处（均修复 + 真机验证，详见 ISSUE-063）
+1. 统计条手机竖屏未按规格隐藏「上次自检」，把费用挤成 `· $…` → `selfTestText: isPhone ? null`。
+2. 设置页 `_valueRow` 标签/值各分一半 → `（keepRecentTokens20000 >` 粘连；
+   改为值列限宽 45% + 10dp 间距（LayoutBuilder），标签拿剩余宽度。
+3. **v2 功能性回归：流式 steer/followUp 入口丢失**（composer 重写时删了 v1 的
+   `onSubmitted`，且发送钮流式中同位替换为停止 → 无任何发送触发路径）；
+   补 `textInputAction: send` + `onSubmitted`。
+4. 设置页跨 Tab 偏好显示陈旧（IndexedStack 不重建）：新增 `activeTab` 通知，
+   切回设置页 `_reload()`。
+
+### E2E 三项（此前「不录 Key」跳过，本轮手机已有可用凭证）
+- **长按菜单 + 导出 HTML**：六项菜单渲染正确，回执路径完整换行（ph6/ph7）。
+- **附件链路**：SAF 选 `test-note.md` → chip → 发送 → 模型正确回复 `PLUTO-4217`
+  （内联内容进 prompt，ph19–21）。
+- **steer**：流式中发送 → 二选一弹窗（steer 推荐 / followUp）→ 确认 → 模型按新指令
+  回复 `BANANA`（ph24/ph27）；记忆写入并在设置页可见。
+- 全页体检（竖/横 × PiPoC/PiPoG）：聊天/会话/引擎/设置/供应商/工作区/命令条逐屏无裁切。
+- 手机 E2E 约 5–6 次 flash 级调用（< $0.01）。
+
+### 交付与闸门
+- `dart analyze` 零问题；`run-logic-tests.ps1` 18/18；双 flavor release 构建（67.1MB/个），
+  同签名覆盖安装（`450abf95…0b556`）；`releases/pipoc|pipog-v1.1.1-arm64-release.apk` 已更新
+  （v1.1.0 保留为上一版）。
+- 遗留：平板（四栏宽屏）本轮未连机，改动共享、下次连机抽查；手机当前空会话的模型被切到
+  `deepseek-v4-flash-vision-exp`（原 `kimi-k2.6` 不在当前可用列表，无法从 picker 切回）。
