@@ -2,9 +2,9 @@
 
 > 逐条 PASS/FAIL。真机：Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36，serial 02888C1205441540）
 > 与 OPPO PMA110（3B1647011PA00000，Android 16 / ColorOS，360dp 手机）。
-> 更新日期：**2026-09-28**，同步到 **phase-79**（ISSUE-063 手机 v1.1.1、ISSUE-064 平板四栏专有缺陷
+> 更新日期：**2026-09-28**，同步到 **phase-80**（ISSUE-063 手机 v1.1.1、ISSUE-064 平板四栏专有缺陷
 > 修复 + 四栏宽屏真机验收；ISSUE-061 compact stall 在平板复现；O5 图片附件模型描述实测关闭；
-> ISSUE-056 尾项补验并**修掉 v2 丢掉的扩展状态上屏**）。
+> ISSUE-056 尾项补验并修掉 v2 丢掉的扩展状态上屏；A4 计数刷新 / O10 装包回显 / O2 bash-node 三项关闭）。
 > 本文件只记**验收结论**；逐 phase 的过程叙述与真机验收明细在 `docs/progress.md`。
 
 ## 1. 主线闸门（B1 纯本机架构，ISSUE-017~021）
@@ -73,7 +73,8 @@
 | 09-26 | **双风格重构**（phase-72~74） | ✅ 交付物改为**两个 App**：`com.pipocket.pipoc`（PiPoC）/ `com.pipocket.pipog`（PiPoG），单包 `com.pipocket.pipocket` 不再交付（同名覆盖升级不成立、数据不迁移） |
 | 09-27 12:34 | release APK（v1.1.1 / 113，phase-76） | ✅ `releases/pipoc|pipog-v1.1.1-arm64-release.apk`（70,352,673 / 70,340,897 B）；同签名 `450abf95…10b556`；手机（OPPO）全页体检 + 三项 E2E PASS；**平板四栏当轮未连机**（phase-77 补齐） |
 | 09-27 22:2x | release APK（v1.1.2 / 114，phase-77+78） | ✅ `releases/pipoc|pipog-v1.1.2-arm64-release.apk`（70,352,809 / 70,340,993 B）；`aapt2` 校验 `com.pipocket.pipoc|pipog` / 1.1.2 / 114 / minSdk 24 / targetSdk 36；`apksigner` 证书 SHA-256 `450abf95…10b556`；小米平板同签名覆盖安装（凭证/会话保留）后完成**四栏宽屏 + 竖屏全页 + 双 flavor + 核心链路**验收（含 ISSUE-064 六项修复真机复验） |
-| 09-28 00:3x | **当前交付 APK**（v1.1.3 / 115，phase-79） | ✅ `releases/pipoc|pipog-v1.1.3-arm64-release.apk`；同签名、`aapt2` 校验包名/版本；含 **ISSUE-056 上屏回显修复**（v2 回归）+ 四栏面板徽章口径修正；平板同签名覆盖安装后逐项复验（扩展标题/状态/widget 上屏、取消路径、停引擎清空、跨 Tab 可达） |
+| 09-28 00:3x | release APK（v1.1.3 / 115，phase-79） | ✅ `releases/pipoc|pipog-v1.1.3-arm64-release.apk`；同签名、`aapt2` 校验包名/版本；含 **ISSUE-056 上屏回显修复**（v2 回归）+ 四栏面板徽章口径修正；平板同签名覆盖安装后逐项复验（扩展标题/状态/widget 上屏、取消路径、停引擎清空、跨 Tab 可达） |
+| 09-28 01:2x | **当前交付 APK**（v1.1.4 / 116，phase-80） | ✅ `releases/pipoc|pipog-v1.1.4-arm64-release.apk`；同签名、`aapt2` 校验 `com.pipocket.pipoc|pipog` / 1.1.4 / 116；含 **A4 计数刷新**、**O10 装包目标回显**、**O2/D5 bash 可用 node**；平板真机复验：`pi remove/install` 后计数行在页面内 0↔1、确认框回显目标、bash 工具 `node -v` → `v26.4.0` |
 
 ## 5. 已知限制（实话实说）
 
@@ -88,8 +89,18 @@
   → ✅ **已修（2026-09-27 phase-77，ISSUE-064）**：装包对话框不再把 `npm:@foo/bar` 列为合法写法，
   只列 `./local/path`，并注明「npm: 不可用（引擎沙盒无 npm）」；真机对话框文案已复验。
   要让 `npm:` 真可用仍需按 §6 O8 把 npm JS 接入资产。
-- ⚠️ **装包后设置页 `packages（npm/git 包）` 计数不刷新**：本轮 `pi install` 成功后该行的 `pi list` 已显示 1 个包，但行内仍写「0 项」（未离开页面，无法区分是「CLI 操作后不重读 settings」还是「读错了键」）。属观感问题，不影响安装本身。
-- **bash 工具环境里没有 `node`**：任何依赖 node 的 skill 工具链在设备上跑不了，模型只能走 LLM fallback（ISSUE-049，修法未实施）。
+- ✅ **装包后设置页 `packages（npm/git 包）` 计数不刷新 —— 已修（2026-09-28 phase-80，v1.1.4）**：
+  平板实测坐实根因是「**CLI 操作后不重读 settings**」，不是读错键——`pi install` 成功后行仍写「0 项」，
+  切一次 Tab（触发 `_reload`）立刻变「1 项」，`pi list` 同步可见；pi 侧确实会
+  `settingsManager.setPackages(...)` 写 settings.json（`package-manager.js:636`）。
+  修法：`_runCli` 跑完补一次 `_reload()`。真机复验：`pi remove` → 行**在页面内**变 0 项；
+  `pi install`（本地包）→ 行**在页面内**变 1 项。
+- ✅ **bash 工具环境里没有 `node` —— 已修（2026-09-28 phase-80，v1.1.4，ISSUE-049/D5）**：
+  引擎 env 注入 `BASH_ENV=<support>/bash_env.sh` + `PIPOCKET_NODE_BIN=<nativeLibraryDir>/libnode.so`，
+  脚本里用 shell **函数** `node()` 转发（不用 PATH 垫片脚本——App 私有目录文件会被 SELinux 拒 exec，ISSUE-048 教训）。
+  真机复验：模型在 bash 工具里跑 `node -v` → **`v26.4.0`**（修复前是 `node: command not found`）。
+  **已知边界（如实）**：只对 bash（含 source BASH_ENV 的嵌套 bash）生效；`sh -c node …` 或
+  Python `subprocess` 直接 `execve("node")` 仍找不到，`npm`/`npx` 仍不可用（O8 未做）。
 - **后台保活依赖用户加白**：ColorOS 实测未加白时切后台约 26 秒被系统 `o-stop`（前台 Service 不豁免）；
   引擎页「后台保活」卡引导一键加白（ISSUE-050）。其他 ROM 的省电策略未逐家实测。
 - **多会话并行不支持**（pi 单 runtime）；**OAuth 订阅类登录无法 App 内完成**（PRD §6），仅展示凭证状态。
@@ -104,13 +115,13 @@
 | O12 | compact 大会话无响应根因 | ✅ **根因定性完成（phase-67，ISSUE-061）**：本地 mock 复现证明 pi 流程 697ms 无挂点；stall 在 provider 摘要请求（不吐数据/不结束），pi 每次等 `httpIdleTimeoutMs=300s`、重试 3 次 → 最坏 ≈20 分钟才报 `Summarization failed: terminated`。真机 opencode-go 上 `deepseek-v4.1-flash` 与 `qwen3.8-flash` 都复现（非模型特异）。**缓解已落地（phase-68）**：`httpIdleTimeoutMs` 接入设置页「网络」组（5 分钟默认/30s/1m/2m/禁用，重启引擎生效），可把 20 分钟级空等缩到 30s 级。**进度**：v1.0.6 真机验证已完成（phase-69）；Phase 4 诊断版 APK **已撤销**（stall 无法按需复制，phase-74 拍板不需要）。**phase-77 平板复测**：对 11 条 / 5% 的小会话发起 compact，`压缩中…` 正常且**确已计费**（$0.03→$0.04），但**结果回执 6 分钟未到**（45 轮轮询无果），App 与其余 RPC 全程正常 → **stall 在 v1.1.2 平板 + opencode-go 可复现**，非手机独有。**仍缺**：跨供应商对照（需用户录 deepseek 官方 key；设备当前只有 `opencode-go`），因此「真数字回执」依旧取不到 | ISSUE-061 |
 | O8 | 把 npm 真接上 | 未验证：`npmCommand = [<nativeLibraryDir>/libnode.so, <npm-cli.js 绝对路径>]` 理论上等价 `node npm-cli.js install <spec>`（`libnode.so` 是唯一确定可 exec 的东西）；代价是 npm 的 JS 包约 5MB 入资产 + bump `assetVersion`。**必须先真机实测**（ISSUE-048 的教训） | 2026-09-23 源码分析 |
 | O9 | ~~`pi install ./local/path` 真机验成~~ | ✅ **已关闭（2026-09-23 真机 PASS）**：包放进引擎 cwd 后用**裸相对名**输入即成功（`Installed` + `pi list` 有记录 + `pi remove` 可撤）。绕开输入法污染的办法见 `progress.md`：**别以 `/` 开头**，搜狗英文联想会把 `/` 补成它学过的路径 | 2026-09-23 实测 |
-| O10 | 装包对话框对输入法污染无防护 | 新发现：`_cliInstall()` 每次新建空 controller（代码已确认），但**粘贴/自动补全进来的内容用户未必看得见**（框只显示尾部）。建议安装前把最终 target 原样回显一次再确认 | 2026-09-23 |
+| O10 | ~~装包对话框对输入法污染无防护~~ | ✅ **已修（2026-09-28 phase-80，v1.1.4）**：`_cliInstall()` 在跑 CLI 前新增「确认安装目标」对话框，把**最终 target 原样回显**（`将对 pi 执行：install <target>`）再执行；真机复验对话框与文案均正确。原先的风险是框只显示尾部、粘贴/输入法联想灌进来的内容用户看不见 | 2026-09-23 |
 | O7 | 无障碍 TalkBack 全面覆盖、SAF 单目录授权 | 主动降级为可选 | 二期小项 / ISSUE-029 阶段 3 |
 | O6 | 崩溃自愈 kill 模拟真机回归 | 权限受限（需 debug 构建或 root） | ISSUE-031/041 |
 | O5 | ~~图片附件的模型描述实测~~ | ✅ **已关闭（2026-09-27 phase-78，平板真机）** | 造了一张**可判定探针图**（1200×800，含随机码 `VISION9197` + 蓝三角/黄方块/红圆 + 中英文短语），推入 Downloads → App ＋ → MIUI「安全访问」多选对话框（勾选 → 确定）→ chip `vision_probe.png · 32KB` → 模型 `deepseek-v4-flash-vision-exp` **三项图形与方位全对**，追问逐字母回 `V-I-S-I-O-N-9-1-9-7` 正确。**该随机码从未以文本形式进过任何会话**，故可排除「照抄历史文本」的假象（ISSUE-056 时代踩过类似误判）。两点如实记录：① 首次回答把码读成 `VISION917`（少一位），要求「逐字母」后才全对——属模型读被缩放图精度，非通道缺陷；② **不重新附图、仅追问时模型仍能看图**，说明图片随会话历史保留。证据 `_scratch/vision_probe.png`、`_scratch/o5.png` | ISSUE-028 余项 |
 | O4 | ~~fork/compact/steer 与 steering/followUp 即时生效的在线回归~~ | ✅ **已关闭（2026-09-25 phase-64，小米平板 v1.0.4，deepseek-v4.1-flash · 思考 max）**：**steer** = 让模型跑 `sleep 40` 的 bash 工具调用，中途发消息选 steer → 工具跑完打印 `SLEPT-40-DONE`，**同一次轮次内**下一次模型调用直接改口答我 steer 的内容；**followUp** = 同样造 `sleep 30` 窗口选 followUp → 本轮把 `SLEPT-30-DONE` 答完才把追问作为新一轮投递，且接住了上一轮"斯大林格勒第一"的上下文；**fork** = 用户气泡尾部「从此处分叉」→ 确认框（"将以「Run exactly…」为起点创建新分支，当前分支保留"）→ 新分支 17 条/$0.0287，原分支 25 条/$0.0382 仍在，会话列表两条并列；**compact** = 菜单「立即压缩上下文」→ 对话框（可填自定义指令）→ 回执「压缩完成」，计费一次，压缩后仍能答对压缩前的排名历史（摘要生效）。compact 的两处**效果不可观测**缺陷另立 ISSUE-060（已在 phase-66 修复并复测，结论见 O11） | ISSUE-012/013/060 |
 | O3 | ~~`ISSUE-017-D` 长时间稳定性~~ | ✅ **已关闭（2026-09-23，phase-49）**：O3 首轮实测抓到 ColorOS `o-stop` 26 秒杀进程 → ISSUE-050 修复后真机复测（加白后后台 ≈30min 存活 + force-stop 自动恢复 PASS）；分场景长测（息屏/断网 30m）用户拍板跳过 | §1、ISSUE-050 |
-| O2 | ISSUE-049「bash 无 node」`BASH_ENV` 注入 | 未实施，**必须先真机实测** | `ISSUE-049.md` |
+| O2 | ~~ISSUE-049「bash 无 node」`BASH_ENV` 注入~~ | ✅ **已实施且真机实测通过（2026-09-28 phase-80，v1.1.4）**：`BASH_ENV` + `PIPOCKET_NODE_BIN` 注入引擎 env，脚本用 shell 函数（规避 SELinux 拒 exec 私有目录文件）；模型在 bash 工具里 `node -v` → `v26.4.0`。边界：仅 bash 生效，`sh -c`/直接 execve 与 npm/npx 仍不可用 | `ISSUE-049.md` |
 | O1 | 重打 release APK 追平 HEAD | **已关闭**（§3 对账证明已同步） | 2026-09-23 |
 
 **明确不做**：Flutter 层抠包体、为上架改 SAF、引入第三方插件、多会话并行。

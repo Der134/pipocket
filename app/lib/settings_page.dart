@@ -365,6 +365,12 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// 跑一条 pi CLI 命令，结果流式刷到 [_cliLog]，跑完刷新版本号。
+  ///
+  /// ISSUE-066（A4 根因，2026-09-28 平板实测坐实）：`pi install` 成功后
+  /// `packages（npm/git 包）` 行仍显示「0 项」——**不是读错键，是 CLI 跑完不重读设置**：
+  /// 切一次 Tab 触发 `_reload()` 后立刻变「1 项」，`pi list` 同步可见。
+  /// pi 侧确实会 `settingsManager.setPackages(...)` 写 settings.json（package-manager.js:636），
+  /// 所以只需在这里补一次 [_reload]。
   Future<void> _runCli(List<String> args) async {
     if (_svc.cliRunning.value) return;
     setState(() => _cliLog = []);
@@ -377,7 +383,10 @@ class _SettingsPageState extends State<SettingsPage> {
       // 资产未装 / 已有任务在跑 —— 把原因显示在面板里，不弹窗打断
       if (mounted) setState(() => _cliLog = ['[失败] $e']);
     }
-    if (mounted) await _loadPiVersion();
+    if (mounted) {
+      await _loadPiVersion();
+      await _reload(); // ISSUE-066：install/remove 会改 settings，计数行要立刻跟上
+    }
   }
 
   /// 弹输入框问安装目标（包名 / git URL / 本地路径都交给 pi 自己判断）。
@@ -415,6 +424,25 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
     if (target == null || target.isEmpty) return;
+    // ISSUE-066 / O10：输入框是单行、只显示尾部，粘贴或输入法联想灌进来的内容
+    // 用户未必看得见（2026-09-23 真机被搜狗把剪贴板补进了行首）。执行前把
+    // **最终 target 原样回显**再确认一次。
+    if (!mounted) return;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('确认安装目标', style: TextStyle(fontSize: 16)),
+        content: Text('将对 pi 执行：\n\ninstall $target',
+            style: const TextStyle(fontSize: 13.5)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true), child: const Text('确认安装')),
+        ],
+      ),
+    );
+    if (go != true) return;
     await _runCli(['install', target]);
   }
 

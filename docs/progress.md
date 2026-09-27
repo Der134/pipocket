@@ -1505,5 +1505,50 @@ setTitle / set_editor_text / confirm 取消路径 / setStatus+setWidget 清除**
 - v1.1.3（115）双 flavor：`dart analyze` 零问题；同签名 `450abf95…10b556` 覆盖安装；`releases/pipoc|pipog-v1.1.3-arm64-release.apk`。
 - 设备收尾：删除夹具登记与 `/sdcard/pipocket-ext/`、重启引擎回到「未配置扩展」；`screen_off_timeout`/自动旋转复位。
 
+## phase-80（2026-09-28 00:5x–01:3x，平板端）三件剩余项收尾：A4 计数刷新 / O10 装包回显 / O2·D5 bash 可用 node（v1.1.4）
+
+> 继续清 acceptance 未闭环清单里**能在平板验**的三项，全部真机闭环。
+
+### A4：装包后 `packages` 计数不刷新 —— 根因坐实并修复
+
+- 真机复现：`pi install pipocket-pkg-probe`（本地包）→ CLI 回 `Installed`（退出码 0），
+  但设置页 `packages（npm/git 包）` 行**仍写「0 项」**。
+- 判据设计：**不离开页面**看一次 → 切 Tab（触发 phase-76 的 `activeTab → _reload`）再回来看 →
+  **立刻变「1 项」**，同时 `pi list` 也列出该包 → 结论是「**CLI 跑完不重读设置**」，与键无关。
+  源码侧佐证：pi 的 `package-manager.js:636/645/662` 走 `settingsManager.setPackages(...)`，
+  写的正是 App 读的 `settings.json.packages`。
+- 修法：`settings_page.dart` 的 `_runCli` 跑完补 `await _reload()`。
+- 复验（同一页面内）：`pi remove` → 行 0 项；`pi install` → 行 1 项；`pi list` → `No packages installed.`（清理后）。
+
+### O10：装包对话框输入法污染防护
+
+- `_cliInstall()` 在真正执行 CLI 前新增「确认安装目标」对话框，把**最终 target 原样回显**
+  （`将对 pi 执行：install <target>`）再执行。真机复验：对话框与回显文案正确，
+  确认后正常走 `pi install`。
+
+### O2 / D5：bash 工具里没有 `node` —— 实施 + 真机判据
+
+- 前置查实（解包 `pi.tgz` 读源码，不再"想当然"）：bash 工具是
+  `spawn(shell, ['-c', cmd], {env: {...process.env, PATH}})`（`utils/shell.js` `getShellEnv`
+  + `tools/bash.js`），**`bash -c` 是非交互 shell → 会 source `$BASH_ENV`**；
+  且 `getShellEnv` 直接透传 `process.env`，所以引擎 env 注入即可，不改 pi 一行。
+- 实现（`engine_service.dart`）：启动时写 `<support>/bash_env.sh`，env 注入 `BASH_ENV` +
+  `PIPOCKET_NODE_BIN=<nativeLibraryDir>/libnode.so`；脚本用 **shell 函数**转发（`node() { "$PIPOCKET_NODE_BIN" "$@"; }`），
+  **不做 PATH 垫片脚本**——App 私有目录文件会被 SELinux 拒 exec（ISSUE-048 教训）；也不用 `exec`（否则同会话第二次调用就换掉了 shell）。
+- 真机判据：模型在 bash 工具里跑 `node -v` → **`v26.4.0`**（修复前 `node: command not found`）✅
+- 如实记录的边界：仅 bash（含嵌套）生效；`sh -c node …`／Python `subprocess` 直接 execve 仍找不到；
+  `npm`/`npx` 仍不可用（O8 未做）；`which node` 会说找不到（函数不在 PATH）。
+
+### 交付与收尾
+
+- v1.1.4（116）双 flavor：`dart analyze` 零问题、`run-logic-tests` 18/18、`check-engine-libs` 22 ELF；
+  同签名 `450abf95…10b556` 覆盖安装；`releases/pipoc|pipog-v1.1.4-arm64-release.apk`。
+- 设备收尾：卸载探针包（`pi list` → `No packages installed.`）、删除探针目录与 D5 测试会话、
+  `screen_off_timeout`/自动旋转复位；设备回到「1 条真实会话 + 引擎运行中」。
+- ⚠️ 过程记录：本轮一次误编辑把 `engine_service.dart` 的文档注释与下一行方法签名并成了一行
+  （注释吞掉签名）→ analyze 报 161 个错、两个 flavor 构建全失败；已定位修复并复验
+  （`dart analyze` 零问题后才继续构建）。
+
+
 
 

@@ -53,6 +53,24 @@ node 真身在 `nativeLibraryDir/libnode.so`（jniLibs 落盘），既不在 PAT
 走非交互 bash（需实测）；`node()` 函数与 `which node` 的兼容性（函数不在 PATH，
 `which` 找不到，但直接调用可以）。
 
+> ✅ **已实施并真机实测通过（2026-09-28 phase-80，v1.1.4）**——上述思路基本照做，
+> 两处按实测修正：
+> 1. **`exec` 改成不带 exec 的转发**（`node() { "$PIPOCKET_NODE_BIN" "$@"; }`）：
+>    用 `exec` 的话，同一个 bash 会话里第二次调用 `node` 就没机会了（第一次就把 shell 换掉了）。
+> 2. **不要 `which`/PATH 垫片**：确认了 App 私有目录文件会被 SELinux 拒 exec（ISSUE-048 教训），
+>    所以只走「source 进来的函数」这条路，PATH 里不放任何东西。
+>
+> 落地（`engine_service.dart`）：启动引擎时写 `<support>/bash_env.sh`，env 注入
+> `BASH_ENV` + `PIPOCKET_NODE_BIN=<nativeLibraryDir>/libnode.so`。前置疑问也顺带查实：
+> pi 的 bash 工具是 `spawn(shell, ['-c', cmd], {env: {...process.env, PATH}})`（`utils/shell.js`
+> 的 `getShellEnv` + `tools/bash.js`），**`bash -c` 正是非交互 shell**，所以 BASH_ENV 会被 source。
+>
+> 真机判据：模型在 bash 工具里跑 `node -v` → **`v26.4.0`**（修复前 `node: command not found`）。
+> **已知边界（如实）**：只对 bash（含嵌套 bash）生效；`sh -c node …` 或 Python `subprocess`
+> 直接 `execve("node")` 仍找不到；`npm`/`npx` 仍不可用（见 O8，npm JS 未入资产）；
+> `which node` 会说找不到（函数不在 PATH 上）。
+
+
 **为什么这次没顺手修**：ISSUE-048 刚吃了"想当然"的亏（wrapper 脚本 exec 被
 SELinux 拒），BASH_ENV 同样是"看起来能行"的方案，必须真机实测 + 单元测试，
 不宜在验收任务里夹带。

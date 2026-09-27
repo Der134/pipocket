@@ -164,6 +164,35 @@ class EngineService {
     }
   }
 
+  /// ISSUE-049 / D5：写 bash 工具的 `BASH_ENV` 引导脚本，把内嵌 node 暴露出去。
+  ///
+  /// 背景（ISSUE-049 真机实测）：bash 工具环境里 `node: command not found`，
+  /// 依赖 node 的 skill 工具链在设备上只能走 LLM fallback。
+  /// pi 的 bash 工具是 `spawn(shell, ['-c', cmd], { env: {...process.env, PATH} })`
+  /// （`pi-apk/dist/utils/shell.js` 的 `getShellEnv` + `tools/bash.js` 的 spawn），
+  /// 而 `bash -c` 是**非交互** shell → 会 source `$BASH_ENV`：
+  /// 所以引擎 env 里注入 BASH_ENV 就够，不改 pi 一行代码。
+  ///
+  /// 为什么定义**函数**而不是放一个名为 `node` 的 PATH 垫片脚本：
+  /// App 私有目录里的文件会被 SELinux 拒 exec（ISSUE-048 的 NO-GO 教训），
+  /// 而 shell 函数不需要 exec 任何私有文件，只用 nativeLibraryDir 里那个
+  /// 本来就可执行的 `libnode.so`。
+  ///
+  /// 已知边界（如实）：只对 bash（含 BASH_ENV 的嵌套 bash）生效；
+  /// skill 若用 `sh -c node …` 或 Python subprocess 直接 execve("node") 仍找不到。
+  String _writeBashEnv(String supportPath) {
+    final f = File('$supportPath/bash_env.sh');
+    f.writeAsStringSync(r'''
+# PiPocket 自动生成（每次启动引擎覆写，手改无效）：把内嵌 node 暴露给 bash 工具。
+# 对应 ISSUE-049 / D5；$PIPOCKET_NODE_BIN 由引擎 env 注入（nativeLibraryDir/libnode.so）。
+if [ -n "${PIPOCKET_NODE_BIN:-}" ] && [ -x "$PIPOCKET_NODE_BIN" ]; then
+  node() { "$PIPOCKET_NODE_BIN" "$@"; }
+  export -f node 2>/dev/null || true
+fi
+''', flush: true);
+    return f.path;
+  }
+
   /// 启动 pi（幂等：已运行则直接返回）。
   /// 成功后自动拉起前台 Service，在通知栏显示"Pi 引擎运行中"，
   /// 告知系统不要杀这个进程。
@@ -208,6 +237,7 @@ class EngineService {
       Directory(_home!).createSync(recursive: true);
       await EngineSetup.ensureLibs(); // bash 链新增库也在此补齐（幂等）
       await _ensureShellPath(nativeDir);
+      final bashEnv = _writeBashEnv(support.path);
       // ISSUE-013：App 侧引擎启动参数（设置页「启动参数」类，重启引擎生效）
       final extra = await _readEngineArgs(support.path);
       final extraArgs = <String>[
@@ -239,6 +269,10 @@ class EngineService {
           'OPENSSL_CONF': '/dev/null',
           'HOME': support.path,
           'PI_CODING_AGENT_DIR': _home!,
+          // ISSUE-049 / D5：bash 工具里 `node: command not found` → 依赖 node 的
+          // skill 工具链只能走 LLM fallback。见 _writeBashEnv 的说明。
+          'BASH_ENV': bashEnv,
+          'PIPOCKET_NODE_BIN': _nodeBin!,
           ...extraEnv,
         },
       );

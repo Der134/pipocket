@@ -1,13 +1,13 @@
 # PiPocket 安装指南
 
-> 版本：v1.1.2（114）（B1 纯本机架构，双风格两个 APK：PiPoC / PiPoG，无需电脑、无需 Termux）
+> 版本：v1.1.4（116）（B1 纯本机架构，双风格两个 APK：PiPoC / PiPoG，无需电脑、无需 Termux）
 > 更新日期：2026-09-27
 
 ## 1. 交付物
 
 | 项 | 说明 |
 |----|------|
-| 安装包 | `releases/pipoc-v1.1.2-arm64-release.apk`（PiPoC 暖白，70,352,809 B）/ `releases/pipog-v1.1.2-arm64-release.apk`（PiPoG 深色，70,340,993 B），均已签名；上一版 v1.1.1 / v1.1.0 同名保留；开发期自行构建 `app-<flavor>-debug.apk` |
+| 安装包 | `releases/pipoc-v1.1.4-arm64-release.apk`（PiPoC 暖白，70,355,977 B）/ `releases/pipog-v1.1.4-arm64-release.apk`（PiPoG 深色，70,343,945 B），均已签名；上一版 v1.1.3 / v1.1.1 / v1.1.0 同名保留；开发期自行构建 `app-<flavor>-debug.apk` |
 | 包名 | `com.pipocket.pipoc`（PiPoC）/ `com.pipocket.pipog`（PiPoG）——两个独立 App，可同时安装、数据互不相通 |
 | 签名 | 两个 APK 为同一自签名证书 CN=PiPocket（SHA-256 `450abf95…10b556`），故可同签名覆盖升级、保留数据；keystore 在 `releases/pipocket-release.keystore`（已 gitignore，**务必自行备份**，丢失将无法覆盖升级） |
 | 体积 | 内嵌 node 26.4.0 ARM64 引擎 + pi 0.87.1（资产 assetVersion 5）+ bash 工具链 |

@@ -193,5 +193,5 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   /// ISSUE-064：版本号只在这里硬编码一处，必须与 `app/pubspec.yaml` 的 version 同步。
   /// 此前停在 v1.1.0 而 pubspec 已 1.1.1——手机端看不出来（iconOnly 无版本位），
   /// 平板/四栏 rail 底部会显示陈旧版本，是 phase-76 漏掉的平板专有回归。
-  static const _version = 'v1.1.3';
+  static const _version = 'v1.1.4';
 }

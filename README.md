@@ -35,8 +35,8 @@
 ## 2. 三步上手
 
 ```text
-1. 安装 releases/pipoc-v1.1.2-arm64-release.apk（67.1MB，arm64-v8a，Android 7.0+）
-   （深色风格装 pipog-v1.1.2-arm64-release.apk；两者可共存、数据独立）
+1. 安装 releases/pipoc-v1.1.4-arm64-release.apk（67.1MB，arm64-v8a，Android 7.0+）
+   （深色风格装 pipog-v1.1.4-arm64-release.apk；两者可共存、数据独立）
 2. 引擎页：点「安装引擎资产」→「启动引擎」；设置 → 供应商凭证里录一家 API Key
 3. 聊天页：新建会话 → 提问 → 看工具调用跑起来
 ```
