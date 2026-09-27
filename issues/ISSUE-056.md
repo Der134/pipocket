@@ -210,8 +210,11 @@ RPC 模式下 `ctx.mode == "rpc"` 且 `ctx.hasUI == true`（dialog 与 fire-and-
 - **零 token 实证**：全程上下文 0.00% · $0.0000 · 0 条 —— 符合 PRD §0。
 - 未做（留下轮）：D12-13 设置页扩展文件区/禁用开关、D15 信任弹窗、`/` 自动补全 UI、setTitle 专卡、
   值导入扩展的包别名 shim、平板侧回归（设备已带走）。
-  （2026-09-27 状态：D12-13/D15/`/` 补全已在 phase-61/62 落地；**setTitle 专卡**与
-  `setStatus/setWidget` 回显在 v1.1.3 修复；值导入 shim 与下面的新项仍未做。）
+  （2026-09-27 状态核对：D12-13/D15/`/` 补全已在 phase-61/62 落地；**值导入包别名 shim 也已随
+  phase-61 的 assetVersion 5 进资产**——`pi.tgz` 里 `pi-apk/node_modules/@earendil-works/pi-coding-agent/`
+  有 `index.js` / `index.d.ts` / `package.json`，本条属文档漏更新，非未做；**setTitle 专卡**与
+  `setStatus/setWidget` 回显在 v1.1.3 修复。真正剩下的只有「未答完时停引擎」这条真机不可达项与
+  本文末尾的新项。）
 
 ## phase-79（2026-09-27/28，平板 25053RP5CC，v1.1.2→v1.1.3）逐项补验 + **v2 回归修复**
 
