@@ -1419,5 +1419,46 @@ description=**SwipeUpClean**；16:12:16 与 16:51:58 reason=16（**PACKAGE UPDAT
 
 - ISSUE-061 跨供应商对照（**缺 deepseek 官方 key**，设备凭证只有 `opencode-go`）；T6 架构去重；
   T4/T9 规格偏差；O8（把 npm 真接上，需 npm JS 入资产 + bump assetVersion）；O2/D5（bash 无 node 的
-  `BASH_ENV` 注入）；O10（装包对话框输入法污染防护）；O5（图片附件模型描述实测）。
+  `BASH_ENV` 注入）；O10（装包对话框输入法污染防护）。（O5 图片附件实测随后在 phase-78 补做 PASS。）
+
+## phase-78（2026-09-27 23:35–23:55，平板端）补做 O5 图片附件模型描述实测 + `/` 命令条复核（PASS）
+
+> 承 phase-77「本轮明确不做」里的 O5——图片附件的**模型描述**自 phase-35 起一直挂着「待用户日常实测」。
+> 设备 = 小米平板 25053RP5CC，PiPoC v1.1.2（114），模型 `opencode-go/deepseek-v4-flash-vision-exp`。
+
+### 方法：为什么自己造图（判据必须客观）
+
+随手截一张图当判据是不行的——模型完全可能照抄会话历史里的文本、「装作在看图」。所以用
+`_scratch/make_vision_probe.py`（Pillow）生成 1200×800 探针图，放三段**相互独立、且从未以文本进过任何会话**的信息：
+① 随机码 `VISION9197`（本机 `Get-Random` 现场生成）；② 三个几何图形（蓝三角/左上、黄方块/居中、红圆/右下）；
+③ 中英文短语（`紫罗兰色的猫`、`7 个方块`）。推入 `/sdcard/Download/` 并触发媒体扫描。
+
+### 结果（PASS）
+
+| 步骤 | 结果 |
+|---|---|
+| ＋ 附件入口 | 打开 MIUI「安全访问」**多选对话框**（不是全屏 SAF）：勾选文件后还要再点「确定」才返回 ✅ |
+| 回到 App | chip 显示 `vision_probe.png · 32KB`；会话标题带前缀`（附件：图片 vision_probe.png，已作为视觉输入）` ✅ |
+| 提问一 | 模型回 `Blue triangle (top-left)` / `Yellow square (center)` / `Red circle (bottom-right)`——**三项图形与方位全对**；随机码读成 `VISION917`（少一位） |
+| 提问二（**不重新附图**） | 逐字母回 `V-I-S-I-O-N-9-1-9-7`，**完全正确** → 既证明图片内容确实进了模型，也说明**图片随会话历史保留**、追问不必重发 |
+
+### 如实记录（不含糊）
+
+- 首次把 10 位码读成 9 位，要求「逐字母」后才全对 → 属**模型对图的 OCR 精度**，非通道缺陷
+  （App 侧 `images.autoResize` 上限 2000×2000，本图 1200×800 不触发缩放）。
+- 模型未回答「中文短语」那半句（只答了逐字母部分）——记为观感问题，不影响判据。
+- 脚手架认知修正：MIUI 这个 picker **点行只是勾选**，必须再点「确定」；本轮前两次「点了没反应」是这个原因，
+  不是 App 没收到回调。
+
+### 顺带复核：`/` 命令条（平板首次验）
+
+- 输入 `/` → 补全条渲染 `/cd <目录>` `/pwd` `/ws` `/help`；执行 `/pwd` → 回显
+  「当前工作区：/storage/emulated/0/pi agent/default（引擎正在运行…）」，消息数不增、`pi` 进程 PID 不变
+  → **零 token 本地命令在平板成立** ✅
+
+### 收尾
+
+- 删除本轮视觉测试会话；移除推入的 `/sdcard/Download/vision_probe.png`；设备回到「1 条真实会话 + 引擎运行中」。
+- 本轮**无代码改动**，闸门沿用 phase-77：`dart analyze` 零问题 / `run-logic-tests` 18/18 / `check-engine-libs` 22 ELF。
+
 

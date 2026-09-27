@@ -2,8 +2,8 @@
 
 > 逐条 PASS/FAIL。真机：Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36，serial 02888C1205441540）
 > 与 OPPO PMA110（3B1647011PA00000，Android 16 / ColorOS，360dp 手机）。
-> 更新日期：**2026-09-27**，同步到 **phase-77**（ISSUE-063 手机 v1.1.1、ISSUE-064 平板四栏专有缺陷
-> 修复 + 四栏宽屏真机验收；ISSUE-061 compact stall 在平板复现）。
+> 更新日期：**2026-09-27**，同步到 **phase-78**（ISSUE-063 手机 v1.1.1、ISSUE-064 平板四栏专有缺陷
+> 修复 + 四栏宽屏真机验收；ISSUE-061 compact stall 在平板复现；**O5 图片附件模型描述实测关闭**）。
 > 本文件只记**验收结论**；逐 phase 的过程叙述与真机验收明细在 `docs/progress.md`。
 
 ## 1. 主线闸门（B1 纯本机架构，ISSUE-017~021）
@@ -30,7 +30,7 @@
 | P3 聊天页 | 流式渲染 / 发送 / 停止 / 模型与思考双 chip / 用量费用条 | ✅ PASS | phase-09/10，打字机与平滑跟随由 phase-30（ISSUE-025）补强；顶栏长模型名重排（ISSUE-063）后手机竖/横屏 phase-76 复验 PASS |
 | P3 聊天页 | 工具调用折叠卡显示实时输出 | ✅ PASS | **phase-44 才是真 PASS**（见 §1 ISSUE-021 修正）；按 `toolCallId` 精确回填 |
 | P3 聊天页 | steer/followUp 询问、立即压缩、长按分叉 | ✅ PASS（compact 收益不可证） | 在线回归 phase-64 PASS（§6 O4）；**手机端 steer 弹窗/投递 phase-76 复验 PASS**（并修掉 v2 发送入口丢失，ISSUE-063）；compact 回执具体数字与上下文占位为 phase-66（ISSUE-060），**压缩收益不可证**见 §6 O11 |
-| P3 聊天页 | 附件：文本内联 + 图片 base64 + PDF/Office 明确拒绝 | ✅ 文本通道 PASS | phase-35（ISSUE-028）真机端到端 PASS；**手机 SAF → 内联 → 模型 phase-76 复验 PASS**；图片的**模型描述实测**未做（§6 O5） |
+| P3 聊天页 | 附件：文本内联 + 图片 base64 + PDF/Office 明确拒绝 | ✅ **全通道 PASS** | phase-35（ISSUE-028）真机端到端 PASS；**手机 SAF → 内联 → 模型 phase-76 复验 PASS**；**图片的模型描述 phase-78 平板实测 PASS**（小米平板：SAF 选 1200×800 探针图 → chip `vision_probe.png · 32KB` → `deepseek-v4-flash-vision-exp` 正确报出「蓝三角（左上）/ 黄方块（居中）/ 红圆（右下）」与逐字母 `V-I-S-I-O-N-9-1-9-7`；见 §6 O5） |
 | P3 聊天页 | 本地命令 `/cd /pwd /ws /help` | ✅ PASS | phase-28（ISSUE-029 阶段 2） |
 | P3 聊天页 | 复制最后回复 / 连通性自检 | ✅ PASS | phase-35（ISSUE-037/039），自检 0.9s 回复 OK |
 | P4 设置页 | PRD §5 全部 42 项映射（12 分组，无空白项） | ✅ PASS | phase-15（ISSUE-013）+ `engine_args.json` 启动参数机制，真机验证 |
@@ -104,7 +104,7 @@
 | O10 | 装包对话框对输入法污染无防护 | 新发现：`_cliInstall()` 每次新建空 controller（代码已确认），但**粘贴/自动补全进来的内容用户未必看得见**（框只显示尾部）。建议安装前把最终 target 原样回显一次再确认 | 2026-09-23 |
 | O7 | 无障碍 TalkBack 全面覆盖、SAF 单目录授权 | 主动降级为可选 | 二期小项 / ISSUE-029 阶段 3 |
 | O6 | 崩溃自愈 kill 模拟真机回归 | 权限受限（需 debug 构建或 root） | ISSUE-031/041 |
-| O5 | 图片附件的模型描述实测 | 待用户日常使用 | ISSUE-028 余项 |
+| O5 | ~~图片附件的模型描述实测~~ | ✅ **已关闭（2026-09-27 phase-78，平板真机）** | 造了一张**可判定探针图**（1200×800，含随机码 `VISION9197` + 蓝三角/黄方块/红圆 + 中英文短语），推入 Downloads → App ＋ → MIUI「安全访问」多选对话框（勾选 → 确定）→ chip `vision_probe.png · 32KB` → 模型 `deepseek-v4-flash-vision-exp` **三项图形与方位全对**，追问逐字母回 `V-I-S-I-O-N-9-1-9-7` 正确。**该随机码从未以文本形式进过任何会话**，故可排除「照抄历史文本」的假象（ISSUE-056 时代踩过类似误判）。两点如实记录：① 首次回答把码读成 `VISION917`（少一位），要求「逐字母」后才全对——属模型读被缩放图精度，非通道缺陷；② **不重新附图、仅追问时模型仍能看图**，说明图片随会话历史保留。证据 `_scratch/vision_probe.png`、`_scratch/o5.png` | ISSUE-028 余项 |
 | O4 | ~~fork/compact/steer 与 steering/followUp 即时生效的在线回归~~ | ✅ **已关闭（2026-09-25 phase-64，小米平板 v1.0.4，deepseek-v4.1-flash · 思考 max）**：**steer** = 让模型跑 `sleep 40` 的 bash 工具调用，中途发消息选 steer → 工具跑完打印 `SLEPT-40-DONE`，**同一次轮次内**下一次模型调用直接改口答我 steer 的内容；**followUp** = 同样造 `sleep 30` 窗口选 followUp → 本轮把 `SLEPT-30-DONE` 答完才把追问作为新一轮投递，且接住了上一轮"斯大林格勒第一"的上下文；**fork** = 用户气泡尾部「从此处分叉」→ 确认框（"将以「Run exactly…」为起点创建新分支，当前分支保留"）→ 新分支 17 条/$0.0287，原分支 25 条/$0.0382 仍在，会话列表两条并列；**compact** = 菜单「立即压缩上下文」→ 对话框（可填自定义指令）→ 回执「压缩完成」，计费一次，压缩后仍能答对压缩前的排名历史（摘要生效）。compact 的两处**效果不可观测**缺陷另立 ISSUE-060（已在 phase-66 修复并复测，结论见 O11） | ISSUE-012/013/060 |
 | O3 | ~~`ISSUE-017-D` 长时间稳定性~~ | ✅ **已关闭（2026-09-23，phase-49）**：O3 首轮实测抓到 ColorOS `o-stop` 26 秒杀进程 → ISSUE-050 修复后真机复测（加白后后台 ≈30min 存活 + force-stop 自动恢复 PASS）；分场景长测（息屏/断网 30m）用户拍板跳过 | §1、ISSUE-050 |
 | O2 | ISSUE-049「bash 无 node」`BASH_ENV` 注入 | 未实施，**必须先真机实测** | `ISSUE-049.md` |
