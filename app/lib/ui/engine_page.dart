@@ -130,6 +130,10 @@ class EngineViewModel extends ChangeNotifier {
       final secs = sp.getDouble('engine.lastSelfTestSec');
       if (secs != null) {
         engineSelfTestReceipt.value = '上次自检 ${secs.toStringAsFixed(1)}s ✓';
+        // 手机旋转会跨密度重建引擎页 → 新 VM 只能靠监听拿回执，而 ValueNotifier
+        // 赋**同一个值不会通知**：回执随即从 hero 副标题消失，且转回来也不恢复，
+        // 必须重启 App 才回来（phase-81 真机复现）。这里补一次本 VM 的同步。
+        _onReceipt();
       }
     } catch (_) {}
   }

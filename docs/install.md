@@ -1,18 +1,18 @@
 # PiPocket 安装指南
 
-> 版本：v1.1.4（116）（B1 纯本机架构，双风格两个 APK：PiPoC / PiPoG，无需电脑、无需 Termux）
-> 更新日期：2026-09-27
+> 版本：**v1.1.5（117）**（B1 纯本机架构，双风格两个 APK：PiPoC / PiPoG，无需电脑、无需 Termux）
+> 更新日期：**2026-09-28**
 
 ## 1. 交付物
 
 | 项 | 说明 |
 |----|------|
-| 安装包 | `releases/pipoc-v1.1.4-arm64-release.apk`（PiPoC 暖白，70,355,977 B）/ `releases/pipog-v1.1.4-arm64-release.apk`（PiPoG 深色，70,343,945 B），均已签名；上一版 v1.1.3 / v1.1.1 / v1.1.0 同名保留；开发期自行构建 `app-<flavor>-debug.apk` |
+| 安装包 | `releases/pipoc-v1.1.5-arm64-release.apk`（PiPoC 暖白，70,355,989 B，sha256 `F799C745…A1A49`）/ `releases/pipog-v1.1.5-arm64-release.apk`（PiPoG 深色，70,343,989 B，sha256 `85656A85…81EA`），均已签名；上一版 v1.1.4 / v1.1.3 / v1.1.2 / v1.1.1 / v1.1.0 同名保留；开发期自行构建 `app-<flavor>-debug.apk` |
 | 包名 | `com.pipocket.pipoc`（PiPoC）/ `com.pipocket.pipog`（PiPoG）——两个独立 App，可同时安装、数据互不相通 |
-| 签名 | 两个 APK 为同一自签名证书 CN=PiPocket（SHA-256 `450abf95…10b556`），故可同签名覆盖升级、保留数据；keystore 在 `releases/pipocket-release.keystore`（已 gitignore，**务必自行备份**，丢失将无法覆盖升级） |
-| 体积 | 内嵌 node 26.4.0 ARM64 引擎 + pi 0.87.1（资产 assetVersion 5）+ bash 工具链 |
+| 签名 | 两个 APK 为同一自签名证书 CN=PiPocket（SHA-256 `450abf95…10b556`，与 v1.1.4/v1.1.1 一致），故可同签名覆盖升级、保留数据；keystore 在 `releases/pipocket-release.keystore`（已 gitignore，**务必自行备份**，丢失将无法覆盖升级） |
+| 体积 | 内嵌 node 26.4.0 ARM64 引擎 + pi 0.87.1（资产 assetVersion 5）+ bash 工具链；v1.1.5 含「旋转丢引擎页回执」修复（ISSUE-067） |
 | 系统要求 | Android 7.0（API 24 / minSdk 24）及以上，仅 arm64-v8a（targetSdk 36） |
-| 目标设备 | Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36）+ OPPO 手机端 360dp 窄屏（Android 16 / ColorOS 16）实测通过 |
+| 目标设备 | Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36）+ OPPO PMA110 手机端 **360×792dp** 窄屏（Android 16 / ColorOS 16）实测通过（v1.1.5 双 flavor 覆盖安装、会话与凭证保留） |
 
 > ⚠️ debug 与 release 签名不同，**不能互相覆盖安装**。从 debug 换 release 需先卸载
 > （会清空 App 私有数据：API Key、会话记录），重装后重新录入 key。
@@ -22,15 +22,30 @@
 ### 2.1 adb 安装（推荐，开发/验收用）
 
 ```powershell
-# 多台设备同时连接时必须指定 serial（目标机：Xiaomi 02888C1205441540）
-adb -s 02888C1205441540 install -r releases/pipoc-v1.1.1-arm64-release.apk   # PiPoC（暖白）
-adb -s 02888C1205441540 install -r releases/pipog-v1.1.1-arm64-release.apk   # PiPoG（深色）
+# 多台设备同时连接时必须指定 serial
+#   小米平板：02888C1205441540     OPPO 手机：3B1647011PA00000
+adb -s 02888C1205441540 install -r releases/pipoc-v1.1.5-arm64-release.apk   # PiPoC（暖白）
+adb -s 02888C1205441540 install -r releases/pipog-v1.1.5-arm64-release.apk   # PiPoG（深色）
+
+adb -s 3B1647011PA00000 install -r releases/pipoc-v1.1.5-arm64-release.apk   # 手机同理
 
 # 开发期 debug 包（`flutter build apk --debug --flavor pipoc|pipog`）：
 adb -s 02888C1205441540 install -r app/build/app/outputs/flutter-apk/app-pipoc-debug.apk
 ```
 
-### 2.2 手动安装
+### 2.2 从源码构建（可选）
+
+```powershell
+# ⚠️ 必须先钉 JDK 22：PATH 上的 Oracle JDK 27 会打断 Gradle 的 jlink/JdkImageTransform，
+#    两个 flavor 都会构建失败（横幅只给一段 AGP 提示，容易误判）。phase-81 交付轮踩过。
+$env:JAVA_HOME="C:\Program Files\Java\jdk-22"
+cd app
+flutter build apk --release --flavor pipoc --target-platform=android-arm64   # PiPoC
+flutter build apk --release --flavor pipog --target-platform=android-arm64   # PiPoG
+# 产物：build/app/outputs/flutter-apk/app-<flavor>-release.apk（约 67MB）
+```
+
+### 2.3 手动安装
 
 把 APK 拷贝到手机/平板，文件管理器点击安装（要哪个风格就拷哪个，两者可同时安装）。首次安装需允许「安装未知来源应用」。
 

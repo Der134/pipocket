@@ -27,9 +27,17 @@ android/
 # 静态分析（不依赖 flutter CLI 的 git 检查）
 <F:\flutter-sdk>\bin\cache\dart-sdk\bin\dart.exe analyze
 
-# 运行 / 构建（多设备时必须指定 serial）
+# 运行（多设备时必须指定 serial）
 flutter run -d <serial>
-flutter build apk --release --target-platform=android-arm64
+```
+
+```powershell
+# release 构建：v2 起 --flavor 必填（两个独立 App），且必须先钉 JDK 22——
+# PATH 上的 Oracle JDK 27 会打断 Gradle 的 jlink/JdkImageTransform，两个 flavor 都会失败。
+$env:JAVA_HOME="C:\Program Files\Java\jdk-22"
+flutter build apk --release --flavor pipoc --target-platform=android-arm64   # PiPoC 暖白
+flutter build apk --release --flavor pipog --target-platform=android-arm64   # PiPoG 深色
+# 产物：build/app/outputs/flutter-apk/app-<flavor>-release.apk（约 67MB）
 ```
 
 ## 几个约定

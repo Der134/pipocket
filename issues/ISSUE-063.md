@@ -84,6 +84,20 @@
   设置数值行不碰撞、流式 steer 弹窗 + 同轮投递全部 PASS；同时抓到并修掉 6 项**平板专有**缺陷
   （rail 版本号陈旧 / 菜单锚点按整窗 / 旋转丢 ChatPage 状态 / 面板按钮长回执 overflow /
   自检失败仍记假 ✓ / 面板长路径静默裁切），见 `ISSUE-064.md`。
-- 手机当前会话被切到 `deepseek-v4-flash-vision-exp`（空会话）；原 `kimi-k2.6` 不在
-  当前 `get_available_models` 列表里，无法从 picker 切回——属引擎模型列表状态，非 UI 缺陷。
+- **[原判，2026-09-27 记录，已被 phase-81 更正]** 手机当前会话被切到 `deepseek-v4-flash-vision-exp`
+  （空会话）；原 `kimi-k2.6` 不在当前 `get_available_models` 列表里，无法从 picker 切回
+  ——当时的定性是「属引擎模型列表状态，非 UI 缺陷」。
+  → ⚠️ **原判作废：这是「没滚到底」的可见性假象（2026-09-28 phase-81 真机更正）**。
+  phase-81 手机实测（OPPO PMA110，v1.1.4/116 与 v1.1.5/117）逐屏 dump 模型 picker 到底：
+  `get_available_models` 共 **32 项、全部 `opencode-go/*`**，`opencode-go/kimi-k2.6` 按目录序是
+  **第 13 行**，而手机竖屏**单屏只显示 7 行** → 它在第 3 屏，上一轮把它当成了「不在列表里」。
+  本轮已**实际选中切回**：顶栏 chip 变回 `opencode-go · kimi-k2.6`，占位文案 `引擎已就绪：kimi-k2.6 · off`。
+  证据 `_scratch/ph/ph09b_d8_picker_screen01..14.xml`、`ph09b_d8_picker_screens.txt`、
+  `ph09b_d8_picker_models.txt`（去重 32 行，`providers: {'opencode-go': 32}`）、
+  `ph09c_d8_picker_kimi_visible.png`、`ph09d_d8_after_switch_kimi.png/.xml`。
+  **局限（如实）**：release 无 run-as，拿不到 `get_available_models` 的**原始 JSON 报文**；
+  上述「原始证据」是 UI 逐屏 dump（该 UI 是 RPC 返回项的忠实投影，代码路径 `chat_page.dart:468-529`）
+  + 诊断包输入侧快照（`ph18_diagnostics_pipoc.txt`）互证。详见 `docs/progress.md` phase-81 段的「D8 更正」。
 - E2E 产生少量真实模型调用（约 5–6 次 flash 级调用，合计 <$0.01）。
+- **新增（2026-09-28 phase-81 手机真机发现并修复）**：旋转后引擎页「上次自检」回执丢失、
+  转回不恢复 → 见 `issues/ISSUE-067.md`（属 ISSUE-064「跨密度重建丢状态」同族，v1.1.5/117 复验 PASS）。

@@ -35,11 +35,15 @@
 ## 2. 三步上手
 
 ```text
-1. 安装 releases/pipoc-v1.1.4-arm64-release.apk（67.1MB，arm64-v8a，Android 7.0+）
-   （深色风格装 pipog-v1.1.4-arm64-release.apk；两者可共存、数据独立）
+1. 安装 releases/pipoc-v1.1.5-arm64-release.apk（67.1MB，arm64-v8a，Android 7.0+）
+   （深色风格装 pipog-v1.1.5-arm64-release.apk；两者可共存、数据独立）
 2. 引擎页：点「安装引擎资产」→「启动引擎」；设置 → 供应商凭证里录一家 API Key
 3. 聊天页：新建会话 → 提问 → 看工具调用跑起来
 ```
+
+> 当前交付 **v1.1.5 (117)** 双 flavor（同签名 `450abf95…10b556`，可覆盖升级、数据保留）；
+> 手机（OPPO PMA110 360×792dp）与平板（Xiaomi Pad 7S Pro）均已真机复验，验收明细见
+> [`docs/acceptance.md`](docs/acceptance.md) 与 [`docs/progress.md`](docs/progress.md) 的 phase-81 段。
 
 ⚠️ 保存凭证后 **pi 在启动时才读 auth.json / models.json**，所以录入 Key 或改 Base URL 后
 需要**重启引擎**才生效。
@@ -96,7 +100,7 @@ pipocket/
 | [docs/PRD.md](docs/PRD.md) | 产品需求：页面、数据结构、交互、pi 功能→界面映射表（42 项全量） |
 | [docs/install.md](docs/install.md) | 安装、首次启动、权限、卸载与数据 |
 | [docs/acceptance.md](docs/acceptance.md) | 逐条验收 PASS/FAIL 与真机证据 |
-| [docs/ui-spec.md](docs/ui-spec.md) | A2 设计规范（已锁定） |
+| [docs/ui-spec.md](docs/ui-spec.md) | A2 设计规范 v1.0（**已被 v2 双风格重构取代，保留为历史参考**） |
 | [docs/rpc-probe.md](docs/rpc-probe.md) | RPC 实测报文与文档差异 |
 | [docs/progress.md](docs/progress.md) | 里程碑与 commit 记录 |
 | [issues/INDEX.md](issues/INDEX.md) | issue 列表与依赖图 |
@@ -105,6 +109,8 @@ pipocket/
 
 ```powershell
 # Windows / PowerShell（注意：必须前台运行，后台任务会让 Gradle 文件锁失败）
+# ⚠️ 必须先钉 JDK 22：PATH 上的 Oracle JDK 27 会打断 Gradle 的 jlink/JdkImageTransform，
+#    两个 flavor 都会构建失败（横幅只给一段 AGP 提示，容易误判）。phase-81 真机交付轮踩过。
 $env:JAVA_HOME="C:\Program Files\Java\jdk-22"
 $env:GRADLE_OPTS="-Dorg.gradle.workers.max=1 -Dorg.gradle.vfs.watch=false"
 cd app

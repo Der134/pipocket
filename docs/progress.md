@@ -1,11 +1,12 @@
 # PiPocket 进度表
 
-> 当前代码基线：**phase-68（ISSUE-059/060/061，2026-09-25）**；
-> 交付 APK `releases/pipocket-v1.0.6-arm64-release.apk`（58,585,838 B，v1.0.6/106，
-> 含 compact success 判定修复 + httpIdleTimeoutMs 设置；**待装机验证**）。
+> 当前代码基线：**phase-81（手机端，2026-09-28）**；
+> 交付 APK `releases/pipoc-v1.1.5-arm64-release.apk`（70,355,989 B）/ `pipog-v1.1.5-arm64-release.apk`
+> （70,343,989 B），**v1.1.5 / 117**，含 ISSUE-067 旋转丢引擎页回执修复；同签名 `450abf95…10b556`。
+> ⚠️ 本行长期停在 phase-68 / v1.0.6（phase-69~80 未回填，属历史纪律漏项）——以本表各 phase 段与 git log 为准。
 > ⚠️ 纪律漏项：phase-51~55（设备端 Kotlin/Gradle/Compose，ISSUE-052~055）未在本表登记，仅 git log 与 issues 有记录。
 > 每 issue / 阶段一 commit（`phase-XX: 描述`），完成后在本表记录 PASS/FAIL 与 commit hash。
-> 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-50）；本文件是过程与真机明细。
+> 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-81）；本文件是过程与真机明细。
 
 | # | 里程碑 | 状态 | 结果 | commit |
 |---|--------|------|------|--------|
@@ -1548,6 +1549,247 @@ setTitle / set_editor_text / confirm 取消路径 / setStatus+setWidget 清除**
 - ⚠️ 过程记录：本轮一次误编辑把 `engine_service.dart` 的文档注释与下一行方法签名并成了一行
   （注释吞掉签名）→ analyze 报 161 个错、两个 flavor 构建全失败；已定位修复并复验
   （`dart analyze` 零问题后才继续构建）。
+
+## phase-81（2026-09-28 12:08–14:41，手机端）phase-77~80 共享改动手机侧复验 + D8 更正 + 旋转丢回执修复（v1.1.5）
+
+> **起因**：手机上次验收停在 **phase-76（v1.1.1/113）**；phase-77~80 全部在平板，改的是共享代码
+> `app/lib/**`（`git diff a4a3e68..HEAD -- app/lib`：8 文件 / +181 −25），**手机一处都没验过**——
+> 其中 A3（bash 里 node）、A4（packages 计数）、A5（装包回显）、A6（扩展状态上屏）是行为级修复，
+> 最该在手机重验（phone-recon 盘点 `_scratch/ph_pending.md` §A 逐条列出）。
+> 本轮把手机补上：装 v1.1.4/116 → 逐项真机复验 → 修掉抓到的手机档缺陷 → **交付 v1.1.5 (117)**。
+> 设备 = OPPO PMA110（`3B1647011PA00000`，Android 16 / ColorOS，1440×3168 @640dpi = **360×792dp**）。
+> 取证：`_scratch/ph_report.md`（T-A 真机报告，逐项证据路径）+ `_scratch/ph/`（268 个截图/XML/log 片段）。
+
+### 做法
+
+1. **先装后验**：`install -r` 装 v1.1.4/116（不动用户数据）→ 逐项真机复验；发现手机档缺陷后
+   按「最小改动 + bump 1.1.5/117 + 双 flavor 重打 + 同签名覆盖 + 重验该项」闭环。
+2. **零 token 优先**：D8 用逐屏 `uiautomator dump` 枚举模型表（不调模型）；M5 用扩展夹具 `/uidemo2`
+   （pi 侧执行，不进模型）；M6/M7 用本地探针包走 `pi install/remove/list`；M1~M4/M10/M11 全靠
+   UI dump + 截图 + `logcat`。**模型调用只给行为级判据**：M8 1 次；另 2 次都是连通性自检
+   （A7 主动自检 1 次 + 一次盲坐标导航误触，见「缺陷 2~4」）→ 本轮合计 **3 次** flash 级调用（≤4 预算）。
+3. **判据可复核**：几何类判据一律用「可见节点 bounds ↔ 当前显示尺寸（`dumpsys window displays` 的 `cur=`）」
+   比对，禁止用 `wm size`（不随旋转）；每项留 `phNN_*.png/.xml/.txt`，原始命令与脚本在 `_scratch/ph/ph_*.py`。
+4. **存疑不润色**：凡无证据的写「未验证/不可验证」（见 `_scratch/ph_report.md` §7 与本文「残余待办」）。
+
+### 装机与基线
+
+- 装包前双 flavor 均 **1.1.1 (113)**、引擎未运行、`screen_off_timeout=1800000`、自动旋转开启、
+  用户会话 **4 条**、凭证 `已配置 1 家`（opencode-go）。
+- `adb install -r` 装 v1.1.4 / 116（**Success**）→ 数据保留：4 条会话标题/条数逐字一致
+  （`ph06_post_install_sessions_v114.png/.xml`）；因 §缺陷修复再打 v1.1.5 / 117 覆盖安装。
+- **全程未 `uninstall` / 未 `pm clear` / 未清任何 App 数据**；两个 flavor 113 → 116 → 117 都是 `install -r`。
+- 引擎自动恢复：装包后首次启动 8s 拉起；13:25 显式 `am force-stop` → 重开 **t+3s** 恢复
+  （`ph46_engine_after_autorecover.png/.xml`）→ **手机端 2/2 次都恢复**，
+  未复现 `docs/progress.md:1351-1352` 记录的平板「装包后首启未自动恢复（1/3）」。
+- 如实标注：装包后凭证行是控制台复查（仍 `已配置 1 家`），**截图沿用装包前的 `ph05_pre_pipoc_providers_row.png`**，
+  不是 post-install 复拍（为保持「引擎未运行」的收尾态，收尾时未再启动 App 拍这一行）。
+
+### 逐项真机结果（矩阵）
+
+| 项 | 结果 | 判据与证据（`_scratch/ph/`） |
+|---|---|---|
+| 前置：初始态记录 | **PASS** | `ph01_pre_pipoc_v111.png/.xml`、`ph02`…`ph05`（机型/分辨率/已装版本/会话/凭证各一次） |
+| 装包：双 flavor `install -r` + versionCode | **PASS** | v1.1.4/116 → 最终 v1.1.5/117（`dumpsys package`），会话与凭证保留；见上「装机与基线」 |
+| **M1** 竖/横顶栏：长模型名 chip 内省略、思考 chip 与按钮不重叠 | **PASS** | 43 字符名 `opencode-go · deepseek-v4-flash-vision-exp`：竖屏 chip 在上限 240dp 内省略成 `…deepseek-v4-flash-vis…`，与思考 chip 间距 **28px=7.0dp**；横屏 chip 收 863px、间距同为 7.0dp，与按钮同行不重叠（`ph11/ph12_portrait\|landscape_m1.*`） |
+| **M2** ISSUE-064 T2：「更多」菜单锚定按钮（非窗口右缘），竖/横各一次 | **PASS** | 菜单包围盒右缘 − 按钮右缘 = **0px**（竖/横都是 0.0dp）；菜单右缘 − 窗口右缘 = −56px（竖）/ −64px（横），与旧实现 −32px 明显不同（`ph13/ph14_portrait\|landscape_menu.*`） |
+| **M3** ISSUE-064 T5：输入文本后旋转内容保留 | **PASS（文本口径）** | 键入 `M3-KEEP-12345` → 竖→横→竖 三次回读**严格相等**（`ph19/ph20/ph21_m3_*`）；**带附件 chip 的变体未做**（见「未验证」） |
+| **M4** 引擎页长文案按钮不 overflow + 全程 logcat | **PASS（几何+logcat）** | 竖屏 360dp（`LayoutBuilder maxWidth<560` → narrow）按钮整行堆叠：`连通性自检` 1192px，`停止引擎`/`强制重启` 各 580px 同行；横屏 792dp 三按钮同行 x=[1973,2340]/[2372,2672]/[2704,3004]，最右 3004 < 3168 且两两不交叠；logcat grep `overflowed\|RenderFlex\|OVERFLOW` **命中 0 条**——收尾复查那次的 **9635 行**有文件内记录（`ph99_logcat_overflow_final.txt`）；「M4 当次 12028 行」只见于 `ph_report` §3.1 正文，证据文件 `ph56_logcat_overflow.txt` **只写「无命中」、未记行数**（如实标注，T-D 已指出）。T-D 独立复查 buffer 13650 行、命中 0（见文末「独立验证（T-D）」） |
+| **M5** phase-79 扩展上屏（ISSUE-065），零 token | **PASS** | 推 `fixtures/uidemo2.ts`（sha256 与本地逐字符一致 `60592c21…58dea7`）→ `--extension` 登记 → 强制重启 → 引擎页 `扩展 ×1 / 扩展命令 ×2` → 聊天 `/uidemo2`（**零模型调用**）→ 引擎卡实拍逐行命中 `标题：TITLE-MARKER-7788` / `状态 uidemo2：K1-状态-已写入` / `W1-line-1` / `W1-line-2`（`ph31_m5_landscape_card_evidence.png`）。⚠️ **档位写准**：该实拍是**横屏 792dp**；**竖屏 360dp 同卡未单独实拍**（夹具文案太短，省略号字面触发未取证——`ph_report` §7 自记）。`set_editor_text` 命中 `EDITOR-MARKER-8899`（`ph32_m5_editor_marker.xml`）；notify info/warn/error 三色实拍（`ph33_m5_notify_07/09/12.png`） |
+| **M6** phase-80 A4（ISSUE-066）：装包后 packages 行**不离开页面**刷新 | **PASS** | 目标 `./probe/pipocket-pkg-probe`：确认后**第 1 次轮询（≤2s）**行变 `1 项`，全程没离开设置页（`ph37_m6_after_install.*`）；`pi remove ./probe/pipocket-pkg-probe` → 回 `0 项`（`ph44_cli_remove.*`、`ph45_m6_packages_back_to_zero.*`）；`pi list` → `No packages installed.` |
+| **M7** phase-80 O10（ISSUE-066）：装包确认框 360dp 下文案完整、target 原样回显、可取消 | **PASS** | 标题 `确认安装目标`、正文 `将对 pi 执行：\n\ninstall ./probe/pipocket-pkg-probe` **与输入逐字符相等**（脚本比对 True）；`取消`/`确认安装` 完整可见；点取消后 packages 行仍 `0 项`、CLI 面板无执行痕迹（`ph35_m7_confirm_dialog.*`、`ph36_m7_after_cancel.png`） |
+| **M8** phase-80 O2/D5：模型在 bash 工具跑 `node -v` → v26.4.0 | **PASS** | **1 次模型调用**（flash 级 `opencode-go/deepseek-v4-flash`）。工具卡原始输出逐行：`v26.4.0` / `SEP` / `v26.4.0` / `SEP` / `DONE` —— **同一 bash 会话内连续两次 `node -v` 都成功**（`bash_env.sh` 刻意不用 `exec` 的设计成立，平板没验过的边界）；`which node` 无输出属**预期**（函数不在 PATH）（`ph48_m8_prompt_typed.png`、`ph49_m8_result.png/.xml`） |
+| **M9** D8：枚举 picker、kimi-k2.6 是否在列、能切回则切回 | **PASS（结论与 ISSUE-063 记载相反）** | 逐屏 dump 14 屏（`ph09b_d8_picker_screen01..14.xml` + `ph09b_d8_picker_screens.txt`）：单屏 7 行、去重 **32 项且全部 `opencode-go/*`**，`kimi-k2.6` 是**第 13 行（第 3 屏）**；已**实际选中切回**：chip 变 `opencode-go · kimi-k2.6`、占位文案 `引擎已就绪：kimi-k2.6 · off`（`ph09c_d8_picker_kimi_visible.png`、`ph09d_d8_after_switch_kimi.png/.xml`） |
+| **M10** 全页体检（竖+横）：聊天/会话/引擎/设置/供应商/工作区 + `/` 命令条 | **PASS** | 把所有可见节点 bounds 与**当前显示尺寸**（旋转后 3168×1440）比对：**16 个页面档位全部「越界=0」**（竖 8 + 横 8，`ph76_m10_audit.txt` 12 行 + `ph79_m10b_audit.txt` 4 行）；`/` 命令条实拍无裁切（`ph71_m10_portrait\|landscape_slashbar.*`） |
+| **M11** PiPoG 深色抽查 | **PASS（结构/主题口径）** | 竖横两档 0 越界；顶栏结构/chips 行/底部导航/设置分组与 PiPoC 同构、深色配色正确。**边界**：手机 PiPoG **引擎资产未安装**（引擎页 `引擎未就绪（先安装资产）`、`电池白名单 未加入`）→ 「引擎运行中」完整态**未验证**（`ph90`…`ph94`） |
+| A1）picker **分屏滚到底**并汇总总行数 | **PASS** | 单屏恰 7 行（第 3/4/5 屏因上下各露半行为 8 行），14 屏扫描去重 **32 行**，**全部**落在 `opencode-go/*` 命名空间（`gpt-6-luna`、`space-bunny-free` 也在其中）。**与旧的「2 个设备侧追加的模型」口径不矛盾**：T-D 解包 `pi.tgz` 独立复核内置目录**恰好 30 项**且**不含**这两个 id ⇒ 32 = 30 项内置 + 2 项**设备侧追加**（推断为 `pihome/models.json`，与 `_scratch/ph_pending.md` §H-4 一致），只是这 2 项仍挂在同一个 `opencode-go/` provider 命名空间下 |
+| A2）实际选中 kimi-k2.6 并留证 | **PASS** | 见 M9 |
+| A3）`ph01/ph07/ph08` 固化进报告且不删 | **PASS** | 三件仍在 `_scratch/ph/`，未被收尾删除 |
+| A4）M8 同会话**连续两次** `node -v` + `which node` 记「预期失败」 | **PASS** | 见 M8 |
+| A5）A7：`engine.lastSelfTestSec` 落盘/读侧自洽性 | **PASS（并抓到 1 个真机缺陷，已修）** | 写侧 `engine_page.dart:249-261` **仅成功才落盘**（正确）；读侧 `:491-498` 把回执拼进引擎页 hero 副标题且**手机可见**。真机：一次真实自检后立刻显示 `上次自检 1.8s ✓`（`ph51`），`am force-stop` 重开后仍在（`ph52`）→ 持久化读侧成立；**但旋转即丢**（见「缺陷 1」，已修并复验） |
+| A6）M6 前后观察引擎是否自动拉起 | **PASS** | `pi install` 期间 `pidof pi` 不变（CLI 是独立进程）；`am force-stop` → 重开 t+3s 拉起（`ph46`） |
+
+### 缺陷 1：【真机缺陷，已修】旋转后引擎页「上次自检」回执丢失，转回不恢复 → ISSUE-067
+
+- **症状**：引擎页 hero 副标题竖屏显示 `… · 电池白名单 ✓ · 上次自检 1.8s ✓` → **旋转到横屏就消失**、
+  **转回竖屏也不恢复**，只有 `am force-stop` 重启 App 才回来。
+- **确定性复现 4 步**：`force-stop` 重开 → 回执**在**（`ph80_fixcheck_portrait_before.png`）
+  → `settings put system user_rotation 1` → **丢**（`ph54_m4_landscape_engine.*`、`ph57_a7_rotate_hero.xml`）
+  → 转回竖屏 → **仍不在** → 再 `force-stop` 重开 → **又在**（`ph58_a7_receipt_fresh_process.png`）。
+- **根因**（`app/lib/ui/engine_page.dart`）：`attach()`（:95）调 `_loadReceipt()`，而 `_loadReceipt()`（:127-135）
+  **只**给全局 `ValueNotifier engineSelfTestReceipt` 赋值；`selfTestText` 的唯一赋值点在监听回调
+  `_onReceipt()`（:110-113）。手机旋转 `360×792 ↔ 792×360` 跨 `PiDensity` 重建引擎页 → **新 VM** 重新
+  `attach()` → 赋的是**与全局 notifier 完全相同的字符串**；Flutter 的 `ValueNotifier`
+  **赋同一个值不会通知** → `_onReceipt` 不触发 → 新 VM 的 `selfTestText` 恒为 `null`。
+- **修复（最小改动，4 行）**：`_loadReceipt()` 里赋值后补一次本 VM 同步 `_onReceipt();`（现 `:127-138`）。
+- **复验（v1.1.5/117）**：`ph80` → `ph81_fixcheck_landscape.png` → `ph82_fixcheck_portrait_after.png/.xml`，
+  三档（竖→横→竖）全部 `回执可见=True`，脚本判定 `VERDICT: PASS（跨旋转保留）`。
+- **归属**：ISSUE-064 家族「跨密度重建丢状态」的同类回归（phase-77 只修了 ChatPage 的 State 搬移）。
+  独立 issue：`issues/ISSUE-067.md`。
+
+### 缺陷 2~4：非缺陷但需留档
+
+- **【文案误导，未修】引擎未运行时聊天空态仍写「引擎已就绪」**：PiPoG（引擎未运行/未装资产）聊天页
+  同时出现顶部横幅 `引擎未运行 · 点击前往引擎页启动` 与空态文案 `引擎已就绪：…`（`ph90_..._topbar.png`）。
+  根因：`chat_page.dart:1240-1244` 的空态文案与横幅走两个不同条件（横幅看 `_svc.isRunning`，空态文案不判运行态）。
+  它是**本轮之前就存在的通用文案问题**（非手机专有），修改超出「手机专有缺陷最小改动」范围 → 记入残余待办。
+- **【非缺陷，pi CLI 语义】`pi remove <裸包名>` 报 `No matching package`**：`pi install ./probe/pipocket-pkg-probe`
+  成功、行 `1 项`；随后 `pi remove pipocket-pkg-probe` → `[stderr] No matching package`。原始证据 `pi list`
+  （`ph44_cli_list.png/.xml`）显示 pi 把包登记为**规范化路径**
+  （`../../../../../../storage/emulated/0/pi agent/workspace/probe/pipocket-pkg-probe`），裸名匹配不上 →
+  同一条 target 串立刻成功。**App 侧无缺陷**；但设置页「移除」输入框 hint 是「已安装包名」
+  （`settings_page.dart:458-462`），与 pi 实际键口径不一致 → 记入残余待办。
+- **【原「来源不明 2.0s」方向已定性（推断）】** 12:31（`ph15`）与 12:49（`ph25`）引擎页副标题均无「上次自检」，
+  13:26（`ph46`）出现 `· 上次自检 2.0s ✓`。归因结论：**不是其它成员操作设备，也不是第三处写入点**——
+  ① phone-recon 全程未运行 adb，Lead 在 phone-runner 认领 task-1 后只执行过只读命令（`adb devices`/
+  `dumpsys package`/`pidof pi`），无 UI 交互；② release 包写 `engine.lastSelfTestSec` 的**可达**路径只有
+  `engine_page.dart:256-261`（引擎页 `confirmSelfTest` → 确认框 → `runSelfTest`，仅成功才落盘），
+  `chat_page.dart:586` 那处被 `if (kDebugMode)` 包住、release 不可达，且手机没有 pane 版按钮
+  （`engine_page.dart:1132` 是宽屏 pane）；③ 时间线自洽——写入必在 12:54–13:25（12:31/12:49 无值、
+  13:25 `force-stop` 后新进程读到已落盘值），而这段时间正是用「盲坐标点击」在聊天/设置间导航的阶段
+  （`ph_m5_chat_side.py`/`ph_m6.py` 无自检记录），**最可能是导航误触**（自检需两击：按钮 + 确认框「确认」）。
+  **影响面**：至多 1 次额外 flash 级调用，本轮模型调用总计 **3 次**（M8 + 主动自检 + 该次误触），仍在 ≤4 预算内；
+  **不影响任何验收结论**。三份带时间戳 XML（`ph15`/`ph25`/`ph46`）保留备查。
+  **证据强度（T-D 复核后补记）**：两条代码依据（release 只有一个可达落盘点；debug 入口被 `kDebugMode` 门控）
+  已由 T-D 独立核过 ⇒「写入必然来自一次真实自检」成立；但「**是导航误触**」与「**其它成员未操作设备**」
+  仍是**推断、不是直接证据**（T-D 声明它只知道自己 15:00 之后才用 adb，无法独立证实他人未操作）。
+  该分歧只影响「本轮模型调用算 2 次还是 3 次」的口径。
+
+### D8 更正（ISSUE-063:87-88 的原判作废）
+
+- **结论**：`opencode-go/kimi-k2.6` **就在** `get_available_models` 返回的列表里，并且可以从 picker 正常选中切回。
+  ISSUE-063:87-88 记载的「不在当前列表里，无法从 picker 切回」**是可见性假象**：picker 是
+  `showModalBottomSheet + ListView`（`chat_page.dart:468-529`），手机竖屏**单屏只显示 7 行**，
+  而 `kimi-k2.6` 按目录序是**第 13 行**（第 3 屏）——上一轮没滚到底就下了结论。
+- **数据**：逐屏 14 屏 dump 去重 **32 项，provider 计数 `{'opencode-go': 32}`**；其中 30 项是 pi 0.87.1
+  内置目录（**T-D 解包 `pi.tgz` 独立复核：内置恰 30 项，且不含下面这两个 id**），另 2 项
+  （`gpt-6-luna`、`space-bunny-free`）在资产里不存在 → **高置信推断**为设备 `pihome/models.json`
+  的自定义模型（见 `_scratch/ph_pending.md` §H-4）——**仍是推断，未确证**（诊断包不列自定义模型 id）。
+  T-D 另做一次全量重枚举，32 项与 T-A 清单 `Compare-Object` **差异为空**（见文末「独立验证（T-D）」）。
+- **手段（零 token）**：逐屏 `uiautomator dump`（`ph09b_d8_picker_screen01..14.xml`）+ 诊断包输入侧快照
+  （`ph18_diagnostics_pipoc.txt`：`auth.json` 只列供应商 id = `opencode-go`，与「列表全是 opencode-go/*」互证）。
+- **局限（如实）**：release 无 `run-as`，**拿不到 `get_available_models` 的原始 JSON 报文**；
+  UI 逐屏 dump 是该 RPC 返回项的忠实投影（代码路径 `chat_page.dart:468-529`），诊断包**不含**
+  `models-store.json`、也不列自定义模型 id。复检方法：打开 picker 后逐屏 dump 收集（`_scratch/ph/ph_d8b.py`）。
+- ISSUE-063 的遗留段已按此改写（保留原记载 + 标注更正），见 `issues/ISSUE-063.md`。
+
+### 交付与闸门
+
+- **版本**：`app/pubspec.yaml` → `1.1.5+117`；`app/lib/main.dart:196` `_version = 'v1.1.5'`。
+- **构建口径（必须钉 JDK 22）**：`$env:JAVA_HOME='C:\Program Files\Java\jdk-22'` 后再
+  `flutter build apk --release --flavor pipoc|pipog --target-platform android-arm64`。
+  ⚠️ 首次两个 flavor 都失败，真正原因是 **PATH 上的 Oracle JDK 27** 打断 Gradle 的
+  `jlink`/`JdkImageTransform`（横幅只给了一段 AGP 提示）——与 `docs/progress.md:592-594 / 700-704`、
+  `README.md:108` 记录的老坑同源。
+- **产物**：`releases/pipoc-v1.1.5-arm64-release.apk`（70,355,989 B，sha256
+  `F799C745115DF89CC59FED619F3BDE6BB114FC3F45491C4D7EACAC2BBD6A1A49`）/
+  `releases/pipog-v1.1.5-arm64-release.apk`（70,343,989 B，sha256
+  `85656A858A75D511381A9F070979ADE5E31C2F38DC454A996D90B1AD8AF481EA`）；
+  `apksigner verify --print-certs` 双 flavor 证书 SHA-256 `450abf95…10b556`，
+  与 v1.1.4 / v1.1.1 **完全一致**（同签名覆盖安装成立）；`adb install -r` 双 flavor → Success、117/1.1.5。
+- **闸门三项（原始输出）**：`dart analyze` → `No issues found!`（`ph60_dart_analyze.txt`）；
+  `pwsh tools\run-logic-tests.ps1` → **18/18 全部通过**（`ph62_logic_tests.txt`）；
+  `dart run tools\check-engine-libs.dart` → 扫描 22 个 ELF 全部通过（`ph63_engine_libs.txt`）。
+- **代码改动（3 文件 +6/−2，交给 Lead 提交）**：`app/lib/main.dart`（`_version` v1.1.4→v1.1.5）、
+  `app/lib/ui/engine_page.dart`（`_loadReceipt` 补 `_onReceipt()`，修缺陷 1）、`app/pubspec.yaml`（1.1.5+117）。
+  全部落在授权写盘范围内，**未**碰 `docs/`、`issues/`、`README*`，未 `git add/commit`。
+
+### 过程如实记录（踩过的坑，供后续复用）
+
+1. **软键盘盖住底部 Tab**：竖屏发完消息后 IME 仍弹着，`input tap (180,2990)` 落在键盘上 → 页面没切。
+   收键盘要**先确认 `dumpsys input_method` 里 `InputShown=true` 再按 BACK**，否则 BACK 会把 App 切到后台；
+   M5 最终改用**横屏左侧 rail**（x=272）切页，完全绕开 IME。
+2. **`adb shell input text` 会吞 shell 元字符**：`node -v; echo SEP` 里的 `;` 全丢（`adb shell` 把 argv 拼成一条命令）→
+   自己给每个 token 加单引号；且 `input text` **无法注入中文**，所以 M8 的 prompt 改成纯 ASCII 并逐字回读校验后才发送。
+3. **`uiautomator dump` 的读取竞态**：`dump` 后立刻 `cat` 会读到上一次的内容 → 天生「设备不旋转」的误判。
+   修法：先 `rm -f` 再 `dump`，等 1.2s 再 `cat`；朝向判断最终改读 `dumpsys window displays` 的 `cur=WxH`。
+4. **`wm size` 不随旋转变化**（始终报物理 1440×3168），拿它当屏宽会得到 13 个假的「越界」节点 → 必须用 `cur=`。
+5. **Flutter 模态弹窗期间 `uiautomator` 只报弹窗子树** → M5 的引擎卡证据只能靠**截图**（`ph31`），XML 拿不到；
+   「点取消」必须按 bounds 直点（弹窗按钮文案在 `content-desc` 而非 `text`，`clickable` 在祖先节点上）。
+6. **日志/面板位置**：设置页 CLI 输出面板在三个按钮**下方**，跑完必须往下搓一点才进视口，否则误判「CLI 没输出」。
+7. **构建必须先钉 `JAVA_HOME`**（见「交付与闸门」脚注）。
+8. **收尾声明与实测不符（T-D 交接时抓到，本轮唯一一条 FAIL 级发现，低危、已闭环）**：
+   收尾表原写「`/sdcard` 临时文件已删」，但交接时设备上仍有 **3 个副本**（`_ph.png` / `phui.xml` /
+   `tmpdump.xml`，mtime **14:40**，晚于清理步骤）。T-D 用 sha256 确认三者都是**已 pull 证据的逐字节副本**
+   （无信息损失），已代为清除。这条如实记在下面的收尾表里，不删。
+
+### 设备收尾状态（逐条）
+
+| 项 | 初始 | 收尾 | 证据/命令 |
+|---|---|---|---|
+| `screen_off_timeout` | 1800000 | **1800000**（全程未改，收尾显式回写一次） | `settings get system screen_off_timeout` |
+| 自动旋转 | `accelerometer_rotation=0`（开启） | **0**（还原为开启）· `user_rotation=0`（竖屏） | `settings get system …` |
+| 引擎 | 未运行 | **未运行**（`pidof pi` 空） | 引擎页「停止引擎」→ `am force-stop` 两个 App |
+| PiPoC / PiPoG 版本 | 1.1.1 (113) | **1.1.5 (117)**（本轮升级交付） | `dumpsys package` |
+| 用户会话 | 4 条 | **4 条**（逐字一致，含 `PLUTO-4217` / `$0.11` / `09-26` 两条） | 只删了本轮 `今天 13:43` 的自检会话与 M8 会话（按「标题+时间戳」联合定位，未误删用户 09-26 同名会话）：`ph95`（删前 6 条）→ `ph96`（删后 4 条） |
+| opencode-go 凭证 | 已配置 1 家 | **未改动**（所有供应商页交互只读） | `ph05_pre_pipoc_providers_row.*` |
+| 夹具登记 / 推入目录 | 无 | **已删**：设置页 `uidemo2.ts` 行连同按钮移除（残留节点 0，`ph97_ext_removed.*`）；`/sdcard/pi agent/ext/` 与 `…/workspace/probe/` 已删，工作区回到原有 3 个文件 | `ls -la '/sdcard/pi agent'` 等 |
+| 探针包 | 未安装 | **未安装**（`pi list` → `No packages installed.`），用 `pi remove` 卸载，**未用 `pm uninstall`** | `ph44`/`ph45` |
+| `/sdcard` 临时文件、诊断包目录 | 无 | ⚠️ **声明与实测不符（T-D 抓到，已闭环）**：本轮清理删过一批（含 `/sdcard/Android/data/com.pipocket.pipoc/files/diagnostics/`，内容已 pull 到 `ph18`），但**收尾后又落下 3 个副本**：`_ph.png` / `phui.xml` / `tmpdump.xml`（mtime **14:40**，晚于清理步骤）。T-D 用 sha256 证明三者都是**已 pull 证据的逐字节副本**（= `ph98_final_device_state.png/.xml`、`ph51/ph52/ph53/ph82_*.xml`）⇒ 删除无信息损失，**已由 T-D 清理**（唯一一条 FAIL，低危、已闭环） | T-D 交接实测 + sha256（`_scratch/ph_verify.md` §5.5 D1） |
+| 最终实拍 | — | `ph98_final_device_state.png/.xml` | — |
+
+**一处不可还原的残留（如实记录）**：为验证 A7 做了一次真实自检，App 的 SharedPreferences 写入
+`engine.lastSelfTestSec = 1.8`；它**没有 UI 可以清除**，清它需 `pm clear`（本轮明令禁止，
+会丢用户会话与凭证）→ 收尾后引擎页 hero 副标题会长期多出这一行。
+影响：**纯展示信息**，不改变功能、不产生费用、不需网络 → 属**可接受的展示残留，不是缺陷**。
+
+### 已知文档漂移（未修）
+
+> 来源：phone-recon 盘点 `_scratch/ph_pending.md` §F 共 16 条。本轮**已顺手修正**（可直接核实的低风险项）：
+> F1（INDEX 仍把「值导入包别名 shim」列为 ISSUE-056 余项——实际已随 phase-61 assetVersion 5 进资产）、
+> F2（INDEX 写 ISSUE-061「stall 未复现」与 phase-77 复现矛盾）、F3（图片附件实测已于 phase-78 关闭，
+> 手机侧待验）、F5/F6/F7（INDEX 里 ISSUE-012/017/022 的过期状态）、F9（acceptance「面板文案半不实」
+> 已于 phase-77 修复）、F10（O11 措辞）、F11（APK↔HEAD 对账行已标明实际时点）、F12（供应商 37→38 家）、
+> F13（install.md 旧产物名/serial）、F14（app/README 构建命令缺 `--flavor`）、F16（README 对 ui-spec
+> 的「已锁定」措辞）。**未修 2 条如下**：
+
+- **F4**：`issues/INDEX.md:46` + `:105-111` 仍写「ISSUE-024 待用户真 key 回归 / 在用户换到 `moonshotai-cn`
+  恢复对话后即可一并执行」——手机当前凭证集合只有 `opencode-go`（已配置 1 家，`ph05`），
+  历史上是否曾有 `moonshotai-cn`/`deepseek` 凭证**无记录**（`ph_pending.md` §G1 = NEEDS-CONFIRMATION）
+  → **不改写，不下结论**，等凭证状态确认后再动。
+- **F15**：`README.md:51-64` 的 mermaid 仍画「内嵌桥接（node，绑 127.0.0.1）+ UI ↔ WS/REST 127.0.0.1」，
+  与 B1 架构不符（App 是直接以 stdio JSONL 与 `pi --mode rpc` 子进程通信；`README.md:68`「远程桥接已移除」、
+  `app/README.md:10`「JSONL 桥接」）→ 需要按现行架构重画，**不在本轮「版本/包名/产物名追平」范围内**。
+- 另记一条**方法学缺口**：`docs/acceptance.md:57` 的「已交付 APK 与 HEAD 一致性」对账停在 2026-09-23
+  （assetVersion 3），**v1.1.0~v1.1.5 五轮都没有重做「APK ↔ HEAD mtime」对账**；本轮只做了
+  `apksigner` 验签 + `install -r` 版本确认 + sha256 落库，未做 phase-48 那套 mtime 反查。
+
+### 残余待办（落到持久文档，不只留 `_scratch/`）
+
+1. **引擎未运行时聊天空态仍写「引擎已就绪」**（`chat_page.dart:1240-1244`）——通用文案问题（非手机专有），
+   建议开 issue 而非顺手改（phase-81 未修）。
+2. **设置页「移除」输入框 hint「已安装包名」与 pi 实际登记的路径键不一致**（`settings_page.dart:458-462`；
+   `pi remove <裸包名>` 报 `No matching package`）→ 建议改为「已安装包路径（见 `pi list`）」。
+3. **M3 附件 chip 旋转变体未做**：需补一次「SAF 选文件 → 附件 chip 存在 → 旋转 → chip 与文本都保留」。
+4. **PiPoG 手机端引擎资产未安装** → PiPoG 的「引擎运行中」完整态**未验证**（会改变设备状态，需用户同意）。
+5. **手机端 compact（立即压缩上下文）从未验证**——ISSUE-061 在手机侧的唯一空白；成本 1 次模型调用，
+   且可能在 provider stall 下空等 6 分钟（phase-77 在平板复现过），建议排最后。
+6. **一处不可还原残留 `engine.lastSelfTestSec=1.8`**（清它需 `pm clear`，本轮禁止）→ 展示性残留，不是缺陷。
+7. 另有 4 条**无证据/未验证**项（不在本轮必做范围）：A7「失败自检不落盘」的正向验证（手机侧只做了读侧）、
+   M5「窄屏省略号字面出现」（夹具文案太短，不触发省略）、`get_available_models` 原始 JSON 报文
+   （release 无 run-as）、ISSUE-028 相机/相册附件余项（任务书未要求）。详见 `_scratch/ph_report.md` §7。
+8. 手机 **UI 无处显示 App 自身版本号**（`main.dart:193-196` 的版本位只在 rail 渲染；「关于」卡只写
+   `pi 0.87.1 · node 26.4.0`）→ 版本核对只能走 `adb dumpsys package`，这也是「手机停在 v1.1.1」只能在 PC 上
+   发现的原因 → 建议登记为 issue（`ph_pending.md` §B-B11）。
+
+### 独立验证（T-D）
+
+- **判定：可交付（PASS）· 0 项 blocker**；报告全文 `_scratch/ph_verify.md`（289 行）。T-D 模型调用 **0 次**
+  （预算 ≤2），未 `pm clear` / 未 `uninstall` / 未动 `_scratch/ph/**`（收尾仍 268 文件）。
+- **独立复现（不采信 T-A 数值，全部自己重跑/重开文件）**：① ISSUE-067 三档实机复现（竖→横→竖回执均在）
+  并做**反证**——点开「展开完整日志」后旋转一圈，VM 字段 `logExpanded` 复位 ⇒ 引擎页确实跨密度重建，
+  回执留存只能来自新增的 `_onReceipt()`；② 三项闸门用独立进程重跑，exit 0；③ **设备上实际安装的 base.apk
+  与仓库产物 sha256 逐字节相同**（比只比产物更强一步）；④ M2=0px / M6 0→1→0 / M10 16 档 0 越界 /
+  M1/M4/M7 几何逐字复现；⑤ D8 全量重枚举 32 项与 T-A 清单 `Compare-Object` **差异为空**。
+- **3 条发现与处置**：① **`/sdcard` 残留（唯一 FAIL，低危）** → sha256 证明是已 pull 证据的逐字节副本，
+  已清除（见收尾表与「过程如实记录」#8）；② D2「32 与 30+2 口径相反」→ 已按「30 项内置 + 2 项设备侧追加、
+  同一 provider 命名空间」改正（A1 行 / D8 段）；③ D3「手机 360dp」措辞越界 → 已改为「横屏 792dp 实拍、
+  竖屏 360dp 同卡未单独实拍」（M5 行 / `ISSUE-065.md` / `acceptance.md` §2 / `INDEX.md`）。
+- **T-D 未重跑（如实）**：未点击切回 `kimi-k2.6`（只核 `ph09d` 字节，避免动用户当前模型）；未重跑 M8 的
+  `node -v`（只核 `ph49` 字节，省一次计费调用）；「2.0s 是导航误触」**仍是推断**（只独立核实了两条代码依据）；
+  装包后引擎自动拉起 2/2 仅旁证。另：release 下聊天「更多」菜单实际 **5 项**（第 6 项 debug 自检被
+  `kDebugMode` 门控），`_scratch/ph_pending.md:50` 的「六项菜单（含删除）」转述不准——该清单未进交付文档，不影响结论。
+
 
 
 
