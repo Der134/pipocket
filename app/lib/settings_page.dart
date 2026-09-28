@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_version.dart';
 import 'engine_service.dart';
 import 'providers.dart';
 import 'settings_manager.dart';
@@ -1134,6 +1135,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
                   '关于：基于 MIT 开源项目 pi 构建，非官方客户端 · '
+                  'PiPocket $kAppVersion ($kAppVersionCode) · '
                   'pi ${_piVersion ?? '探测中…'} · node 26.4.0（内嵌）',
                   style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
               if (_piVersionError != null) ...[

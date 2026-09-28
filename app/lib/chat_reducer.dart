@@ -100,9 +100,13 @@ class EventOutcome {
 String friendlyError(String? raw) {
   final r = raw?.trim() ?? '';
   if (r.isEmpty) return '请求失败，但 pi 未给出具体原因（stopReason=error）。';
+  // F2b：pi 的缺凭证文案是 `No API key for <provider>/<model>`（**小写 k**），
+  // 而这里原先只做大写敏感的 'API Key' 匹配 → 整类落到兜底「请求失败。」，
+  // 用户既看不到原因也拿不到动作。缺凭证判定统一走小写副本（大小写无关）。
+  final lower = r.toLowerCase();
   String action;
   if (r.contains('401') || r.contains('403') ||
-      r.contains('invalid_authentication') || r.contains('API Key') ||
+      r.contains('invalid_authentication') || lower.contains('api key') ||
       r.contains('Unauthorized')) {
     action = 'API Key 无效或已过期 → 到「引擎」页重新录入 Key，然后停止并重启引擎使其生效。';
   } else if (r.contains('402') || r.contains('insufficient') ||
@@ -113,13 +117,59 @@ String friendlyError(String? raw) {
   } else if (r.contains('500') || r.contains('502') ||
       r.contains('503') || r.contains('overloaded')) {
     action = '供应商服务端异常 → 稍后重试，或换一个供应商/模型。';
-  } else if (r.contains('timeout') || r.contains('ETIMEDOUT') ||
-      r.contains('ECONNREFUSED') || r.contains('ENOTFOUND')) {
+  } else if (lower.contains('410') || lower.contains('gone') ||
+      lower.contains('delisted') || lower.contains('decommission') ||
+      lower.contains('model not found') || lower.contains('no such model') ||
+      lower.contains('unknown model') || lower.contains('unsupported model') ||
+      lower.contains('invalid model') ||
+      lower.contains('unavailable') || lower.contains('not available') ||
+      r.contains('已下架') || r.contains('已下线')) {
+    // F2c：模型/端点被供应商下架或停用（ISSUE-068 真机：`410: {"type":"ModelDeprecated"…}`
+    // 原先不在任何已知模式里 → 兜底「请求失败。」，用户看不出该换模型）。
+    // F2d-2：`unknown/unsupported/invalid model` 是**预防性**措辞（task-10 真机复核后
+    // 若与实际文案不符，只改这一处），与 F2c 共用同一动作文案。
+    // 位置：**在 5xx 之后**——`503 Service Unavailable` 里的 `unavailable` 必须仍归
+    // 服务端异常，不能被本支抢走。
+    action = '该模型已被供应商下架或不可用 → 到「设置 · 模型」改选一个可用模型；'
+        '若是默认模型，请同时改「默认供应商/模型」并重启引擎。';
+  } else if (lower.contains('connection') || lower.contains('socket') ||
+      lower.contains('network') || lower.contains('timed out') ||
+      lower.contains('timeout') || lower.contains('etimedout') ||
+      lower.contains('econnrefused') || lower.contains('enotfound') ||
+      r.contains('超时') || r.contains('连接失败') || r.contains('网络')) {
+    // F2d：与 error_attribution.piErrorInfo 的网络分支对齐（大小写无关）。
+    // tb-dev task-6 真机：断网时本分支只认 timeout/ETIMEDOUT/ECONNREFUSED/ENOTFOUND，
+    // `Connection error.` 落到兜底「请求失败。」，而聊天页气泡（piErrorInfo）给的
+    // 是网络文案 —— 同一错误两处不一致。ETIMEDOUT/ECONNREFUSED/ENOTFOUND 各自显式
+    // 列出（`timeout` 并不是 `etimedout` 的子串）只是为可读性，语义已由小写副本覆盖。
     action = '网络不可达或超时 → 检查网络；若用了自定义 Base URL，确认其可访问。';
   } else {
     action = '请求失败。';
   }
   return '$action\n\n原始错误：$r';
+}
+
+/// 回执里原始错误的显示上限（字符）：足够带上 HTTP 状态与供应商原文，又不至于
+/// 把 hero 副标题（' · ' 拼接的单段文本）与引擎面板徽标撑成一大坨。
+const int selfTestRawMax = 200;
+
+/// 自检失败回执（F2a）：动作行 + **原始错误**，拼成**单行**。
+///
+/// 为什么必须带 raw：失败回执只存内存（不落盘，见 engine_page.runSelfTest），
+/// 而 phase-81 真机上诊断包/logcat 都拿不到它——UI 里这一行是唯一能把根因带出
+/// 设备的取证文本。此前这里用 `friendlyError(...).split('\n').first` 把
+/// `原始错误：<raw>` 整段丢掉，两次自检失败的根因在设备上完全查不到。
+///
+/// 为什么单行：hero 副标题把状态项用 ' · ' 拼在一行里显示；raw 里的换行折算成
+/// 空格再截断，避免把多行原文塞进副标题/徽标。
+String selfTestFailureReceipt(String? raw) {
+  final r = raw?.trim() ?? '';
+  final action = friendlyError(r).split('\n').first;
+  if (r.isEmpty) return action;
+  final oneLine = r.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final shown =
+      oneLine.length > selfTestRawMax ? '${oneLine.substring(0, selfTestRawMax)}…' : oneLine;
+  return '$action（原始错误：$shown）';
 }
 
 /// 事件状态机：持有消息列表，把 pi 的事件流变成可渲染的模型。

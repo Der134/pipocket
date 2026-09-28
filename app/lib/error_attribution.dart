@@ -45,6 +45,19 @@ PiErrorInfo piErrorInfo(String raw, {int? maxRetries}) {
       raw: s,
     );
   }
+  // F2b：pi 的**缺凭证**文案是 `No API key for <provider>/<model>`（小写 k）；
+  // 上面 401 分支只认 'API Key 无效'/'invalid api key'（大小写敏感）→ 这类文本会
+  // 一路落到兜底（title=原文、route=none），用户只看到「请求失败。」且没有任何动作。
+  // 单独成案：标题不谎报 401（真机这条文案并没有 HTTP 状态码）。
+  if (lower.contains('no api key') || lower.contains('missing api key')) {
+    return PiErrorInfo(
+      title: '未配置 API Key',
+      detail: '请到「设置 · 供应商凭证」为对应供应商录入 Key。',
+      route: ErrorRoute.provider,
+      actionLabel: '前往供应商设置 →',
+      raw: s,
+    );
+  }
   if (s.contains('402') || lower.contains('insufficient') || lower.contains('balance') || s.contains('余额')) {
     return PiErrorInfo(
       title: '402 · 余额不足',
@@ -60,6 +73,34 @@ PiErrorInfo piErrorInfo(String raw, {int? maxRetries}) {
       detail: retryHint ?? '请求被供应商限流，稍后重试或调整重试策略。',
       route: ErrorRoute.network,
       actionLabel: '查看网络与重试设置 →',
+      raw: s,
+    );
+  }
+  // F2c：模型/端点被供应商下架或停用（ISSUE-068 真机 `410: {"type":"ModelDeprecated"…}`）。
+  // 410/Gone/下架/下线/模型名措辞直接命中；`unavailable`/`not available` 太泛
+  // （`503 Service Unavailable` 也是），而本文件**没有 5xx 分支**，故这两个词要求
+  // 同句出现 "model"，免得把服务端故障误指到「设置 · 模型」。
+  if (lower.contains('410') ||
+      lower.contains('gone') ||
+      lower.contains('delisted') ||
+      lower.contains('decommission') ||
+      lower.contains('model not found') ||
+      lower.contains('no such model') ||
+      // F2d-2：与 friendlyError 同步的预防性措辞（task-10 真机复核后可调），
+      // 免得同一个 "unknown model" 在 hero 归模型、在气泡却落兜底。
+      lower.contains('unknown model') ||
+      lower.contains('unsupported model') ||
+      lower.contains('invalid model') ||
+      (lower.contains('model') &&
+          (lower.contains('unavailable') || lower.contains('not available'))) ||
+      s.contains('已下架') ||
+      s.contains('已下线')) {
+    return PiErrorInfo(
+      title: '模型不可用 · 可能已被供应商下架',
+      detail: '该模型已不可用：请到「设置 · 模型」改选一个可用模型；'
+          '若它是默认模型，请同时改「设置 · 默认供应商/模型」并重启引擎。',
+      route: ErrorRoute.provider,
+      actionLabel: '前往模型设置 →',
       raw: s,
     );
   }

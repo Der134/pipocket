@@ -30,7 +30,14 @@
       顺带修复 11 处真实类型缺口：chat_reducer 的 dynamic→String、
       engine_service 的 args 列表展开、4 处 `whereType<Map>()` 裸泛型等）
 - [x] `tools/run-logic-tests.ps1` 仍全绿（75 断言）
-- [ ] 横屏/自由窗口下的 inset（设备旋转行为已多次踩坑，留待下次横屏使用场景验证）
+- [x] 横屏/自由窗口下的 inset（设备旋转行为已多次踩坑，留待下次横屏使用场景验证）
+      — **2026-09-28 phase-82 手机横屏真机 PASS**：输入框 `[624,369][2928,529]` 底边 ≤ IME 顶边 577
+      （余量 48px=12dp），像素级三列复核首现 y=577、552–576 为 App 背景 ⇒ 无白/黑条，
+      `adb logcat -d` 13551 行 `overflowed|RenderFlex` **0 命中**；独立复跑到**逐位一致**
+      （`_scratch/ph2/p2_*`、`_scratch/ph2v/b3_*`、`_scratch/ph2_verify.md` §1.2）。
+      ⚠️ **附带现象（另计，未修）**：横屏键盘弹起时左 rail 下半部（会话/聊天/设置）被 IME 覆盖
+      → 已登记 **ISSUE-069（待拍板是否算缺陷）**；像素证据 `_scratch/ph2v/v_ime_l.png`。
+      — **phase-83 无新增 inset 证据**（该轮 D1–D7/B9/B10 不涉及旋转 inset）；本项维持 PASS 不变。
 
 ## 【被什么阻塞】
 

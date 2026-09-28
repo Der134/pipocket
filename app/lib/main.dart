@@ -7,6 +7,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_version.dart';
 import 'chat_page.dart';
 import 'engine_service.dart';
 import 'extension_ui_host.dart';
@@ -190,8 +191,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     );
   }
 
-  /// ISSUE-064：版本号只在这里硬编码一处，必须与 `app/pubspec.yaml` 的 version 同步。
+  /// ISSUE-064：版本号只在 `app_version.dart` 硬编码一处，必须与 `app/pubspec.yaml` 的 version 同步。
   /// 此前停在 v1.1.0 而 pubspec 已 1.1.1——手机端看不出来（iconOnly 无版本位），
   /// 平板/四栏 rail 底部会显示陈旧版本，是 phase-76 漏掉的平板专有回归。
-  static const _version = 'v1.1.5';
+  /// 手机侧的版本可见位由设置页「关于」卡承担（phase-83 B11，同一常量）。
+  static const _version = kAppVersion;
 }

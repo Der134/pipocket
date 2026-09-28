@@ -43,7 +43,7 @@
 |------|------|-----------|--------|
 | ISSUE-022 | 真实 key 在线回归（key 注入通道 + 首启引导 + unknown 模型显示 + 6 项在线回归） | **已无阻塞**：手机已有可用凭证（phase-81 手机复验仍为「已配置 1 家 / opencode-go」，`_scratch/ph/ph05`），在线回归由 phase-64/76/81 分批覆盖；ISSUE-024 曾更正「卡点不在 key，而在供应商目录缺项」（第 110 行） | **P0** |
 | ISSUE-023 | 内嵌 Node 执行 pi CLI（扩展安装/列表/移除、pi 版本、llama.cpp） | 无 ✅ **真机 PASS（冷启动两轮）** | P1 |
-| ISSUE-024 | Kimi / Moonshot 供应商录入缺项与 401 归因（补 `moonshotai` + `moonshotai-cn`） | 无 ✅ **代码已修，待用户真 key 回归** | **P0** |
+| ISSUE-024 | Kimi / Moonshot 供应商录入缺项与 401 归因（补 `moonshotai` + `moonshotai-cn`） | 无 ✅ **真 key 回归 PASS（2026-09-28 phase-84 平板真机，v1.1.6/118）**：设备已录 `{opencode-go, deepseek, moonshotai-cn}` 三家；picker 选 `moonshotai-cn/kimi-k2.6`（chip 逐字）→ 发 `Reply with only OK` → 助手回复 **`OK`**（8.5s，`$0.00 · 3 条`），**无 401 / 无错误气泡**（`_scratch/tb81/evidence2/TASK7_REPORT.md` K2、`k2_*.xml/png`）。原「待用户真 key 回归」关闭 | **P0** |
 | ISSUE-025 | 回答渲染改打字机 + 平滑跟随滚动（修「每行字快速上跳」） | 无 ✅ **真机 PASS（流式全流程）** | **P0** |
 | ISSUE-026 | 工作区（工作目录）与文件导入对话：能力查证 + 落地 | 目录选择器需加依赖；图片附件依赖 ISSUE-010 余项 | P1 |
 | ISSUE-027 | 返回到根页面会杀掉 pi 引擎进程（前台 Service 却仍常驻） | 无 | P1 |
@@ -126,15 +126,15 @@ ISSUE-012 的 fork/compact/steer 与 ISSUE-013 的 steering/followUp RPC 共 6 �
 | 编号 | 标题 | 被什么阻塞 |
 |------|------|-----------|
 | ISSUE-030 | 引擎生命周期止血：返回键改 `moveTaskToBack` + 前台 Service 与引擎真实状态绑定（关掉 ISSUE-027） | 无 ✅ **真机 PASS** |
-| ISSUE-031 | 引擎自愈与回前台对账：`WidgetsBindingObserver` + 崩溃指数退避重启 + `resumed` 时 `get_state` | 030 ✅ **大部分 PASS**（kill 模拟崩溃真机不可验，待回归） |
-| ISSUE-032 | 引擎资产版本号机制：marker 写 JSON（assetVersion/piVersion）+ `needsUpdate` 状态 + 一键重装 | 无 ✅ **真机 PASS（含旧 marker 升级路径）** |
+| ISSUE-031 | 引擎自愈与回前台对账：`WidgetsBindingObserver` + 崩溃指数退避重启 + `resumed` 时 `get_state` | 030 ✅ **大部分 PASS**；**kill 模拟已于 2026-09-28 phase-84 真机补齐 PASS**（私有 debug 验证包 `.tbverify` + `run-as kill -9`：`已自愈 1/2/3 次` 后放弃、手动停止后不重启；`_scratch/tb81/evidence3/TASK8_REPORT.md` §1） |
+| ISSUE-032 | 引擎资产版本号机制：marker 写 JSON（assetVersion/piVersion）+ `needsUpdate` 状态 + 一键重装 | 无 ✅ **真机 PASS（含旧 marker 升级路径）**；**marker=1 精确变体已于 2026-09-28 phase-84 补齐 PASS**（debug 包 `run-as` 改 marker → 冷启动出条 `引擎资产已过期…` + 按钮变 `重装引擎资产`，已还原；`_scratch/tb81/evidence3/TASK8_REPORT.md` §2） |
 
 批次 B「底座 + 观感」（P1）—— **已完成（phase-32/33/34，真机验证见 docs/progress.md）**：
 
 | 编号 | 标题 | 被什么阻塞 |
 |------|------|-----------|
 | ISSUE-033 | 纯逻辑抽出（ChatReducer/key_parse/workspace_paths）+ 收编 verify 脚本成正式测试 + 一键脚本 | 无 ✅ **75 断言全绿** |
-| ISSUE-034 | 引擎日志落盘 + 诊断导出（key 脱敏） | 033 ✅ **真机 PASS（泄漏扫描 0）** |
+| ISSUE-034 | 引擎日志落盘 + 诊断导出（key 脱敏） | 033 ✅ **真机 PASS（泄漏扫描 0）**；⚠️ **但「错误行落盘」这一验收项实测未达成（2026-09-28 phase-84，F4）**：失败后诊断包的引擎日志段只有 `引擎启动/退出`，没有本次失败行（`_scratch/tb81/evidence2/T6_diagnostics_after_fail.txt` L8/L127）⇒ 口径待拍板（`ISSUE-073` 第一部分）；**手机侧 phase-83 同结论**：离线两次真实失败（聊天 + 自检）在诊断包内**无任何错误行**（8 类错误串 0 命中，日志末条仍是启动行），同包 key 脱敏 PASS（65 个长 token 全为 UUID）⇒ 与平板 F4 完全一致，口径同待拍板（`ISSUE-073` 第一部分） |
 | ISSUE-035 | 应用名/自适应图标/闪屏/通知图标 | 无 ✅ **真机 PASS** |
 | ISSUE-036 | edge-to-edge 底部 inset + 删死代码 + 收紧 lint | 033 ✅ **真机 PASS** |
 
@@ -148,8 +148,9 @@ ISSUE-012 的 fork/compact/steer 与 ISSUE-013 的 steering/followUp RPC 共 6 �
 | ISSUE-039 | 一键连通性自检（花一次最小调用，用户已同意） | 无 ✅ **真机 PASS（0.9s 回复 OK）** |
 
 剩余小项（二期 **已完成**，phase-36，真机验证见 docs/progress.md）：会话搜索（ISSUE-040 ✅）、
-重启策略纯函数化（ISSUE-041 ✅，兜底 ISSUE-031）。仍开放：**图片附件的模型描述实测——平板已于
-phase-78 关闭（PASS），手机侧仍待验**（phase-81 未做）、SAF 单目录授权（ISSUE-029 阶段 3，已降级可选）、
+重启策略纯函数化（ISSUE-041 ✅，兜底 ISSUE-031）。已关闭：**图片附件的模型描述实测——平板 phase-78 关闭（PASS）、
+手机 phase-82 PASS（含 phase-83 D5 附件 chip 旋转变体 PASS）**；另关闭：**手机工作区 `/sdcard/Documents`（phase-83 D1 PASS，
+模型 bash `pwd` 实证）**。仍开放：SAF 单目录授权（ISSUE-029 阶段 3，已降级可选）、
 无障碍全面覆盖。
 
 手机适配（2026-09-22 用户报「OPPO 上按钮错位」，**已完成**，phase-42）：
@@ -185,18 +186,26 @@ O3 长时间稳定性首轮实测（2026-09-23，**已完成**，phase-49）：
 
 | 编号 | 标题 | 被什么阻塞 |
 |------|------|-----------|
-| ISSUE-056 | 扩展钩子上屏：RPC `extension_ui` 桥 + 扩展加载可见性 + `/` 命令转发（协议 0.85.1 就有，App 侧零实现；扩展发现默认开着） | 无硬阻塞（前置的引擎资产 0.85.1→0.87.1 已随 phase-56 落地）✅ **phase-59/61/62 主体 + phase-79 尾项补验**：对话框链/加载可见性/命令转发/信任弹窗/禁用开关全通；phase-79 用新夹具 `fixtures/uidemo2.ts` 补验 notify 三色、set_editor_text、**取消路径**、**跨 Tab 可达（确定性）**、停引擎清空落点，并**修掉 v2 重写丢失的 `setTitle/setStatus/setWidget` 上屏回显**（v1.1.0~v1.1.2 实际不上屏，issue 正文曾误记「上屏成立」；文件见 `ISSUE-065.md`）。余项：「未答完时停引擎」相关的真机不可达（单测兜底）。（**「值导入包别名 shim」已于 2026-09-28 更正为已完成**——随 phase-61 assetVersion 5 进资产，见 `ISSUE-056.md:213-216` 与 commit `cbfe9d8`。）详见 `ISSUE-056.md` |
+| ISSUE-056 | 扩展钩子上屏：RPC `extension_ui` 桥 + 扩展加载可见性 + `/` 命令转发（协议 0.85.1 就有，App 侧零实现；扩展发现默认开着） | 无硬阻塞（前置的引擎资产 0.85.1→0.87.1 已随 phase-56 落地）✅ **phase-59/61/62 主体 + phase-79 尾项补验**：对话框链/加载可见性/命令转发/信任弹窗/禁用开关全通；phase-79 用新夹具 `fixtures/uidemo2.ts` 补验 notify 三色、set_editor_text、**取消路径**、**跨 Tab 可达（确定性）**、停引擎清空落点，并**修掉 v2 重写丢失的 `setTitle/setStatus/setWidget` 上屏回显**（v1.1.0~v1.1.2 实际不上屏，issue 正文曾误记「上屏成立」；文件见 `ISSUE-065.md`）。余项：「未答完时停引擎」相关的真机不可达（单测兜底）。（**「值导入包别名 shim」已于 2026-09-28 更正为已完成**——随 phase-61 assetVersion 5 进资产，见 `ISSUE-056.md:213-216` 与 commit `cbfe9d8`。）**三钩子真机触发已于 2026-09-28 phase-84 补齐 PASS**：真实 assistant 回合（1 次调用，`OK` 8.4s）后诊断包原文 `hooksdemo: 注册=OK（三个钩子全部注册成功） \| 已触发=[context_with_system, turn_end, agent_before_settle]` ⇒ **`context_with_system` / `turn_end` / `agent_before_settle` 三者全部真机命中**（对照 21:45 零 token 那轮为 `已触发=[（无）]`）。详见 `ISSUE-056.md`、`_scratch/tb81/evidence3/TASK12_REPORT.md` |
 | ISSUE-057 | 聊天复制补全：用户气泡 `Text`→`SelectableText`、fork 长按迁尾部图标、复制全文对齐助手侧 ISSUE-037 | 无 ✅ 改动仅 `chat_page.dart` 用户气泡段；建议与引擎资产升级同轮 APK 验收 |
-| ISSUE-058 | phase-61 尾巴三件：信任弹窗错过一次（挂载补查）/ 运行态资产过期提示条 / mindmap 超宽自动 fit-content（布局拆成纯 Dart 可单测） | 无 ✅ **平板真机 PASS**（v1.0.2：/vi-check + 六连 + 发现开关 + mindmap 自适应 + D15 干净环境弹窗）；修 2 待下次资产升级露出；补查分支无 UI 可观测差异（根因假设已修正，见 issue 真机结果） |
+| ISSUE-058 | phase-61 尾巴三件：信任弹窗错过一次（挂载补查）/ 运行态资产过期提示条 / mindmap 超宽自动 fit-content（布局拆成纯 Dart 可单测） | 无 ✅ **平板真机 PASS**（v1.0.2：/vi-check + 六连 + 发现开关 + mindmap 自适应 + D15 干净环境弹窗）；修 2 待下次资产升级露出；补查分支无 UI 可观测差异（根因假设已修正，见 issue 真机结果）。⚠️ **修 2（运行态资产过期提示条）已于 2026-09-28 phase-84 用 debug 验证包构造 → 未复现（FAIL）**：引擎运行中改 marker 后回前台对账不出条（hits=0），根因 = `assetsNeedsUpdate` 只在初始化算一次 + 冷启动过期时引擎起不来 ⇒ `ISSUE-073` 第二部分 |
 | ISSUE-059 | phase-63（渲染层）尾巴：mindmap 纵向被裁 + 适配后仍可拖出边界 + 引擎卡模型文案硬编码 + 扩展卡状态回显跨重启残留 | 无 ✅ **4 条全闭环，平板 v1.0.4/v1.0.5 真机 PASS**（phase-63/65） |
 | ISSUE-060 | compact 效果不可观测：回执缺 tokens 差值 + 上下文占比不降 + "上下文 X%"整段消失 | 无 ✅ **phase-74 收益实证**：健康 provider 下 21.6k 会话 compact 成功（~15s），上下文 **8%→1%**（≈ −87%）且会话可继续；回执/占位/超时修复真机生效。此前"无效"结论系 provider stall + `keepRecentTokens` 默认 20k 叠加的假象。详见 `ISSUE-060.md` |
-| ISSUE-061 | compact 大会话 >10 分钟无响应：**provider 侧摘要请求 stall**（pi 流程本地 mock 697ms 无挂点；每次尝试等 `httpIdleTimeoutMs=300s`、重试 3 次 → 最坏 ≈20min 才报错）；App 已修 `success` 判定 | 无 ⚠️ **结论有反复（以最新为准）**：phase-74 平板复测「未复现」（opencode-go 三模型 compact 全通 8–15s）→ 但 **phase-77 在 v1.1.2 平板上复现**（11 条 / 5% 小会话，`压缩中…` 正常且已计费 $0.03→$0.04，**结果回执 6 分钟未到**）→ 故不再判为「provider 当时性异常」。Phase 4 诊断版仍不需要（stall 无法按需复制）。跨供应商（deepseek 官方）仍缺 key；**手机侧 compact 从未验证**（phase-81 未做）。详见 `ISSUE-061.md` |
+| ISSUE-061 | compact 大会话 >10 分钟无响应：**provider 侧摘要请求 stall**（pi 流程本地 mock 697ms 无挂点；每次尝试等 `httpIdleTimeoutMs=300s`、重试 3 次 → 最坏 ≈20min 才报错）；App 已修 `success` 判定 | 无 ⚠️ **结论有反复（以最新为准）**：phase-74 平板复测「未复现」（opencode-go 三模型 compact 全通 8–15s）→ 但 **phase-77 在 v1.1.2 平板上复现**（11 条 / 5% 小会话，`压缩中…` 正常且已计费 $0.03→$0.04，**结果回执 6 分钟未到**）→ 故不再判为「provider 当时性异常」。Phase 4 诊断版仍不需要（stall 无法按需复制）。跨供应商（deepseek 官方）仍缺 key；**手机侧 compact 已实测（phase-83 D3）**：`opencode-go/deepseek-v4.1-flash` **12m46s 无回执**（`$0.11→$0.14`），且 B9 跨供应商对照 **`deepseek 官方 · deepseek-v4-pro` 6m50s 无回执**（`$0.11→$0.28`）⇒ **两个供应商都 stall 且都先扣费**（平板 phase-84 同类对照因 App 主动短路**不可判定**，手机侧这条**有效**）⇒ **否证「stall 在 provider/网关侧」的单因定性**，指向 App/引擎侧 compact 链路；⚠️ 只证「6–13 分钟内**无回执**」，未证最终是否完成/失败。**phase-84 平板侧**：deepseek 官方通道对照（超时临时降 30s）因 App **主动短路**（`会话太小，无需压缩（未调用模型）`）**未构成有效对照 ⇒ 不可判定**，超时已还原；**task-16 / task-20 两轮大会话重测**：压缩在 **3–5 秒内被客户端中止（abort）共 3 次**（hero `已中止` / `原始错误：Request was aborted` 或 `terminated`），**既非 stall 也非成功**；`logcat` 602 行与诊断包 152 行**均无该次 abort 的痕迹** ⇒ **跨供应商对照维持「不可判定」**（**不得**写成「stall 已解决」）；进一步定性需 Phase-4 诊断版 APK（phase-74 已撤销）**未获批准，挂起**。详见 `ISSUE-061.md`、`ISSUE-071` 附节、`_scratch/tb81/evidence5/TASK16_REPORT.md`、`K3_RETRY_AND_BC_REPORT.md`、`_scratch/ph3_report.md` §①D3/B9 |
 | ISSUE-062 | 设置页数值行保存不生效（`_editInt` → `setNested`；真机 4 次复现未写盘，下拉框 `setValue` 对照正常） | 无 ✅ **phase-71 离线定位+加固 → phase-73 真机复验 PASS**：keepRecentTokens/reserveTokens 两行改值→行刷新→诊断包 settings.json 写入→重启引擎键值保留（PiPoC v1.1.0）。详见 `ISSUE-062.md` |
 | ISSUE-063 | 手机端 v2 五连修：顶栏长模型名挤压（用户报）/ 统计条自检未按规格隐藏 / 设置值行标签值碰撞 / **流式 steer 入口丢失（功能性回归）** / 设置页跨 Tab 偏好陈旧 | 无 ✅ **phase-76 手机真机 PASS**（PiPoC/PiPoG v1.1.1：竖/横屏无重叠 + steer 弹窗投递 + 附件/长按菜单 E2E 补齐）。**平板四栏已在 phase-77 连机抽查 PASS**（见 ISSUE-064）。**phase-81 手机复验**：顶栏 M1 再用 43 字符模型名 PASS。⚠️ **遗留 D8 已更正**：原记「`kimi-k2.6` 不在 `get_available_models`、无法从 picker 切回」**是可见性假象**（phase-81 真机：32 项全 `opencode-go/*`，kimi-k2.6 第 13 行，picker 单屏 7 行；本轮已实际选中切回）。详见 `ISSUE-063.md` |
 | ISSUE-064 | 平板/宽屏（四栏 ≥1101dp）专有缺陷：rail 版本号陈旧 / 聊天「更多」菜单按整窗定位压住引擎面板 / 旋转丢 ChatPage 状态 / 面板按钮长回执 overflow / 自检失败仍记「上次自检 ✓」/ 面板长路径静默裁切 / 装包对话框仍列已死的 `npm:` | 无 ✅ **phase-77 全部修复并真机复验**（Xiaomi 25053RP5CC v1.1.2 双 flavor：四栏 + 竖屏逐页无裁切，旋转保状态、菜单贴按钮、rail `v1.1.2`）。**phase-81 手机 360dp 复验**：可命中的 T2 菜单锚点 / T5 旋转保留输入 / T1 按钮 overflow（+C1 文案）逐条 PASS，不可命中的 wide 专有项不经手机验证；同族新缺陷 **ISSUE-067**（旋转丢引擎页回执，手机档稳定复现，v1.1.5 已修）。未修留档：T6 重复 ViewModel、T4/T9 规格偏差（<48dp 触控目标）。详见 `ISSUE-064.md` |
 | ISSUE-065 | 扩展 `setTitle/setStatus/setWidget` 上屏丢失（phase-72~74 的 v2 重写回归，v1.1.0~v1.1.2 实际不上屏而文档记「上屏成立」） | 无 ✅ **phase-79 修复（v1.1.3 平板）/ phase-81 手机复验 PASS（手机实拍为横屏 792dp）**（`/uidemo2` 零 token：引擎卡四行逐行命中 + `set_editor_text` + notify 三色）。**未验证**：**竖屏 360dp 同卡未单独实拍**（省略号字面触发，夹具文案太短）、手机侧清除语义与停引擎清空落点（只有平板证据）。文件此前缺失（代码有 4 处注释引用），phase-81 补记。详见 `ISSUE-065.md` |
 | ISSUE-066 | 装包后 `packages` 计数不刷新（A4）+ 装包目标不回显（O10） | 无 ✅ **phase-80 修复（v1.1.4 平板）/ phase-81 手机 360dp 复验 PASS**：目标 `./probe/pipocket-pkg-probe`，确认后 ≤2s 行变 1 项且全程不离开设置页；`pi remove` 回 0 项；确认框 target 与输入逐字符相等、可取消。**未验证**：手机侧未做「helper 无 `npm:@foo/bar`」逐字断言。注：`pi remove <裸包名>` 报 `No matching package` 属 pi 路径键语义，非 App 缺陷（移除框 hint 口径不一致已记残余）。文件此前缺失（代码有 3 处注释引用），phase-81 补记。详见 `ISSUE-066.md` |
-| ISSUE-067 | 手机端旋转后引擎页「上次自检」回执丢失且转回不恢复（`ValueNotifier` 同值不通知 + 新 VM 未同步） | 无 ✅ **phase-81 手机真机复现并修复（v1.1.5/117）**：4 行最小改动补 `_onReceipt()`，竖→横→竖三档复验 `回执可见=True`。属 ISSUE-064「跨密度重建丢状态」同族。**未验证**：平板侧同路径未复验；失败路径（ISSUE-064 T10）未重测。详见 `ISSUE-067.md` |
+| ISSUE-067 | 手机端旋转后引擎页「上次自检」回执丢失且转回不恢复（`ValueNotifier` 同值不通知 + 新 VM 未同步） | 无 ✅ **phase-81 手机真机复现并修复（v1.1.5/117）**：4 行最小改动补 `_onReceipt()`，竖→横→竖三档复验 `回执可见=True`。属 ISSUE-064「跨密度重建丢状态」同族。**phase-84 平板侧已复验 + 判别面重定位**：平板 `tablet`↔`wide` 是同构 `Row`（`main.dart:157-172`）⇒ `_EnginePageState` **不重建**，故「三档回执都在」属**平凡通过**；平板旋转里唯一新建的引擎 VM 是 wide 右列 `EnginePane`（`ui/engine_page.dart:980-981`），其回执在（`_scratch/tb81/evidence/r6_chat_wide_v115.xml` 面板区 x≥2498）⇒ 补丁在平板确实生效（代码级证明 `_scratch/tb81/static/static-issue067.md`）。**未验证**：手机侧失败态覆盖路径未复测（读侧反向覆盖另立 `ISSUE-070`）。详见 `ISSUE-067.md` |
+| ISSUE-068 | 默认模型 `opencode-go/kimi-k2.6` 被 **opencode-go 网关**下架 → 手机空会话首条消息 410 失败（内置默认值过期；替代模型在 picker 第 3 屏；同 id 在 moonshotai-cn 正常） | 无（发现类）🆕 **未修**：phase-82 真机原文 `410: {"type":"ModelDeprecated","message":"Model kimi-k2.6 has been deprecated. Use kimi-k2.7-code instead."}`（$0.00 不计费）。**最终归因**：`kimi-k2.6` 在 opencode-go 网关 410、**同 id 在 `moonshotai-cn` 正常回 `OK`**（phase-83 B10，无 401/410）⇒ **网关侧下架，不是模型被弃用**；真因 = 随包资产（assetVersion 5 / pi 0.87.1）内置默认表过期（`dist/core/model-resolver.js:10,40`），而资产目录 30 项**含 `kimi-k2.7-code`**（手机 picker 第 3 屏可见可选 ⇒ 零 token 自救）。候选处置见 `ISSUE-068.md` §7 |
+| ISSUE-069 | 手机横屏键盘弹起时左 rail 下半部（会话/聊天/设置）被 IME 覆盖 | 无（观察类）🆕 **待拍板是否算缺陷、未定性、未修**：phase-82 横屏 792dp 实测 IME 顶边 y=577，rail 三项落其下（`引擎 [232,388][312,564]` 仍在键盘上方）；像素级复核确认覆盖。键盘态主路径是输入框，是否需可达 rail 属产品判断；phase-83 另有竖屏底部 Tab 被覆盖的顺手观察（未按判据取证）。详见 `ISSUE-069.md` |
+| ISSUE-070 | 失败自检被 SP 旧成功回执覆盖（F1）+ 自检回执丢弃 `原始错误：<raw>`（F2a） | 无 ✅ **平板真机复现（v1.1.5）→ 已修 → v1.1.6/118 三档复验 PASS**：断网失败 hero `自检失败：请求失败。（原始错误：Connection error.）` 竖/横/转回逐字一致，旧 `2.8s ✓` 未复现；成功态三档 `1.9s ✓`。属 ISSUE-064 T10「假 ✓」家族的**读侧镜像**（`_loadReceipt()` 无条件覆盖 + 失败不落盘）。**未验证**：手机侧失败态路径未复测；第一轮两次自检失败根因仍未知（历史 raw 永久丢失）。详见 `ISSUE-070.md` |
+| ISSUE-071 | 错误映射三缺口：缺 key 大小写敏感（F2b）/ 410 下架落兜底（F2c）/ 网络类 hero 与气泡文案不一致（F2d） | 无 ✅ **代码已修 + 19/19 单测**；**真机分项**：F2d **PASS**（task-15：含 F2d 的包断网自检 hero = `网络不可达或超时 → …（原始错误：Connection error.）`，气泡未回归）；F2b **不可验证**（3 家凭证齐全，构造缺 key 需删凭证）；F2c **未命中该分支**；F2d-2 `unknown model` **真机无对应场景**（task-10 实测不报错）。附节登记 ISSUE-061 跨供应商对照**不可判定**。详见 `ISSUE-071.md` |
+| ISSUE-072 | 聊天页统计条是独立 SP 读方：失败显旧 `✓`、成功后也不刷新（F3） | ⚠️ **未修**（登记类）：`chat_page.dart:592-600` 只在 `initState` 读一次、不订阅共享 notifier；仅平板/宽屏可见（`:1290` 手机隐藏）。**文件 `chat_page.dart` 归手机侧会话 ⇒ 需协调写盘**。**未验证**：手机横屏是否显示、四栏下刷新时机。详见 `ISSUE-072.md` |
+| ISSUE-073 | ISSUE-034「错误行落盘」实测未达成（F4）+ ISSUE-058 修 2 运行态资产过期提示条不可达（D-C） | ⚠️ **两项均未修**。F4：失败后诊断包引擎日志段只有启动/退出行（口径待拍板：改验收口径 or 扩展日志）；D-C：debug 包实测**未复现**提示条，根因 = `assetsNeedsUpdate` 只在初始化算一次 + 冷启动过期时引擎起不来 ⇒ 二者无法共存。详见 `ISSUE-073.md` |
+| ISSUE-074 | 出厂默认模型 `deepseek/deepseek-v4-flash` 在官方 deepseek 目录中不存在（F5） | ✅ **已定性：无功能影响（2026-09-28 task-10 平板真机）**：设置行仍是出厂值，但新建会话 chip = `deepseek · deepseek-v4-pro`、发消息正常回复 `OK`（8.5s，无错误卡）⇒ 只剩「设置显示值 ≠ 实际生效模型」的**观感不一致**；建议改出厂 `settings.json` 默认值或设置页解析后回显，**未修**。**未验证**：解析发生在 App 侧还是 pi 侧；「全新安装」对照。**与 ISSUE-068（`kimi-k2.6` 被供应商 410 下架）不是同一件事。** 详见 `ISSUE-074.md` |
+| ISSUE-075 | 引擎运行中单击会话行**无反应且无任何提示**（静默 no-op）（F6） | ⚠️ **未修**（v1.1.6/118 与 v1.1.7/119 均复现）：引擎运行（`pidof pi=16866`）+ 草稿会话为当前时点历史会话行，+1/+2/+3s 三次 dump **逐字节相同**、仍停在列表、**无 snackbar**（第一轮「引擎没运行」归因已作废）。代码线索：`sessions_page.dart:368` 同会话静默 `return`；`switchSession`（`session_manager.dart:123-128`）**不校验 `r['success']`**，`rpc`（`engine_service.dart:438-440/476-488`）对 `success:false` **不抛异常** ⇒ 失败即静默 no-op。**未验证**：具体静默分支、与草稿会话的相关性、长按「继续此会话」是否同样静默。详见 `ISSUE-075.md` |
 
 **明确不做**：Flutter 层抠包体（收益 <1MB，引擎资产占 90%）、为 Play 上架改 SAF（当前侧载分发）、
 多会话并行（pi 单 runtime 不支持）。

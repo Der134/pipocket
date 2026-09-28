@@ -12,7 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../chat_reducer.dart' show friendlyError;
+import '../chat_reducer.dart' show selfTestFailureReceipt;
 import '../dir_picker.dart';
 import '../engine_log.dart';
 import '../engine_service.dart';
@@ -126,15 +126,21 @@ class EngineViewModel extends ChangeNotifier {
 
   Future<void> _loadReceipt() async {
     try {
-      final sp = await SharedPreferences.getInstance();
-      final secs = sp.getDouble('engine.lastSelfTestSec');
-      if (secs != null) {
-        engineSelfTestReceipt.value = '上次自检 ${secs.toStringAsFixed(1)}s ✓';
-        // 手机旋转会跨密度重建引擎页 → 新 VM 只能靠监听拿回执，而 ValueNotifier
-        // 赋**同一个值不会通知**：回执随即从 hero 副标题消失，且转回来也不恢复，
-        // 必须重启 App 才回来（phase-81 真机复现）。这里补一次本 VM 的同步。
-        _onReceipt();
+      // F1（phase-81 真机复现）：SP 里只有**成功**回执（失败态不落盘，见 runSelfTest），
+      // 而旋转跨密度重建出的新 VM 曾在这里**无条件**把 SP 旧值写进全局 notifier ——
+      // 本会话内的失败态被覆盖成旧的「上次自检 Ns ✓」，且转回竖屏也不恢复。
+      // 现在只在全局无值时补 SP：全局已有值 ⇒ 本会话已有更新的结果（成功或失败），
+      // 一律不覆盖，跨页共享语义不变。
+      if (engineSelfTestReceipt.value == null) {
+        final sp = await SharedPreferences.getInstance();
+        final secs = sp.getDouble('engine.lastSelfTestSec');
+        if (secs != null) {
+          engineSelfTestReceipt.value = '上次自检 ${secs.toStringAsFixed(1)}s ✓';
+        }
       }
+      // phase-81 修过的另一半照旧：ValueNotifier 赋**同一个值不会通知**，新 VM
+      // 只能靠这次显式同步拿回执；全局有值（含本会话失败态）时也走这里取到值。
+      _onReceipt();
     } catch (_) {}
   }
 
@@ -247,9 +253,12 @@ class EngineViewModel extends ChangeNotifier {
       final err = r['error'] as String?;
       final text = (r['text'] as String?) ?? '';
       final ok = err == null && text.isNotEmpty;
+      // F2a：回执必须带上**原始错误**（此前 split('\n').first 把「原始错误：<raw>」
+      // 整段丢掉 → 真机上根因完全捞不到）。selfTestFailureReceipt 把动作行与 raw
+      // 拼成单行，hero 副标题的单行观感不变。
       engineSelfTestReceipt.value = ok
           ? '上次自检 ${secs.toStringAsFixed(1)}s ✓'
-          : '自检失败：${friendlyError(err ?? '回复为空（content 空数组）').split('\n').first}';
+          : '自检失败：${selfTestFailureReceipt(err ?? '回复为空（content 空数组）')}';
       // ISSUE-064：**只在成功时**落盘。此前失败也写 engine.lastSelfTestSec，
       // 而两处读方（引擎页/聊天统计条）无条件拼「上次自检 Ns ✓」→ 一次 401/超时后
       // 界面会长期显示假的 ✓。该统计只在平板/宽屏可见，属平板专有回归。

@@ -36,6 +36,18 @@
 - [x] 3 天清理逻辑随 startSection 触发（每次引擎启动检查一次）
 - [x] `dart analyze` 零问题
 - [ ] 构造一次错误请求验证错误行落盘（需真实 key 触发失败，挂 ISSUE-022 在线回归一起做）
+      — **phase-83 D2(c) 实测 = FAIL（本项仍开放）**：离线两次失败（21:48 聊天 `网络连接失败或超时`、
+      21:52 连通性自检 `自检失败：请求失败。`）在**导出的诊断包里没有任何错误行** ——
+      包内日志段最后一条时间戳仍是 `21:35:49 ════ 引擎启动（cwd=/storage/emulated/0/Documents）════`，
+      `grep 自检|请求失败|Network is unreachable|unreachable` **命中 0**。
+      ⇒ **RPC 层失败（`success:false`）不落盘**，与独立验证读出的「只有非 JSON stdout/stderr 落盘」
+      （`_scratch/ph2_verify.md`、本 issue 下方「设计微调」段）一致。
+      **同轮 PASS 的部分**：key 脱敏 OK（诊断包 15881 B / 128 行：`sk-…` **0**、`Bearer <非***>` **0**，
+      32+ 长度串 70 命中去重 65 **全是 UUID**）。证据 `_scratch/ph3/d2_diag_pkg.txt`、
+      `_scratch/ph3_report.md` §①D2(c)、§③.1。⚠️ release 无 `run-as` ⇒ **无法验证**引擎 stderr 是否有别的落盘通道。
+      ⇒ **交叉引用**：手机侧 phase-83 与平板 phase-84 的 F4（`ISSUE-073` 第一部分）**同结论**
+      （失败后诊断包日志段只有启动/退出行）；本项验收口径（PASS 只指脱敏/导出 **vs** 扩展日志做 prompt 级失败落盘）
+      **仍待拍板**，见 `ISSUE-073` 第一部分与 `acceptance.md` §6 O16。
 
 ## 真机验收记录（2026-09-21，phase-33）
 

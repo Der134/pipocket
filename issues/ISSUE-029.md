@@ -250,10 +250,22 @@ Issues：
 > 这两条都是**只有真机跑一遍才会暴露**的问题：单看代码，"可读"和"可上"都合情合理。
 > 修复后已补进 `_scratch/verify-workspace.dart` 第 6 组断言锁住行为。
 
-### 尚未验证（需要用户授权后）
+### 已实测（2026-09-28 phase-83 手机真机 **PASS**；原「尚未验证」已关闭）
 
-- [ ] 开「所有文件访问」后，`/sdcard/Documents` 作为工作区可用
-- [ ] 开权限后引擎的 `bash` / `read` 在那个目录里能读写
+- [x] 开「所有文件访问」后，`/sdcard/Documents` 作为工作区可用
+      （**phase-83 D1 PASS**：引擎页工作区卡原文 `/storage/emulated/0/Documents`；`/pwd` 回执
+      `当前工作区：/storage/emulated/0/Documents`（零费用）；证据 `_scratch/ph3/d1_04_documents.xml`、`d1_05_after_switch.xml`）
+- [x] 开权限后引擎的 `bash` / `read` 在那个目录里能读写
+      （**phase-83 D1 PASS，1 次计费调用**：chip `deepseek · deepseek-v4-pro`，让模型 bash 两次 ——
+      `pwd` 输出字面 = `/storage/emulated/0/Documents`，`ls -a` 列出 `.Android_f0fcd2bde58f4ae8`、
+      `.Android_41c16f666a8a4666`、`.19af23407bb8203dcc920c98bba56c32.obb`、`Lark`、`Obsidian`、`OcrScanner`；
+      **切回双证**：`/pwd` = `/storage/emulated/0/pi agent/workspace` + 会话页分组头
+      `工作区 · /storage/emulated/0/pi agent/workspace`。证据 `_scratch/ph3/d1_14_pwd_result.xml`、
+      `d1_19_reply_full.xml`、`d1_25_after_switchback.xml`、`_scratch/ph3_report.md` §①D1）
+
+> 判据说明：`/pwd` **只读 SharedPreferences**，不能单独证明引擎真实 cwd —— 本项的 PASS 依据是
+> **模型 bash 的 `pwd` 输出**（引擎内进程真实 cwd）。本轮**未代开权限**（沿用用户此前已授予的
+> `MANAGE_EXTERNAL_STORAGE: allow`），与下方历史说明不冲突。
 
 > 这一步需要用户在系统页里手动勾选（我已验证入口能直达，但**没有代开** ——
 > 那是设备级权限，应该由用户自己决定）。

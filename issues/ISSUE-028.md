@@ -100,8 +100,20 @@ await _svc.rpc({
       `composePrompt` 纯函数 15 断言覆盖组装逻辑）
 - [x] 超限文件被拦截并给出可读原因（文本 64KB / 图片 6MB 闸口，`validateAttachment`）
 - [x] `dart analyze` 零问题；真机验证
-- [ ] 选 png/jpg → 模型能描述图片内容（**待用户实测**：需真图片+一次模型调用；
-      `prompt.images` 字段格式与 ISSUE-006 实测一致，通道无阻）
+- [x] 选 png/jpg → 模型能描述图片内容（**手机端已实测 PASS**：2026-09-28 phase-82，
+      OPPO PMA110 v1.1.5/117；平板端 phase-78 已 PASS。探针图 1200×600 含 `PLUTO-9173` +
+      `PiPocket O5 probe` → SAF → chip → `opencode-go/deepseek-v4-flash-vision-exp` 逐字命中两条；
+      反混淆：`PiPocket O5 probe` 只存在于像素，文件名/输入文本/全仓 grep 均 0 命中
+      ⇒ 排除「照抄文件名」。证据 `_scratch/ph2/p4_2*`、`_scratch/ph2_verify.md` §2）
+      — **phase-83 D5 补充（附件 chip 旋转变体）PASS**：本地夹具 `ph3-note.txt`（60 B，
+      sha256 `346173CF…353CFC`）→ chip 原文 `ph3-note.txt · 60 B`，三档（竖 `[56,1256][766,1376]`
+      → 横 `cur=3168x1440` chip `[448,201][1158,321]` + 输入框 `[624,369][2928,529]` → 转回竖屏）
+      **chip 与草稿文本全程保留、无裁切**；本轮未发送（只到草稿）。证据 `_scratch/ph3/d5_07..10`、
+      `_scratch/ph3_report.md` §①D5。⚠️ 附带观察（**已按代码核正**）：chip 的删除 `×` **存在且已接线**
+      （`chat_page.dart:1299` 注释「名称 + 体积 + 可删除」、`:1377-1379` `Icon(Icons.close, size: 13)`），
+      但图标只有 **13px 且无语义标签**，实测 tap / 长按 / 点右缘 3 次均未命中 ⇒ 属**已记录未拍板的
+      `<48dp` 触控目标偏差**（归入 ISSUE-064 T4/T9），**不是缺功能**；本行勾选不受影响。
+      详见 `_scratch/ph3_docpatch.md` §3.5 P-1
 
 ### 实现说明（与原方案的差异）
 

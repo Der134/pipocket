@@ -1,12 +1,15 @@
 # PiPocket 进度表
 
-> 当前代码基线：**phase-81（手机端，2026-09-28）**；
-> 交付 APK `releases/pipoc-v1.1.5-arm64-release.apk`（70,355,989 B）/ `pipog-v1.1.5-arm64-release.apk`
+> 当前代码基线：**phase-84（平板侧，2026-09-28）**（含手机侧 phase-82/83；平板侧修复 F1/F2a/F2b/F2c/F2d）；
+> 本轮发布版本 **v1.1.7 / 119**：`releases/pipoc-v1.1.7-arm64-release.apk`（70,357,213 B，sha256 `794983A1…D02E60`）/
+> `pipog-v1.1.7-arm64-release.apk`（70,345,473 B，sha256 `ECFC976D…DED2FB`）；平板已 `install -r` 覆盖安装（Success，2.57s）
+> 并全量复验 PASS（**v1.1.7/119**：F1+F2a+F2d 三合一 + 四栏 + 版本位，见 phase-84 task-19 行）。
+> 上一轮交付（phase-81）`releases/pipoc-v1.1.5-arm64-release.apk`（70,355,989 B）/ `pipog-v1.1.5-arm64-release.apk`
 > （70,343,989 B），**v1.1.5 / 117**，含 ISSUE-067 旋转丢引擎页回执修复；同签名 `450abf95…10b556`。
 > ⚠️ 本行长期停在 phase-68 / v1.0.6（phase-69~80 未回填，属历史纪律漏项）——以本表各 phase 段与 git log 为准。
 > ⚠️ 纪律漏项：phase-51~55（设备端 Kotlin/Gradle/Compose，ISSUE-052~055）未在本表登记，仅 git log 与 issues 有记录。
 > 每 issue / 阶段一 commit（`phase-XX: 描述`），完成后在本表记录 PASS/FAIL 与 commit hash。
-> 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-81）；本文件是过程与真机明细。
+> 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-84）；本文件是过程与真机明细。
 
 | # | 里程碑 | 状态 | 结果 | commit |
 |---|--------|------|------|--------|
@@ -1789,6 +1792,257 @@ setTitle / set_editor_text / confirm 取消路径 / setStatus+setWidget 清除**
   `node -v`（只核 `ph49` 字节，省一次计费调用）；「2.0s 是导航误触」**仍是推断**（只独立核实了两条代码依据）；
   装包后引擎自动拉起 2/2 仅旁证。另：release 下聊天「更多」菜单实际 **5 项**（第 6 项 debug 自检被
   `kDebugMode` 门控），`_scratch/ph_pending.md:50` 的「六项菜单（含删除）」转述不准——该清单未进交付文档，不影响结论。
+
+## phase-82（2026-09-28 16:47–17:24）手机侧 ≤30min 待办真机取证 + 独立验证（v1.1.5/117，OPPO PMA110）
+
+> 命令 lane：`phone-runner`（唯一 adb 所有者，27.5 min）+ 独立验证 `phone-verify`（5.8 min，0 模型调用）。
+> 证据 `_scratch/ph2/**`（66 文件）、`_scratch/ph2v/**`（50 文件）；报告 `_scratch/ph2_report.md` / `_scratch/ph2_verify.md`。
+> 本轮**未改任何代码/文档**（`git status` 干净），交付物仍是 v1.1.5/117。
+
+| 项 | 结果 | 关键原始值 |
+|---|---|---|
+| P1 设置快照（B13/G1/G7） | **PASS（独立复跑逐字一致）** | `enabledModels` 行显示`默认`（=空/键缺失）⇒ B13 与 D8 无关；`默认供应商/模型`=`deepseek/deepseek-v4-flash`（=出厂值）⇒ G7「被人改过」被否定；`供应商目录（38 家）…已配置 1 家`、目录页`已配置（1）`仅 `OpenCode Go` ⇒ G1=1 家=opencode-go |
+| P2 横屏 + 软键盘 inset（ISSUE-036） | **PASS（独立复跑逐位一致 + 像素级复核）** | 输入框 `[624,369][2928,529]`，IME 顶边 `InsetsSource type=ime frame=[0,577][3168,1440]` ⇒ 底边 ≤ 顶边，余量 **48px=12dp**；像素扫 x=300/1600/2900 键盘底色首现 y=577、553–576 为 App 背景 ⇒ 无白/黑条；logcat 13551 行 `overflowed\|RenderFlex` **0 命中** |
+| P4 图片附件模型描述（O5/ISSUE-028） | **PASS（强证据）** | 探针图 `PLUTO-9173`+`PiPocket O5 probe`，设备侧 sha256 `ceecd0c5…a7ebec`；模型回复两条独立节点逐字命中；**`PiPocket O5 probe` 仅存在于像素**（文件名/输入文本/全仓 grep 0 命中）⇒ 排除文件名污染 |
+| P3 工作区 `/sdcard/Documents` | SKIPPED（预算） | 工作区全程未改（独立复证） |
+| P5 手机 compact / P6 离线错误行 | SKIPPED（预算/风险） | 未断网、未克隆会话（由 phase-83 补做） |
+| I1 误增凭证事件 | **已还原 + 已披露** | runner 未先 dump 就点固定坐标 → 误存 `moonshotai-cn` 凭证（toast 原文 + 徽章变已配置）→ 经 App 删除流程还原；还原后目录页 XML 与事故前 **sha256 相同**（`DD64BE74…031F9`）；`opencode-go` 卡片全程零写操作。残余：`auth.json` 不可读（release 无 run-as），只在 UI 节点树层面证实。详见 `ph2_report.md` §I1 |
+| I2 默认 chip 模型被网关下架 | 🆕 **新发现（未修，ISSUE-068）** | `opencode-go/kimi-k2.6` → `410 ModelDeprecated: Use kimi-k2.7-code instead`（$0.00，不计费）；空会话首条消息即失败。**根因**：随包资产内置表 `defaultModelPerProvider['opencode-go']='kimi-k2.6'`（`dist/core/model-resolver.js:10,40`）过期。**替代模型存在**：`kimi-k2.7-code` 在同一目录（30 项）且手机 picker 第 3 屏可见可选（`_scratch/ph/ph09b_d8_picker_screens.txt` screen 3）⇒ **不是「无可用替代」** |
+
+- 模型调用口径：**尝试 2 次、计费成功 1 次、花费 `<$0.01`**（统计条显示 `$0.00` 为显示精度；`session_stats.dart:140-141` 可证 cost>0）。两次切 chip 均零 token。
+- 设备收尾（独立实测）：`cur=1440x3168`、`user_rotation=0`、`accelerometer_rotation=0`、`pidof pi` 空、工作区/凭证未改、会话 **4 条**（自建 2 条测试会话已删）、`/sdcard` 我方残留全无、双 flavor 1.1.5/117。
+- 过程坑（新）：`uiautomator` 属性含双引号时只匹配双引号的解析器会静默丢节点；IME 窗口 frame（y=160）≠ 键盘顶边（y=577）；软键盘弹起时 Flutter 语义节点大幅减少（不是 UI 崩）；`input text` 必须先 tap 聚焦。
+
+## phase-83（2026-09-28 21:28–23:02）手机剩余项设备取证 + 独立验证（D1–D7 / B9 / B10，v1.1.5/117，OPPO PMA110）
+
+> 命令 lane：`phone-runner`（唯一 adb 所有者，≈93 min，含一次外部中断后按 Lead 指令续做）+ 独立验证 `phone-verify`
+> （**B1 文件审计 + B2 设备零 token 复跑均已完成**，B2 设备占用 23:09:57→23:21:41、0 模型调用）。
+> 证据 `_scratch/ph3/**`（205 文件）、`_scratch/ph3v/**`；报告 `_scratch/ph3_report.md` / `_scratch/ph3_verify.md`。
+> 本轮**未改任何代码/文档**，交付物仍 v1.1.5/117（其后手机侧 B11 版本位上屏落在 v1.1.6/118，见下）。
+> 凭证基线 = **用户自配 3 家**（`opencode-go` / `moonshotai-cn` / `deepseek`，21:26 前后配置，非异常）。
+
+| 项 | 结果 | 关键原始值 |
+|---|---|---|
+| D1 工作区 `/sdcard/Documents` + 切回 | **PASS** | 模型 bash `pwd` 字面 `/storage/emulated/0/Documents`、`ls -a` 列全 Documents；`/pwd` 零费用；切回双证（`/pwd` + 会话页分组头）；1 次调用 `$0.00` |
+| D2(a) 离线错误卡 | **PASS** | 原文 `网络连接失败或超时\n检查网络、代理（httpProxy）与空闲超时（httpIdleTimeoutMs）。\n查看网络设置 →`；`airplane_mode_on=1` + ping `Network is unreachable` |
+| D2(b) 自检失败上屏 | **PASS** | 失败前 `上次自检 1.8s ✓` → 失败后 `自检失败：请求失败。` |
+| D2(c) 诊断包 | **脱敏 PASS / 错误行 FAIL** | 8 类错误串全 0 命中，包内日志末条仍 `21:35:49 引擎启动`；`sk-`/`Bearer` 0 命中，65 个长 token 全为 UUID ⇒ **RPC 层 `success:false` 不落盘**（口径待拍板，`ISSUE-073` 第一部分） |
+| D2(d) 失败不覆盖 `上次自检`（A7 写侧） | **PASS** | 恢复网络 + 冷启后 hero 仍 `上次自检 1.8s ✓` |
+| D3 手机 compact（opencode-go） | **STALL（ISSUE-061 复现）** | 先克隆 275 条用户会话 → 确认 22:11:57 → **12m46s 无回执**、`上下文 —`、`$0.11→$0.14`（≈$0.03）；克隆已删，**用户原会话逐字未变** |
+| D4 B12 装包后自动恢复 | **PASS（证据强度弱）** | 同版本 `install -r`（sha256 `F799C745…1A49`）→ 冷启 **t+2s** 引擎自动恢复（pid 32456）；会话 4 条/凭证 3 家保留。⚠️ `_scratch/ph3/**` **无 `adb install` 原始输出**（`Success` 原文无捕获）；`lastUpdateTime 14:09:04→22:27:27` 由 Lead 两条独立手工读数补证（21:26:09 → 23:03:45） |
+| D5 附件 chip 旋转变体 | **PASS** | `ph3-note.txt · 60 B`；竖 `[56,1256][766,1376]` → 横 `[448,201][1158,321]` → 回竖，chip 与草稿文本全程在（未发送） |
+| D6 窄屏 360dp 省略号 | **PASS** | 截图可见四行单行 `…` 收尾、无溢出（`_scratch/ph3/d6_34_engine_card.png`）；logcat 13024 行 overflow 0 命中 |
+| D7 `defaultProjectTrust` 副标题 | **PASS（快照）** | sub 原文 `仅全局生效；单目录信任开关在引擎页工作目录卡片`（**不含**「RPC 模式下 ask 等价 never」 ⇒ G5 的「补一句」仍未做） |
+| **B9 跨供应商 compact 对照** | **STALL（同症状）** | `deepseek · deepseek-v4-pro`，确认 22:50:34 → **6m50s 无回执**、`$0.11→$0.28`（≈$0.17）⇒ **两个供应商都 stall 且都先扣费**，原「stall 在 provider 侧」的归因不成立，**App/引擎侧 compact 链路待查**；⚠️ 只证「6–13 分钟内无回执」，未证最终是否完成 |
+| **B10 `moonshotai-cn` 回归** | **PASS** | chip `moonshotai-cn · kimi-k2.6` → 回复 `OK`、无 401/410、`$0.00 · 3 条` ⇒ **410 是 opencode-go 网关侧下架该 id，不是模型被弃用** |
+| **B11 App 版本位上屏**（phone-code 交接） | **PASS** | v1.1.6/118：`dumpsys` `versionCode=118`/`versionName=1.1.6`（`lastUpdateTime=23:07:52`）；设置页「关于」卡字面 `… · PiPocket v1.1.6 (118) · pi 0.87.1 · node 26.4.0（内嵌）`，不裁切不溢出；三处源码同步（`pubspec.yaml` / `app_version.dart` / `main.dart`）无漂移。该改动**已在 v1.1.7/119 合并** |
+
+- 调用口径：**触发模型动作 6 次**（2 次失败不计费），**花费 ≈$0.20**（D3 ≈$0.03 + B9 ≈$0.17）。
+- **B12 机制（第二个数据点，取决于装前引擎意图）**：装前「**停止**」→ 冷启 **30s 内不自动恢复**（**正确行为**，停止意图被持久化）；装前「**运行**」→ **t+0.9s 自动恢复**（v1.1.5 phone-runner 为 t+2s）。⇒ 手机侧「装包后自动恢复」成立；与 phase-77 平板「1/3 未恢复」的差异**来自装前意图，不是平台回归**；B12 判定基线须写明「装前意图」（`_scratch/ph3c_report.md` §9）。
+- **收尾核对表全绿**（rotation 0 / 屏幕竖屏 / 网络恢复 / 引擎停止 / 工作区回原路径 / 扩展登记清零 / 测试会话与克隆全删 / 用户原会话逐字未变 / `/sdcard` 清理），且**独立验证 B2 已闭合 3 处原 artifact 缺口**（`_scratch/ph3_verify.md` §9 + `_scratch/ph3v/b2_final_state.txt`，23:21:13 实测）：`accelerometer_rotation`=**0**（无需还原）、`/sdcard/ph2ui.xml`=**`No such file`**（runner 的「已删」成立）、凭证收尾快照=**`已配置 3 家`**。B2 另确认：118/1.1.6、`lastUpdateTime=23:07:52`、关于卡字面、overflow 0（10903 行）、会话 4 条、工作区原路径 + 引擎页 `4 个会话在此目录`、扩展 `0 项`/`扩展 ×0`、`/storage/emulated/0/pi agent/` 仅 `workspace`、`pidof pi` 空。
+- ⚠️ **4 项证据质量问题（B2 无法闭合，非功能问题）**：① `tap_log.txt` 时间戳整体漂移（+3 → +27 min，与 artifact mtime 矛盾）⇒ 只能作「tap 前 dump」纪律证据，时间线一律引用 artifact mtime；② D4 的 `adb install Success` **原文无捕获**；③ 两处证据文件命名与内容不符（`d2_04/05_error_card*` 无错误卡；`d5_11_cleared` chip 仍在）；④ `extensions` 重复登记**不去重**的代码根因（`settings_manager.dart:151-157` 只 trim/去空，`engine_service.dart:247-251` 逐条拼 `--extension`）。
+- 过程如实记录：取证途中**误开了「电话」App**（连续 BACK 在键盘已收起时退出 App，随后点击落到桌面图标），已确认 **`mCallState=0` 未拨号**并 HOME 退出。
+- 过程坑（新）：语义 bounds 可信、肉眼估坐标不可信（像素测量与语义完全一致）；判定「哪个会话处于打开态」要**采样行背景像素**（高亮 `rgb(233,233,232)` vs 普通 `rgb(250,249,245)`）；竖屏软键盘会盖住底部 Tab 且此时 tap Tab 会点到键盘（切页前先查 `mInputShown`）。
+- 关联：`ISSUE-068`（410 网关下架，O13）、`ISSUE-069`（横屏 rail 被 IME 覆盖，O14）、`ISSUE-061`（D3/B9）、`ISSUE-034`/`ISSUE-073`（D2(c)）、`ISSUE-028`（D5）、`ISSUE-029`（D1）。
+
+## phase-84（2026-09-28 15:5x–23:4x，平板侧）ISSUE-067 判别面被证伪并重定位 + F1/F2 修复与真机复验（v1.1.5 → v1.1.6/118）
+
+> **范围**：只做平板（Xiaomi Pad 7S Pro `25053RP5CC` / serial `02888C1205441540`，854×1280dp 竖=`tablet`、1280×854dp 横=`wide`）。
+> 手机侧由另一会话负责（phase-82/83），本轮平板会话**零命令**触及手机 `3B1647011PA00000`。
+> **基线**：`pipocket` HEAD `db71e79`（phase-81，v1.1.5/117）；起手平板为 **v1.1.4/116**、引擎未运行、竖屏。
+> **本轮发布版本**：**v1.1.7 / 119**（消除此前「两个 118」，见文末待办 6）。
+> **写入纪律**：本轮平板会话**未改 `pipocket/**` 任何被跟踪文件**；代码改动由 tb-fix 在授权写盘范围内完成（F1/F2a/F2b/F2c/F2d），文档由本段统一落盘。
+
+### 起因
+
+上一轮（phase-81）只连了手机，留下两个平板空白：① `issues/ISSUE-067.md:70-72` 写「平板侧未复验……代码路径相同，但**不要当成平板已验**」；
+② 失败路径（ISSUE-064 T10 家族）未重测。本轮先装 v1.1.5 复验平板，**结果把「问题前提」推翻了**：
+平板旋转 `tablet↔wide` 确实跨 PiDensity（`app/lib/layout_breakpoints.dart:14-19`），但两档产出的 widget 树**结构完全相同**，
+`_EnginePageState` **根本不重建** ⇒「三档回执都在」是**平凡通过**，不构成对 phase-81 补丁的判别；真正的新 VM 是 wide 右列 `EnginePane`。
+
+### 做法与纪律
+
+1. **先装后验、零/低 token 优先**：`install -r --user 0` 装 v1.1.5（不动用户数据）→ 逐项真机复验；模型调用只给行为级判据
+   （第一轮自检 2 次；第二轮 task-6 自检 2 次、task-7 2 次、task-10 1 次、task-12 1 次、task-15 0 次计费、task-8 0 次）。
+2. **判据可复核**：几何类判据一律「可见节点 bounds ↔ `dumpsys window displays` 的 `cur=`」比对，禁用 `wm size`（不随旋转）；
+   文字类判据一律引 `content-desc` / `text` 原文，不用目测截图。
+3. **静态与真机交叉**：tb-static 给代码级判别面，tb-dev/tb-runner 在真机上验证/证伪，Lead 逐行复核源码（`main.dart:135-172`、`panes.dart:37`）。
+4. **存疑不润色**：无证据的一律写「未验证/不可判定」（见文末）。
+
+### 逐项结果矩阵
+
+| 项 | 结果 | 判据与证据 |
+|---|---|---|
+| R1 初始态（116/1.1.4、1 条会话、「已配置 1 家」） | **PASS** | `_scratch/tb81/evidence/R1_initial_state.txt`、`r1_*.xml/png` |
+| R2 `install -r --user 0` 双 flavor → **117/1.1.5**，数据保留 | **PASS** | `R2_install_versions.txt`、`r2_sessions_portrait.xml`、`r2_settings_providers_portrait.xml`（rail 版本位变 `v1.1.5`） |
+| R3 引擎：`pidof pi`=7506，PPID=App 主进程，`isForeground=true` | **PASS** | `R3_engine_running.txt` |
+| R4 旋转三档回执（竖/横/转回） | **PASS（非判别性，见下节）** | `r4_engine_portrait_v115.*`、`r4_engine_wide_v115.*`、`r4_engine_portrait_after_return.*`；三档 hero 原文均含 `上次自检 2.8s ✓` |
+| R4b 自检失败态 + 旋转 | **FAIL（新缺陷 F1）** | `r4b_selfcheck_result_portrait.xml` → `r4b_failstate_wide.xml`（失败文案被旧成功串覆盖） |
+| R5 日志卡展开态跨旋转（第一轮） | **不可判定**（横屏按钮滚出视口，两假设观测等价） | `r5_logcard_*`、`r5b_*`；**已在 task-5/A 重做并判 PASS** |
+| R6 四栏并置 + rail 版本 `v1.1.5` + logcat 0 overflow | **PASS** | `r6_chat_wide_v115.xml`（rail [52,2059] `v1.1.5`）；`R6_logcat_overflow_scan.txt` **334,894 行 / 0 命中** |
+| R7 收尾：旋转/超时还原、引擎停回未运行、临时文件清理、未删会话 | **PASS** | `R7_final_state.txt`（`pidof pi` 空、`user_rotation=0`、`screen_off_timeout=300000`） |
+| A) R5 修正探针：日志卡展开态跨旋转 | **PASS（保留）** | 按钮 `content-desc` 是唯一可靠判据：竖 `收起日志` → 横屏滚动入视口后仍 `收起日志` → 转回竖屏仍 `收起日志`（`evidence2/A_r5_logcard_rotation.md`；`a7/a8/a9/a11/a12_*.xml`）。旁证：页面滚动位置一并保留（转回竖屏卡片 y 起点 973 而非 1835） |
+| B) ISSUE-036 横屏底部 inset | **PASS** | 横屏 composer 上移 **1028px**（1896→868），IME 顶边 y=990 > footer 955（横）/1909（竖），净空 35px；白/黑条逐行像素扫描 **0/0**（`evidence2/B_issue036_landscape_inset.md`、`b1/b2/b3/b5_*.xml`）。**px→dp 值为像素边缘检测推断** |
+| C) ISSUE-056 三钩子 | **注册 PASS（真机回执）**；**触发见 task-12：真机 PASS** | C-1 静态 PASS（`types.d.ts:531/621/650` + `on()` 重载 `:992/1000/1005`）；C-2 真机 PASS（`T6_diagnostics_after_fail.txt:125` 原文 `hooksdemo: 注册=OK（三个钩子全部注册成功） \| 已触发=[（无）]`，21:45:09）——零 token 那轮一个都没触发，与构造性分析一致 |
+| K1 凭证核对 | **PASS：3 家** | `evidence2/K1_providers.md` + `k2_picker_p1.xml`（三家 on-device id 字面）：`{opencode-go, deepseek, moonshotai-cn}` |
+| task-6 构建 v1.1.6 + 安装 + F1/F2 真机复验 | **PASS** | `evidence2/TASK6_REPORT.md`（构建 4m07s；sha256 `9C47BBB8…D530`；安装 Success；F1 三档一致；F2a 上屏 raw） |
+| task-6 成功态自检跨旋转（补第一轮遗留） | **PASS** | `f18/f19/f20_*`：竖/横/转回三档均 `上次自检 1.9s ✓`（`1.9s ≠ 旧值 2.8s`） |
+| task-6 平板 rail / 关于卡版本（v1.1.6） | **PASS** | rail `v1.1.6`（`f0_launch_v116.xml`）；关于卡 `PiPocket v1.1.6 (118) · pi 0.87.1 · node 26.4.0`（`h2_settings_about.xml`） |
+| task-7 K2 **ISSUE-024 moonshotai-cn 真 key 回归** | **PASS** | chip `moonshotai-cn · kimi-k2.6`，发 `Reply with only OK` → 助手回复 **`OK`**，8.5s，`$0.00 · 3 条`，**无 401 / 无错误气泡**（`evidence2/TASK7_REPORT.md` K2、`k2_*.xml/png`） |
+| task-7 K3 ISSUE-061 跨供应商对照 | **不可判定（未构成有效对照）** | App 主动短路 `会话太小，无需压缩（未调用模型）` ⇒ 未发任何 provider 请求（`TASK7_REPORT.md` K3）；超时已还原为默认 5 分钟。**后续重测（task-16 / task-20，大会话）见下表两行：abort ×3、仍「不可判定」** |
+| task-7 K4 会话清理（用户已批准） | **PASS** | 删前 5 条 → 删后 **1 条（仅用户会话 `say a few phrases…` 13 条/$0.04）**；实际删 4 条 = 2 条自检会话 + K2/K3 各 1 条测试会话。⚠️ 任务书提到的「1 条空会话」在删前列表**并不存在**（如实登记，未删任何清单外会话） |
+| task-8 D-A ISSUE-031/041 崩溃自愈（debug 验证包 `run-as kill`） | **PASS** | 连杀 3 次：`已自愈 1 次` → `2 次` → `引擎异常（已自愈 3 次）`（上限 honored）；SIGKILL 记为 `异常退出 code=-9`；手动停止后 **25s 内未自动重启**（`_userStopped` 守卫）（`evidence3/TASK8_REPORT.md` §1） |
+| task-8 D-B ISSUE-032 marker 变体 | **PASS** | marker 改 `assetVersion:1` → 冷启动出条 `引擎资产已过期：设备 assetVersion 5 与内嵌版本不一致…`、按钮变 `重装引擎资产`；**已还原**（`TASK8_REPORT.md` §2） |
+| task-8 D-C ISSUE-058 修 2「运行态资产过期提示条」 | **未复现（FAIL，新缺口）** | 引擎运行中把 marker 降为 1 → 回前台对账后提示条 **hits=0**；根因见代码（`engine_service.dart:98-104` 只在初始化算一次；`engine_setup.dart:112-121` + `engine_service.dart:234/597` 使「运行中」与「过期条」无法共存）→ 登记 **ISSUE-073** 第二部分 |
+| task-10 **出厂默认模型功能性探针（F5）** | **PASS：无功能影响（仅显示不一致）** | 设置行仍 `deepseek/deepseek-v4-flash`；**新建会话 chip = `deepseek · deepseek-v4-pro`**，发 `Reply with only OK` → **`OK`**，8.5s，**无任何错误卡/气泡**；设置值未动（`evidence3/TASK10_REPORT.md`）→ 登记 **ISSUE-074** |
+| task-12 **ISSUE-056 三钩子真实触发** | **PASS** | 真实回合（1 次调用，`OK` 8.4s）后诊断包 `h2_diagnostics2.txt:L136` 原文：`hooksdemo: 注册=OK（三个钩子全部注册成功） \| 已触发=[context_with_system, turn_end, agent_before_settle]` ⇒ **三钩子全部真机命中**（`evidence3/TASK12_REPORT.md`） |
+| task-15 **F2d 真机复验（含 F2d 的验证包）** | **PASS** | 实装包与构建产物 sha256 逐字节相同（`CE7629F6…A084`，70,357,225 B）；断网自检 hero 原文 `自检失败：网络不可达或超时 → 检查网络；若用了自定义 Base URL，确认其可访问。（原始错误：Connection error.）`；聊天页气泡未回归（`evidence4/TASK15_REPORT.md` V2/V3） |
+| task-17 统一发布（bump 1.1.7+119 + 双 flavor） | **PASS** | `app/pubspec.yaml:19` = `1.1.7+119`、`app/lib/app_version.dart` = `v1.1.7`/`119`；产物 `releases/pipoc-v1.1.7-arm64-release.apk`（70,357,213 B，sha256 `794983A1…D02E60`）/ `pipog-…`（70,345,473 B，`ECFC976D…DED2FB`）（`evidence5/apk_hash.txt`、`badging.txt`、`certs.txt`） |
+| task-19 **平板装 v1.1.7 全量复验** | **PASS** | 安装 `Success`（2.57s，119/1.1.7，会话与 3 家凭证保留）；rail `v1.1.7` + 关于卡 `PiPocket v1.1.7 (119) · pi 0.87.1 · node 26.4.0`；**三合一**：断网自检 hero 竖/横/转回**逐字一致** `自检失败：网络不可达或超时 → …（原始错误：Connection error.）`（F1+F2a+F2d），联网成功后三档 `上次自检 5.6s ✓`（新值≠旧 1.9s）；四栏并置 + `logcat` **216,266 行 / 0 命中**；收尾 `screen_off_timeout=300000`、引擎未运行（`evidence5/TASK19_REPORT.md`）。**顺带复现 F3 在 v1.1.7 仍存在**（同屏统计条旧 `1.9s ✓` vs 引擎面板 `5.6s ✓`） |
+| task-16 ISSUE-061 大会话重测 | **部分：abort ×2（非 stall、非成功）** | bash filler 灌到 **9%**（≈23k 量级，token 数未实测）→ 压缩两次均在 **3–5 秒内被客户端中止**（`已中止` / `请求失败。` / `原始错误：Request was aborted`；+5.2s / +3.2s；$0.05→$0.06）⇒ **既非 stall 也非成功**（`evidence5/TASK16_REPORT.md` B-3） |
+| task-20 K3 干净重试（清场） | **abort 第 3 次复现；仍「不可判定」** | 无残留对话框、选 `opencode-go/deepseek-v4-flash` → tap 后 **+3.6s** hero `请求失败。 / 原始错误：terminated` + `已中止 / 请求失败。 / 原始错误：Request was aborted`；`logcat -t 600`（602 行）**无 App 侧错误行**、诊断包 152 行**无 compact/abort 行** ⇒ 客户端中止、日志层无痕 ⇒ **ISSUE-061 跨供应商对照维持「不可判定」**；唯一手段 Phase-4 诊断版 APK（phase-74 已撤销）**Lead 未批准，挂起**（`evidence5/K3_RETRY_AND_BC_REPORT.md` ①） |
+| task-20 (b) 会话行点击复核 | **FAIL（确认缺陷）→ ISSUE-075** | 引擎运行中（`pidof pi=16866`）+ 草稿会话为当前（具备切换条件）时点用户会话行（`1163,572`，命中行节点 `[245,492][2081,657]`）：+1/+2/+3s 三次 dump **字节数完全相同（8426）**、仍停在列表、**无 snackbar** ⇒ 确认缺陷（第一轮「引擎没运行」归因作废）（`evidence5/K3_RETRY_AND_BC_REPORT.md` (b)、`b_click_1..3.xml`） |
+| task-20 (c) picker 全量重枚举 | **更正：37 项（非 11 项）** | 逐屏滚到底（`c_picker_scan_0..4.xml`）去重 **37 项** = `deepseek` 2 + `moonshotai-cn` 4 + `opencode-go` 31 ⇒ **选择器无过滤/截断**；先前「11 项」是**没滚到底**的取证偏差（与 phase-81 D8 同款），**不立 issue**。**新观察（保留不确定）**：`opencode-go/deepseek-v4.1-flash` **不在 37 项中**，但同轮会话 chip 显示 `opencode-go · deepseek-v4.1-flash` ⇒ App **能持有/显示 picker 已不提供的 id**（ISSUE-068 同族嫌疑）；「目录里是否仍有它」**不能由 picker 反推** → `[未验证]`（`K3_RETRY_AND_BC_REPORT.md` (c)） |
+
+### 前提被证伪 + 判别面重定位（本轮最重要的方法学结论）
+
+tb-static 逐行证明（`_scratch/tb81/static/static-issue067.md`，Lead 已亲自复核 `main.dart:135-172` 与 `panes.dart:37`）：
+
+- **跨密度成立**：`layout_breakpoints.dart:14-19` → 854×1280=`tablet`、1280×854=`wide`；
+- **重建不成立**：`main.dart:157-164`（tablet）与 `:165-172`（wide）产出的树**结构完全相同**
+  （`Row[PiRail(version:), Expanded(IndexedStack)]`）；`pages` 在 switch **之前**构造（`:135-142`），
+  slot0 是同一 `const EnginePage()`（`:136`）且无 key ⇒ Flutter 3.47.5 `Widget.canUpdate`（`framework.dart:382-384`）命中
+  ⇒ **Element 原地复用，`_EnginePageState`（`ui/engine_page.dart:318`）与 `vm`（`:319`）不重建**；
+- ⇒ ISSUE-067 的原症状（重建新 VM → 同值不通知 → 回执丢）在**平板引擎页**不可复现；
+  手机上成立是因为 `phone`(`Column`)↔`phoneLandscape`(`Row`) 换了根类型（`main.dart:145-156`）；
+- ⇒ 平板旋转里**唯一新建的引擎 VM** 是 wide 右列 `EnginePane`（`ui/engine_page.dart:980-981`，挂载 `ui/panes.dart:37`）。
+  它才是判别面：首次进 wide 时全局 notifier 已持同一字符串 `上次自检 2.8s ✓`（同值不通知），面板却仍显示
+  ⇒ **phase-81 补丁在平板上确实生效**（Lead 用 `evidence/r6_chat_wide_v115.xml` 独立核实面板区 x≥2498 含该串与按钮 `连通性自检（上次自检 2.8s ✓）`）。
+- **R5 真机反证（task-5/A）**：展开日志卡后旋转一圈，按钮仍为 `收起日志` ⇒ 与「`_EnginePageState` 未重建」一致。
+- **补偿说明（如实）**：`:136` 那行补丁无独有字符串，无法从二进制直接证明在包内；
+  **D4（设备实装 apk ≡ 仓库产物逐字节相同）+ 面板行为**构成行为级证明。
+
+### v1.1.6 构建安装与 F1/F2a 真机 PASS
+
+- **构建**（私有副本 `F:\workspace\tb81-build`，`GRADLE_USER_HOME=F:\workspace\.gradle-home-tb`，`JAVA_HOME=…jdk-22`）：
+  4 分 07 秒（Gradle `assemblePipocRelease` 245.0s）；产物 70,356,957 B，sha256 `9C47BBB8…D530`；
+  `aapt2` = `com.pipocket.pipoc` / **118 / 1.1.6**；证书 `450abf95…10b556`（`evidence2/T6_build_log.txt`、`T6_apk_hash.txt`）。
+- **安装**：`install -r --user 0` → `Success`（2.65s）；`versionCode=118`；凭证 3 家保留、会话未删。
+- **F1 复验（核心）= PASS**：断网（`svc wifi disable`）制造失败 → 竖屏 `自检失败：请求失败。（原始错误：Connection error.）`
+  → 转横（`f10_wide_after_fail.xml`）**仍在** → 转回竖（`f11_portrait_after_fail_back.xml`）**仍在，未回退**；
+  旧成功串 `上次自检 2.8s ✓` 全程未复现。**F2a PASS**：`（原始错误：Connection error.）` 上屏（上一轮完全拿不到的根因原文）。
+- **成功态跨旋转**：`svc wifi enable` 后三档均 `上次自检 1.9s ✓`（`f18/f19/f20_*`）。
+- **F2b 真机不可验证（如实）**：设备 3 家凭证齐全，构造缺 key 需删用户凭证（禁止操作）⇒ 未构造；由单测替代。
+
+### 本轮新发现与 issue 登记（全部已落盘）
+
+| # | 一句话 | 状态 | issue |
+|---|---|---|---|
+| **F1** | 失败自检被 SP 旧成功回执覆盖（真机复现，跨端同源） | ✅ 已修 + 平板真机复验 PASS | `ISSUE-070` |
+| **F2a** | 自检回执 `split('\n').first` 丢 `原始错误：<raw>` | ✅ 已修 + 真机 PASS | `ISSUE-070` |
+| **F2b** | `No API key for …`（小写 k）大小写敏感漏匹配 | ✅ 已修（单测）；**真机不可验证** | `ISSUE-071` |
+| **F2c** | `410/模型已下架` 落兜底 | ✅ 已修（单测）；**真机未命中** | `ISSUE-071` |
+| **F2d** | 网络类错误 hero 与聊天页气泡文案不一致 | ✅ 已修 + **task-15 真机 PASS** | `ISSUE-071` |
+| **F3** | 聊天页统计条是独立 SP 读方（失败显旧 ✓；成功后也不刷新） | ⚠️ **未修**（文件归手机侧） | `ISSUE-072` |
+| **F4** | ISSUE-034「错误行落盘」实测未达成（引擎日志只记 start/exit） | ⚠️ **待拍板**（改口径 or 扩展日志） | `ISSUE-073` 第一部分 |
+| **D-C** | ISSUE-058 修 2「运行态资产过期提示条」构造不出 | ⚠️ **未复现**（有代码级根因） | `ISSUE-073` 第二部分 |
+| **F5** | 出厂默认模型 `deepseek/deepseek-v4-flash` 不在目录中 | ✅ **已定性：无功能影响、仅显示不一致**（建议改默认值/回显） | `ISSUE-074` |
+| **F6** | 引擎运行中单击会话行**无反应且无任何提示**（静默 no-op） | ⚠️ **未修**（v1.1.6/118 与 v1.1.7/119 均复现） | `ISSUE-075` |
+| **F7** | picker 37 项中**没有** `opencode-go/deepseek-v4.1-flash`，但会话 chip 显示它在用 | 🔍 **未定性**（ISSUE-068 同族嫌疑；目录侧 `[未验证]`，**不立 issue**） | （观察） |
+
+**第一轮 F2 失败根因**：设备端**仍未定位**（诊断包该时间点一行都没有，`evidence/D1_selftest_failure_rootcause.txt`；
+logcat 定向 grep **0 / 333,860 行**）。高置信推断（**不是结论**）：当时 `defaultProvider=deepseek` 而无该 provider 凭证，
+pi 报 `No API key for …`（小写 k），而修前 `friendlyError` 只认大写 `'API Key'` → 落兜底；F2a 之前 raw 又被
+`split('\n').first` 丢掉，所以设备上永远捞不到（形状与 F2b 完全吻合，但无原文行可因果绑定）。
+
+### 环境坑（值得进 README/记忆）
+
+1. **私有副本构建必须补 `.dart_tool` + `pubspec.lock`**：任务书的 robocopy 配方 `/XD .dart_tool` 会让副本缺
+   `package_config.json` → 被迫 `pub get`，而本机代理失效（下条）→ 构建 EXIT=69
+   （`Resolving dependencies... Got socket error trying to find package flutter_lints at https://pub.dev.`）。
+2. **本机 `HTTP_PROXY/HTTPS_PROXY=http://127.0.0.1:7897` 已失效**（「目标计算机积极拒绝」），`pub.dev` 不可达；
+   解法 = 移植 `.dart_tool`/`pubspec.lock` + `PUB_HOSTED_URL=https://pub.flutter-io.cn`（镜像 HTTP 200）+ 清代理 + **`--no-pub`**。
+   另一会话（B11）的等效解法是 `flutter pub get --offline` + `--no-pub`（`_scratch/ph3c_report.md:57-58`）。
+3. **`wm user-rotation free` 与 `accelerometer_rotation=0` 不能共存**：先 `free` 再 `settings put … accelerometer_rotation 0`
+   会立刻回到 `lock 0`。**平板旋转一律用 `wm user-rotation lock 1/0`**；小米平板上 `settings put system user_rotation 1` **无效**。
+4. **`input swipe` 落在日志卡片内部只会滚日志列表自身**（可见行 5→7→8），页面不动；要滚页面必须落在卡片**上方**区域。
+5. **`uiautomator dump` 进行中发出的 `input tap` 会被吞掉**：K3 的「点压缩 3 次无响应、对话框停留 227s+」由此造成，
+   一度被误判成 stall；改「先 tap → 等 1s → 再 dump」后一次成功（`evidence2/TASK7_REPORT.md` K3-3）。
+6. **`mIsInputViewShown=true` 在键盘已收起时仍为 true**（滞后标志），以 `mInputShown` 为准。
+7. **构建必须先钉 `JAVA_HOME=C:\Program Files\Java\jdk-22`**：PATH 上的 Oracle JDK 27 会打断 Gradle `jlink`（与 phase-81 同源老坑）。
+8. **MIUI 拦 ADB 新包安装**：`INSTALL_FAILED_USER_RESTRICTED` 的真因是 MIUI 安全中心确认框（约 5s 无人点即自动取消）；
+   解法 = 后台跑 `adb install` + 前台轮询点「继续安装」。
+9. **debug 新包与 release 共存需覆盖 4 个 manifest placeholder**（`fileproviderAuthority` / `termuxPermission` /
+   `termuxRunAction` / `termuxInstallAction`），否则撞 `INSTALL_FAILED_DUPLICATE_PERMISSION`
+   （flavor 里是硬编码字面量，不随 `applicationIdSuffix` 变）；实测 `buildTypes.debug.manifestPlaceholders` **会覆盖** flavor 同名项。
+10. **长等待前必须先把 `screen_off_timeout` 调长并保持亮屏（真机协议教训）**：本轮与 task-16 都被
+    **设备真的休眠**坑过——`screen_off_timeout=300000`（5 分钟）下多次长等待后屏幕真的睡了
+    （`mWakefulness=Asleep`、`mCurrentFocus=com.android.systemui`、dump 无节点、`uiautomator dump` 报 `could not get idle state`）
+    ⇒ **tap 全部落空、在飞请求被 `terminated`**。处置：`input keyevent 224` + `wm dismiss-keyguard` 唤醒，
+    并把 `screen_off_timeout` **临时提到 1800000**；**收尾必须还原 300000**（task-16 / task-20 均已还原）。
+    ⚠️ 因此「等 compact / 等结算」这类长等待的失败，**必须先排除休眠干扰**再判定。
+    **口径更新（2026-09-29 task-22 复核，`_scratch/tb81/evidence5/SLEEP_HYPOTHESIS_REVIEW.md`）**：假设判定为 **部分成立** ——
+    **三次 compact abort（3.2–5.2s 内被中止）的「休眠成因」已被证伪**（abort 时 timeout 均为 30 分钟、都落在"醒着"签名上、
+    覆盖 abort 的 14s logcat 里电源/唤醒关键字 0 命中、唯一 `kill` 行归小米 `com.xiaomi.aicr` 且晚于 abort 3.0s）；
+    **仅 ① 那次 `terminated`（在飞请求 >5 分钟、跨过 5 分钟息屏点）仍「高度可疑、未验证」**；
+    反例：① 中屏睡了 157 秒却无 abort（当时无在飞请求）⇒ 休眠不是充分条件。
+
+### 跨会话边界与事实（必须一起看，否则会误判）
+
+- **「两个 118」**：主树 `releases/pipoc-v1.1.6-arm64-release.apk`（手机侧构建，21:46:54，70,357,093 B，
+  sha256 `b25076a7…38e281`，`_scratch/ph3c_report.md:60-71`）、平板侧私有副本 118（70,356,957 B，`9C47BBB8…D530`）
+  与含 F2d 的验证包 118（70,357,225 B，`CE7629F6…A084`）**同号不同内容、同签名可互相覆盖**
+  ⇒ 本轮统一发布为 **1.1.7+119** 消除。
+- 手机会话产出：`issues/ISSUE-068.md`（`opencode-go/kimi-k2.6` 已下架 → 410）、`issues/ISSUE-069.md`（手机横屏键盘遮挡 rail，待拍板）、
+  `app/lib/app_version.dart`（手机档唯一版本可见位；本平板段落盘时其值为 `v1.1.7`/`119`）。
+- **合并态闸门**：Lead 独立复跑 `dart analyze` exit 0、`run-logic-tests.ps1` **19/19** exit 0（`_scratch/tb81/backlog.md:14`）。
+
+### 未验证与已知漂移（如实）
+
+- `[未验证]` **手机侧失败态覆盖路径未复测**（ISSUE-070）；F2b 真机路径未构造；F2c 真机未命中；F2d-2 `unknown model` 无真机样本（task-10/task-15 均确认该场景不报错）。
+- `[未验证]` **ISSUE-061 compact「跨供应商对照」维持「不可判定」**：task-7 K3 因 App 主动短路（会话太小）未构成有效对照；
+  task-16 与 task-20 两轮共 **3 次 abort**（3–5 秒内被客户端中止，**既非 stall 也非成功**），logcat/诊断包**均无痕迹**
+  ⇒ **不得**写成「stall 已解决」或「已对照完成」；进一步定性需 Phase-4 诊断版 APK（**未批准，挂起**）。
+  **休眠假设已复核（task-22，判定「部分成立」）**：三次 compact abort 的休眠成因**被证伪**；仅 ① 那次 `terminated`（在飞请求 >5 分钟）
+  仍**「高度可疑、未验证」**；反例：屏睡 157 秒且无在飞请求 ⇒ 无 abort（休眠非充分条件）。
+- `[未验证]` **`opencode-go/deepseek-v4.1-flash` 是否仍在资产目录里**：picker 37 项中**没有**它，但会话 chip **显示它正在用**
+  ⇒ 只能断言「当前 App 的选择器选不到该 id」；**不能由 picker 反推目录**（ISSUE-068 同族嫌疑，未定性）。
+- `[未验证]` **会话行点击静默 no-op 的具体静默路径**（`sessions_page.dart:368` 同会话守卫 / pi 回 `success:false` 未校验 / tap 未命中 / 其它）
+  与「草稿会话」的相关性；长按菜单「继续此会话」是否同样静默（ISSUE-075）。
+- `[未验证]` **F3** 手机横屏是否显示统计条、四栏下刷新时机、修法验证判据（ISSUE-072）。
+- `[未验证]` **F4** pi 是否把错误写在别处、非自检失败是否同样不落盘（ISSUE-073 第一部分）。
+- `[未验证]` **F5** 「解析/回退」发生在 App 侧还是 pi 侧、「全新安装」对照（ISSUE-074）。
+- `[未验证]` **D-C** 未在 release 包复现（release 无 `run-as`）；修法影响面未评估（ISSUE-073 第二部分）。
+- `[未验证]` **修前「16 项 FAIL」的原始日志缺失**（`_scratch/tb81/` 内未找到）——落盘时照此标注，不写成已核实数字（ISSUE-071）。
+- 第一轮 `r5_logcard_*` 判「不可判定」的原始结论**保留在档**，由 task-5/A 的 PASS 覆盖，不删除。
+- 平板会话数：task-7 K4 清理后为 **1 条（仅用户会话）**；task-15 V2 自检又新建 1 条自检会话（`连通性自检… 今天 23:30 · 6 条 · $0.00`）按任务书保留，留给后续统一清理。
+
+### 残余待办
+
+1. **F3**：聊天页统计条独立 SP 读方（`ISSUE-072`）——文件 `app/lib/chat_page.dart` 归手机侧，需协调后修。
+2. **F4**：ISSUE-034「错误行落盘」口径待拍板（`ISSUE-073` 第一部分）。
+3. **F5**：建议把出厂 `settings.json` 的 `defaultModel` 改为目录中真实存在的 id（或设置页做解析后回显）（`ISSUE-074`）。
+4. **D-C**：运行态资产过期提示条需在回前台对账/轮询里重算 `assetsStatus()`（`ISSUE-073` 第二部分）。
+5. **ISSUE-061**：跨供应商对照维持「不可判定」（两轮共 3 次 abort、客户端中止且日志无痕）；
+   **Phase-4 诊断版 APK 未获批准 ⇒ 挂起**（phase-74 曾撤销）。
+6. **ISSUE-075**：会话行点击静默 no-op —— `sessions_page._continue` 的静默守卫 + `SessionManager.switchSession` 不校验
+   `r['success']`；**待修**（v1.1.6/118 与 v1.1.7/119 均复现）。
+7. **F3 在 v1.1.7 仍存在**（task-19 同屏复现：聊天页统计条旧 `1.9s ✓` vs 引擎面板 `5.6s ✓`）——等手机侧协调后修（`ISSUE-072`）。
+8. **v1.1.7 交付后的 APK↔HEAD 对账**（acceptance §6 O1 仍未完全偿还）。
+9. **O8 `npm:` 真接上**：未拍板（`issues/INDEX.md` §6 O8）。
+
+### 关联
+
+- 静态：`_scratch/tb81/static/static-issue067.md`、`static-artifacts.md`、`static-version.md`
+- 真机：`_scratch/tb81/evidence/SUMMARY.md` + `R1..R7`、`D1_*`、`diag_followup*.txt`；
+  `_scratch/tb81/evidence2/TASK5_REPORT.md`、`TASK6_REPORT.md`、`TASK7_REPORT.md`、`A_r5_logcard_rotation.md`、
+  `B_issue036_landscape_inset.md`、`C_issue056_hooks.md`、`K1_providers.md`；
+  `_scratch/tb81/evidence3/TASK8_REPORT.md`、`TASK10_REPORT.md`、`TASK12_REPORT.md`；
+  `_scratch/tb81/evidence4/TASK15_REPORT.md`；
+  `_scratch/tb81/evidence5/TASK16_REPORT.md`、`TASK19_REPORT.md`、`K3_RETRY_AND_BC_REPORT.md`（abort ×3 / picker 37 项 / 会话行点击）
+- 新 issue：`ISSUE-070`（F1/F2a）、`ISSUE-071`（F2b/F2c/F2d + ISSUE-061 不可判定）、`ISSUE-072`（F3）、
+  `ISSUE-073`（F4 + D-C）、`ISSUE-074`（F5）、`ISSUE-075`（会话行点击静默 no-op）
+- 任务板与结论：`_scratch/tb81/summary.md`、`_scratch/tb81/backlog.md`
 
 
 
