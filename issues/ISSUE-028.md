@@ -150,3 +150,20 @@ await _svc.rpc({
 - pi 源码 `dist/bundle/chunks/chunk-JVUZSMYM.js`：
   `bash` 的 `excludeFromContext`、`read` 工具的 images-as-attachments 说明、
   `@file` 在 RPC 下的拒绝逻辑。
+
+## 附注：**文本模型**下的附件文案可能误导（2026-09-29 phase-85，**未修**）
+
+> 来源：`_scratch/ph-takeover/A-O5-vision-evidence.md`（task-30 A）、`_scratch/ph-takeover/O5-evidence.md`（task-28）。
+> 性质：**文案/交互提示**问题；**不要**升级为「图片通道坏了」。
+
+- **现象**：在**文本模型**（`deepseek · deepseek-v4-pro`）下发图，App 的用户气泡仍写
+  **「（附件：图片 probe-image.png，已作为视觉输入）」**，且**不提示该模型不支持图片**；
+  模型侧明确回「我看不到图片」，图内信息（随机码、三图形）**一个都没报出**。
+- **对照（决定性）**：同一张探针图换到**视觉模型** `opencode-go/deepseek-v4-flash-vision-exp`
+  （手机 picker **39 项中唯一带 `vision`** 的 id）后，模型**逐字母读出**随机码 `Z-Q-7-MARBLE-4419`、
+  三图形**颜色+位置+朝向全对**，连「底部说明行被右边缘裁切」都指出 ⇒ **图片通道成立**；
+  文本模型那次是**模型无视觉能力**所致，**不是 App 未发送图片字节**。
+- **建议（未实施）**：文本模型下把该句改为「该模型不支持图片输入」之类的**如实提示**（或在选图时提示）。
+- **口径**：平板 phase-78 的图片 PASS 用的**也是视觉模型**，但设备/场次/探针图不同
+  （平板 `VISION9197`；手机本次 `ZQ7-MARBLE-4419`）⇒ 两处结论**分别标注**，不是同一次验证。
+  证据：`_scratch/ph-takeover/A-O5-vision-reply.png`、`A-o5-vision-userbubble.png`、`A-model-ids.txt`。

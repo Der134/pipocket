@@ -273,8 +273,33 @@ Issues：
 ### 阶段 2/3（阶段 2 已实现，见下）
 
 - [x] 聊天框 `/cd` `/pwd` `/ws` `/help` 本地命令（复用 `SessionManager.enterWorkspace`）
+- [x] **阶段 2/3 手机侧闭环（2026-09-29 phase-85）**：GUI 选 `/storage/emulated/0/Documents` 作工作区
+      + `/pwd` 零 token 证切换 + 模型 `read` 相对路径成功（详见上文「阶段 2/3 手机侧闭环」）
 - [ ] SAF 单目录授权（给不愿开全盘权限的用户）
 - [ ] 会话列表按当前工作区过滤/分组
+
+### 阶段 2/3 手机侧闭环（2026-09-29 phase-85 接管复验；**PASS**）
+
+> 来源：ph-runner `task-28` → `_scratch/ph-takeover/ISSUE-029-evidence.md`、`REPORT.md` §4
+> （设备 OPPO PMA110 / Android 16 / ColorOS，360×792dp；阶段 2 与 3-A 在 **v1.1.6/118** 做，阶段 3-B 在 **v1.1.8/120** 做）。
+
+- **阶段 2（GUI 路线）——PASS**：引擎页工作区卡 →「更换工作区…」→ **App 内自带文件浏览器**
+  （**不是 SAF、无系统选择器**；面包屑 `共享存储 / / / pi agent / workspace`，顶部有「最近」chip）
+  → 选 `Documents` → 「在当前目录新开会话」；工作区卡变为 `/storage/emulated/0/Documents`，
+  底部 toast 原文 **「已设为工作区（引擎下次启动生效）」**。
+  权限前置实测：`appops get com.pipocket.pipoc MANAGE_EXTERNAL_STORAGE` → `Uid mode: MANAGE_EXTERNAL_STORAGE: allow`
+  （**接手时已是允许**，本轮**未代开**）。
+  证据 `dump-10-wspicker.xml`、`dump-11-wsdocuments.xml`、`dump-12-new-session-docs.xml`。
+- **阶段 3-A（`/pwd` 零 token 证明切换）——PASS**：启动引擎后发 `/pwd` → 气泡原文
+  `当前工作区：/storage/emulated/0/Documents（引擎正在运行；会话按目录分组保存，工具的相对路径也以它为准。）`；
+  同刻统计条 `上下文 0% · $0.00 · 0 条` ⇒ **零模型调用**。证据 `23-pwd-result.png`。
+- **阶段 3-B（模型 `read` 相对路径）——PASS**：探针文件 `/sdcard/Documents/ph_probe_note.txt`
+  （内容含 `RANDOM CODE: ZQ7-MARBLE-4419`）→ 模型调用 `read · { "path": "ph_probe_note.txt", … } ✓`
+  → 最终答复逐字 **`ZQ7-MARBLE-4419`** ⇒ 相对路径确实落在新工作区。
+  证据 `35-reply-state.png`、`dump-34-reply-probe.xml`、`dump-35-reply2.xml`。
+- **方法学说明**：这是**另一条路径**的独立复验（GUI 选目录 + `read` 工具），
+  与上文 phase-83 D1 的 `bash pwd` 证据**互补**（不互相替代，也不改写其结论）。
+- **仍未闭环**：`SAF 单目录授权`（主动降级为可选，checkbox 仍 `[ ]`）；`会话列表按当前工作区过滤/分组`（仍 `[ ]`）。
 
 ## 附：阶段 2 实现记录（聊天框本地命令）
 

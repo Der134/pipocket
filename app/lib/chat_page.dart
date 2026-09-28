@@ -26,6 +26,7 @@ import 'session_manager.dart';
 import 'settings_manager.dart';
 import 'shell_state.dart';
 import 'ui/chat.dart';
+import 'ui/engine_page.dart'; // F3（ISSUE-072）：统计条改订阅共享的 engineSelfTestReceipt
 import 'widgets.dart';
 import 'workspace_manager.dart';
 
@@ -134,7 +135,8 @@ class _ChatPageState extends State<ChatPage>
   String _costText = '—';
   String _countText = '—';
 
-  /// 连通性自检回执（持久化，显示在统计条右侧）。
+  /// 连通性自检回执（显示在统计条右侧）。来源 = 跨页共享的 engineSelfTestReceipt
+  /// （与引擎页 hero 同源）；冷启动那一帧由 SP 的 `engine.lastSelfTestSec` 初始化。
   String? _selfTestText;
 
   /// `/` 命令补全条键盘选中项（-1 = 无）。
@@ -235,6 +237,9 @@ class _ChatPageState extends State<ChatPage>
     // ISSUE-056（E17）：get_commands 缓存更新时重画补全条。
     _svc.commandsVersion.addListener(_onCommandsChanged);
     if (_svc.isRunning) _refreshState();
+    // F3（ISSUE-072）：统计条此前只读一次 SP、不订阅共享回执 —— 引擎页已变成失败态
+    // （或更新的成功值）时，统计条仍停在旧的「上次自检 Ns ✓」。改为订阅同源 notifier。
+    engineSelfTestReceipt.addListener(_onEngineSelfTestReceipt);
     _loadSelfTestReceipt();
   }
 
@@ -264,6 +269,7 @@ class _ChatPageState extends State<ChatPage>
     _svc.status.removeListener(_onEngineRunningChanged);
     _input.removeListener(_onInputChanged);
     _svc.commandsVersion.removeListener(_onCommandsChanged);
+    engineSelfTestReceipt.removeListener(_onEngineSelfTestReceipt);
     _sub?.cancel();
     _extSub?.cancel();
     _input.dispose();
@@ -581,7 +587,10 @@ class _ChatPageState extends State<ChatPage>
       await _svc.rpc({'type': 'prompt', 'message': text});
       sw.stop();
       final secs = sw.elapsedMilliseconds / 1000;
-      if (mounted) setState(() => _selfTestText = '上次自检 ${secs.toStringAsFixed(1)}s ✓');
+      // F3 同源：写共享 notifier 让引擎页 hero 即时刷新；赋同值不通知，本地也同步一次。
+      final receipt = '上次自检 ${secs.toStringAsFixed(1)}s ✓';
+      engineSelfTestReceipt.value = receipt;
+      if (mounted) setState(() => _selfTestText = receipt);
       final sp = await SharedPreferences.getInstance();
       await sp.setDouble('engine.lastSelfTestSec', secs);
     } catch (e) {
@@ -589,14 +598,39 @@ class _ChatPageState extends State<ChatPage>
     }
   }
 
+  /// F3（ISSUE-072）：自检回执改为**跨页同源** —— 订阅引擎页写出的
+  /// [engineSelfTestReceipt]，与 hero 副标题/引擎面板用同一个值。
+  void _onEngineSelfTestReceipt() {
+    final v = engineSelfTestReceipt.value;
+    if (!mounted || v == null || v == _selfTestText) return;
+    setState(() => _selfTestText = v);
+  }
+
+  /// 冷启动/进程内还没有回执时，仍从 SP 初始化一次（SP 只存**成功**值；失败态只在内存里）。
   Future<void> _loadSelfTestReceipt() async {
+    // 本进程内已跑过自检 → 共享值最新（含失败态），别用 SP 旧成功回执覆盖它
+    // （与 engine_page._loadReceipt 的 F1 守卫同一条规则）。
+    final shared = engineSelfTestReceipt.value;
+    if (shared != null) {
+      _selfTestText = shared; // initState 期间同步取到，首帧即显示；后续变化由监听刷新
+      return;
+    }
     try {
       final sp = await SharedPreferences.getInstance();
       final secs = sp.getDouble('engine.lastSelfTestSec');
-      if (secs != null && mounted) {
+      if (secs != null && mounted && engineSelfTestReceipt.value == null) {
         setState(() => _selfTestText = '上次自检 ${secs.toStringAsFixed(1)}s ✓');
       }
     } catch (_) {}
+  }
+
+  /// 统计条右侧是**一行裸 Text**（ui/chat.dart:590 无 Flexible/maxLines/ellipsis）：
+  /// F2a 起失败回执带「（原始错误：…）」、最长约 260 字符，直接塞进去会横向溢出，
+  /// 这里限长显示；**完整**回执在引擎页 hero 副标题上。
+  String? get _selfTestBarText {
+    final s = _selfTestText;
+    if (s == null || s.length <= 32) return s;
+    return '${s.substring(0, 32)}…';
   }
 
   // ── ISSUE-029 阶段 2：本地命令（零模型调用）──────────────────────────
@@ -1287,7 +1321,7 @@ class _ChatPageState extends State<ChatPage>
           costText: _costText,
           countText: _countText,
           // 规格 §5：手机竖屏隐藏统计条右侧自检信息，给费用/条数让位。
-          selfTestText: isPhone ? null : _selfTestText,
+          selfTestText: isPhone ? null : _selfTestBarText,
           dense: metrics.compact,
         ),
       SafeArea(

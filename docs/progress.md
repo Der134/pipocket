@@ -2044,6 +2044,136 @@ pi 报 `No API key for …`（小写 k），而修前 `friendlyError` 只认大�
   `ISSUE-073`（F4 + D-C）、`ISSUE-074`（F5）、`ISSUE-075`（会话行点击静默 no-op）
 - 任务板与结论：`_scratch/tb81/summary.md`、`_scratch/tb81/backlog.md`
 
+## phase-85（2026-09-29 00:0x–02:3x，平板侧 + 手机侧接管）v1.1.8：F3 落地并真机 PASS + 手机侧接管起步 + 设备清理
+
+> **范围**：平板继续收口 + **手机侧由本会话接管**（`app/lib/chat_page.dart` 归本会话；
+> **代码只由 tb-fix 改，tb-docs 不碰 `app/**`**）。
+> **版本**：本轮发布 **v1.1.8 / 120**（`releases/pipoc-v1.1.8-arm64-release.apk` 70,357,349 B
+> `E5725B7F…A183D42` / `pipog-…` 70,345,517 B `4851899E…3D6637`；见 `releases/VERSIONS-v1.1.8.md`）。
+> **纪律**：文档由 tb-docs 落盘；未 `git add/commit`。
+
+### 起因
+
+phase-84 登记的 **F3（`ISSUE-072`：聊天页统计条独立读 SP、失败/成功后都不刷新）** 已由 tb-fix（task-25）
+落成补丁并应用到 `app/lib/chat_page.dart`；v1.1.8 构建完成后由 tb-dev（task-26 B）在平板逐条复验。
+本段记录**落地结果与七条判据**，并把手机侧接管、ISSUE-068/069 处置、设备清理一并留档。
+
+### F3 落地（tb-fix task-25）
+
+- 改动文件：`app/lib/chat_page.dart`（**+38 / −4**，冻结 sha256 `E1E744CBEFEF94B24B4DC79C5D01F0CC177E3DDAA4822187AF918FE952A5F252`，1654 行）。
+- 关键点（file:line 见 `ISSUE-072.md`「已落地 + 已复验」）：`:29` import 共享源；`:242` `initState` 订阅、`:272` `dispose` 解绑；
+  `:585-595` `_selfTest()` **同时**写共享 notifier + 本地 + SP（原「待拍板」的同源缺口已补）；
+  `:601-625` 监听回调 + 冷启动**仅在进程内无回执时**用 SP 播种（与 `engine_page._loadReceipt()` 的 F1 守卫同规则、`await` 后再查一次）；
+  `:627-634` 统计条 **32 字符截断**；`:1324` 调用点改用 `_selfTestBarText`。
+- 版本 bump：`app/pubspec.yaml:19` `1.1.8+120`；`app/lib/app_version.dart` `v1.1.8` / `120`。
+
+### F3 真机复验（tb-dev task-26 B，平板 `02888C1205441540`，v1.1.8/120）—— **七条判据全部 PASS**
+
+| # | 判据 | 结果 | 逐字/数值 |
+|---|---|---|---|
+| 1 | 安装与版本位 | **PASS** | 产物 sha256 与清单一致；`install -r` **Success**（2.7s）；**120 / 1.1.8**；rail `v1.1.8`；关于卡 `PiPocket v1.1.8 (120)`；用户会话 1 条（13 条/$0.04）与「已配置 3 家」保留 |
+| 2 | **F3 ①** 断网失败 | **PASS** | hero 逐字 `… · 自检失败：网络不可达或超时 → 检查网络；若用了自定义 Base URL，确认其可访问。（原始错误：Connection error.）`；切聊天页统计条 `自检失败：网络不可达或超时 → 检查网络；若用了自定义 Base…`（**旧 `5.6s ✓` 不再出现**；截断 = **32 字 + `…`**，逐字符核对） |
+| 3 | **F3 ②** 联网成功 | **PASS** | hero 与统计条**同为** `上次自检 1.7s ✓`（新值 ≠ 旧 5.6s）；**程序化字符串相等判定 `IDENTICAL = True`** |
+| 4 | **F3 ③** 四栏同屏 | **PASS** | 同屏三处同为 `上次自检 1.7s ✓`：聊天统计条 `[2051,1667][2327,1714]` / 引擎面板「已加载」`[2498,847][3165,1117]` / 面板按钮 `[2498,1540][3165,1625]` ⇒ **直接反证 ISSUE-072 里的旧反例（同屏 1.9s vs 5.6s）** |
+| 5 | 旋转不回退 | **PASS** | 竖 → 横（3200×2136）→ 竖：统计条恒 `上次自检 1.7s ✓`（不消失、不回退，phase-81 不回归） |
+| 6 | 冷启动仍读 SP | **PASS** | `am force-stop` 重开 → 统计条 `上次自检 1.7s ✓`（SP 上次成功值，**非空**） |
+| 7 | 32 字符截断的溢出回归 | **PASS** | `logcat -d` **283,828 行**、`overflowed` / `RenderFlex` **0 命中**（宽口径 `overflow` / `FlutterError` / `rendering` 亦 0）；统计条右边界 竖 **2086 < 2136**、横 **2327 < 3200** |
+
+- 模型调用 **2 次**（断网失败 1 + 联网成功 1）；本轮自检会话已删（确认框路径逐字核对 `…2026-09-28T18-16-13-254Z_….jsonl`）；
+  终态 `screen_off_timeout=300000`、引擎未运行、网络连通、仅 1 条用户会话（`_scratch/tb81/f3-verify/TASK26B_REPORT.md`、`b9_final_state.txt`）。
+
+### 手机侧接管进度（截至本段落盘）
+
+- 手机侧已由本会话接管；`_scratch/ph-takeover/` 已落 **`BASELINE.md`**（接管前基线：PMA110/Android 16、`com.pipocket.pipoc` **1.1.6/118**、
+  `screen_off_timeout=1800000`、4 条会话、`已配置 3 家`、`mWakefulness=Awake`）与 **`ISSUE-069-evidence.md`**（见下）、
+  以及 `ISSUE-029-evidence.md`、`O5-evidence.md`、回归截图 `50-reg-*`/`51-reg-*`。
+- **手机 v1.1.8 装机回归结论：截至本段落盘时未收到**（tb-build 的 `VERSIONS-v1.1.8.md` §4「手机真机」行当时仍标
+  「待 ph-runner 装机回归（task-28）」）⇒ 本小节**不写手机侧结论**。
+  **【2026-09-29 已收到，本小节口径作废】**：task-28 / task-30 结果见下 **「手机侧接管结果（task-28 / task-30）」** 小节
+  （含 O5 视觉模型 PASS、ISSUE-029/036 PASS、ISSUE-069 量化、ISSUE-076 真实缺陷、ISSUE-077 非缺陷、清理 78 删/10 留、超时还原 1800000）。
+
+### ISSUE-068 / ISSUE-069 处置
+
+- **ISSUE-068**（`opencode-go/kimi-k2.6` 被网关 410）：**未修**；状态行已在 `issues/INDEX.md:201`（手机会话补登），
+  候选处置见 `ISSUE-068.md` §7。本段不改其定性。
+- **ISSUE-069**（手机横屏键盘遮挡 rail）：**仍「待拍板是否算缺陷」**。三项量化取证要求已写入 `ISSUE-069.md` **§3.1**；
+  **`ph-runner` 已产出对应证据** `_scratch/ph-takeover/ISSUE-069-evidence.md`（取证基线为手机 **v1.1.6/118**）：
+  - IME 顶边：`dumpsys window` 原文 `Window{… InputMethod}` `mGivenContentInsets=[0,417][0,0]`、`frame=[0,160][3168,1440]`
+    ⇒ 不透明键盘像素自 **y = 160+417 = 577** 起；像素级逐列扫描 8 列 **首暗行均 577**；
+  - rail 可视区坐标：无键盘/有键盘两次 uiautomator **完全相同**（rail 未移动）——`引擎 [232,388][312,564]`（重叠 0）、
+    `会话 [232,588][312,764]`（重叠 176px=44dp）、`聊天 [232,788][312,964]`（176px=44dp）、`设置 [232,988][312,1164]`（176px=44dp）；
+  - 重叠量：**528 px = 132 dp = 导航栈 68.0%**；rail 背景可见高度只剩 160→576（417px=104dp）；
+    对照同一时刻 **EditText 自适应正常**（`[624,1136][2928,1296]` → `[624,369][2928,529]`，底边 529 = 577−48）。
+  - **口径**：以上只是量化事实；**是否算缺陷、要不要修**仍待 Lead/产品拍板（本节与 `ISSUE-069.md` 均不下结论）。
+- **INDEX 协调项已闭合**：`issues/INDEX.md:201/:202` 的 ISSUE-068/069 两行**已由手机会话补登**，本会话只核验并在 069 行追加取证交叉引用。
+
+### 设备清理（tb-dev task-26 A，用户已批准）
+
+- `/sdcard` 顶层 `rm -f *.png *.xml` → 删除 **832 个文件**（**676 png + 156 xml**，含 826 个 09-20~09-27 历史积压 + 6 个 phase-79 残留）；
+  删除后 `ls *.png|*.xml` 均为 **0**。
+- **保留 21 个非 png/xml 文件**（8 pdf / 6 doc+docx / 5 xlsx / 1 mp3 / 1 apk，**全部为用户文档**）；
+  `/sdcard` 顶层条目 888 → **56**（文件 853 → **21**，目录 35 未变）；`Download/`、`pi agent/`、`diagnostics/`（保留 6 个旧包）、`DCIM/` 等**未碰**。
+- 删前安全核查全部 0 命中（无中文命名、无 `Screenshot_`/`IMG_`/`WeChat` 等用户命名、无 `tb81*`/`tbdev*`）；
+  终态：`pm list packages` 仅 `pipoc`/`pipog`（无 `.tbverify`）、`pidof pi` 空、`screen_off_timeout=300000`、`accel=0/user=0`、仅 1 条用户会话
+  （`_scratch/tb81/cleanup2/TASK26A_REPORT.md`、`before.txt`/`after.txt`）。
+
+### 真机协议补充（本轮两次踩到，已写入 acceptance §5 首条）
+
+- **每次操作前先核 `mCurrentFocusedWindow`**：本轮两次遇到 App 不在前台（`mCurrentFocusedWindow = com.miui.home`），
+  tap 落到桌面/启动器，出现一次「删除会话 bounds 为空」的**假读数**；处置 = `keyevent 224` + `wm dismiss-keyguard`
+  + `am start` 拉回前台后再操作（未造成误删，确认框路径已逐字核对）。
+
+### 手机侧接管结果（task-28 / task-30，OPPO PMA110 `3B1647011PA00000`）
+
+> 执行者：ph-runner（手机串号唯一 adb 所有者）。时段：**task-28 02:03–02:34**、**task-30 02:35–03:0x**；
+> 起始 **v1.1.6/118** → 结束 **v1.1.8/120**；证据目录 `_scratch/ph-takeover/`。
+
+| # | 项 | 结果 | 关键证据 |
+|---|---|---|---|
+| 1 | 装 v1.1.8（120） | **PASS** | sha256 `E5725B7F…A183D42` 一致；`install -r` **Success**；**120 / 1.1.8**；`firstInstallTime` 未变（未 `pm clear`）；**会话 4 条**与「**已配置 3 家**」保留；关于卡 `PiPocket v1.1.8 (120)`（`install-v1.1.8.txt`、`dump-25/29-*.xml`、`REPORT.md` §2） |
+| 2 | v1.1.8 四页 × 竖横回归 | **PASS** | 引擎/会话/聊天/设置 竖横截图无裁切/重叠；`logcat -d` **7159 行**、`overflowed`/`RenderFlex` **0 命中**（`sheet-*.png`、`logcat-device-dump.txt`、`REPORT.md` §7）。注：release 通常不打印 RenderFlex 溢出，此项只作「无显式报错」证据 |
+| 3 | **O5 图片附件模型描述** | **PASS（视觉模型）**；task-28 的 FAIL 已更正 | task-28 在**文本模型** `deepseek · deepseek-v4-pro` 下「看不到图」→ 一度记 FAIL；task-30 换 **`opencode-go/deepseek-v4-flash-vision-exp`**（手机 picker **39 项中唯一带 `vision`**）⇒ 模型逐字母 `Z – Q – 7 – hyphen – M – A – R – B – L – E – hyphen – 4 – 4 – 1 – 9`、三图形**颜色+位置+朝向全对**、连「底部说明行被右边缘裁切」都对 ⇒ **图片通道成立**，「App 未真正发出图片字节」分支**被排除**（`A-O5-vision-evidence.md`、`A-o5-vision-reply.png`、`A-model-ids.txt`）。⚠️ 平板 phase-78 的 O5 PASS 用的是**同一视觉模型但不同设备/探针图** ⇒ 两处**分别标注** |
+| 4 | O5 的**次要**发现（文案） | 未修（已登记 `ISSUE-028` 附注） | 文本模型下 App 仍写「（附件：图片 xxx，已作为视觉输入）」且不提示该模型不支持图片 ⇒ 用户可能误判（`A-o5-vision-evidence.md` §判定末条） |
+| 5 | ISSUE-029 阶段 2/3 | **PASS** | GUI 选 `/storage/emulated/0/Documents`（App 内浏览器，非 SAF；toast「已设为工作区（引擎下次启动生效）」）→ `/pwd` 气泡 `当前工作区：/storage/emulated/0/Documents` + `上下文 0% · $0.00 · 0 条`（零 token）→ 模型 `read` 相对路径 `ph_probe_note.txt` 成功、答复 `ZQ7-MARBLE-4419`（`ISSUE-029-evidence.md`） |
+| 6 | ISSUE-036 横屏 inset | **PASS** | `cur=3168x1440`、`mInputShown=true`/`mImeWindowVis=3`、IME `frame=[0,160][3168,1440]` ⇒ 顶边 **y=577**；EditText `[624,369][2928,529]`（**529 = 577−48**）；无游离白/黑条（`raw-windows-ime.txt`、`06-land-ime.png`） |
+| 7 | ISSUE-069 rail 被 IME 覆盖 | **量化取证完成；仍「待拍板」** | rail 可视区 y=160..576（**417px/104dp**）；会话/聊天/设置各重叠 **176px=44dp**，合计 **528px=132dp = 导航栈 68.0%**；键盘前后 bounds 不变（`ISSUE-069-evidence.md`、`REPORT.md` §6） |
+| 8 | **ISSUE-076 引擎页滚不回顶部** | **真实缺陷（未修）** | task-28 5 次 + task-30 D1 **5 次**：**累计 10 次上滑全部无效**（含 1200ms/2000ms 慢拖、含起点在日志面板之上）、切页签 1/1 无效、仅 `force-stop` 复位；**同会话设置页对照 `RESULT: settings returned to initial top = True`**（`D-evidence.md` §D1、`D1-repro-log.txt`、`D1-contrast-log.txt`） |
+| 9 | **ISSUE-077 重启后是否自动拉起** | **已定性：非缺陷（预期行为）** | 对照实验：**Case A（kill 前运行中）2/2 自动拉起**（02:53:28 `pidof pi=24882` → 冷启动后 02:54:01 `25499`；02:54:05 `25499` → 02:54:38 `25765`）；**Case B（先点「停止引擎」再 force-stop）2/2 保持停止**（`D2-autostart-log.txt`、`D2-B1/B2-*.xml`）⇒ task-28 那次属 Case B。**次要发现（文案）**：`engine_active 标记 存在 · 重开自动拉起` 是**静态文案**，停止态也照写（`D2-B1-stopped.xml`）⇒ 不能当判据 |
+| 10 | 设备清理 | **PASS** | 删 **78** 个测试残留（`ph1..ph32.png` ×29 + `phdump/toast/w.xml` ×3 + `test-note.md` ×1 + `.trashed-*-dsh_multi*.png` ×45）；四类安全核查全 0 命中；**`/sdcard` 根目录仅剩 10 个用户文档**；`Download/`、`DCIM/`、`Pictures/` 等**未动**（`C-cleanup-evidence.md`、`C-after-root.txt`） |
+| 11 | 基线还原 | **PASS** | `screen_off_timeout` **1800000**（接手基线值，非 300000）+ `stay_on_while_plugged_in=15`；⚠️ **顺序坑**：`svc power stayon false` 会把该值写成 **0**，必须在它**之后**再写 15（`B-timeout-restore.md`） |
+
+### 现场记录：adb server 曾被外部结束（来源不明）
+
+- **02:34**：命令回显 `* daemon not running; starting now at tcp:5037` —— adb server 被**外部结束并自动重启**；
+  本会话（手机侧）**从未执行 `adb kill-server`**；两台设备（`3B1647011PA00000`、`02888C1205441540`）重启后均**正常在线、无数据损失**
+  （`_scratch/ph-takeover/REPORT.md` §顺带发现 4（`:132-133`））。
+- **02:38 另一次**：**Lead 报告**该时刻还有一次；本段落盘时在 `_scratch/ph-takeover/` 与 `_scratch/**/*.md` 中
+  **未检索到 02:38 的原文行** ⇒ 标 **`[未验证]`（原文待补）**，不作为已核实事实。
+
+### 未验证 / 残余待办
+
+- `[未验证]` **手机档（`isPhone=true`，统计条主动隐藏）**：v1.1.8 手机四页回归已 PASS（task-28 §7），但**未专门断言该隐藏位** ⇒ 本项保留未验证。
+- `[未验证]` **ISSUE-076（引擎页滚不回顶部）**：真实缺陷、**未修**；直接成因（内层日志卡吃手势 vs 外层 `ListView` 状态）仍未定——U4（起点在日志面板之上）与 U5（2000ms 极慢拖）也无效，单纯「内层吃手势」解释不完全。
+- **ISSUE-077 已定性为非缺陷**（对照实验：Case A 2/2 拉起、Case B 2/2 保持停止）；仅剩**静态文案误导**（次要，未修，未单立 issue）。
+- **O5 手机侧已 PASS（视觉模型）**；次要的「文本模型下附件文案不提示」**未修**（登记 `ISSUE-028` 附注）。
+- `[未验证]` **adb server 02:38 那一次外部结束无原文**（只有 02:34 有逐字回显）——见上「现场记录」。
+- **ISSUE-029** 的 `SAF 单目录授权`、`会话列表按当前工作区过滤/分组` 仍开放（主动降级/未做）。
+- `[未验证]` F3：`_selfTest()`（debug 菜单项）同源写入只做**静态核对**（`:590-595`），未真机点过该 debug 入口。
+- **ISSUE-069** 是否算缺陷**待拍板**；取证基线是手机 **v1.1.6/118**（非 v1.1.8）。
+- **ISSUE-068** 未修；**ISSUE-075**（会话行点击静默 no-op）未修。
+- 既有保留项不变：F4/F5/D-C、ISSUE-061（不可判定、Phase-4 挂起）、F2b/F2c/F2d-2 真机覆盖面、修前「16 FAIL」日志缺失、
+  v1.1.8 的「APK ↔ HEAD」全量对账（acceptance §6 O1）。
+
+### 关联
+
+- 落地与复验：`app/lib/chat_page.dart`、`_scratch/tb81/f3/F3.patch`、`_scratch/tb81/f3-verify/TASK26B_REPORT.md`
+- 构建与交付：`pipocket/releases/VERSIONS-v1.1.8.md`、`_scratch/tb81/evidence-v118/`
+- 手机接管：`_scratch/ph-takeover/BASELINE.md`、`ISSUE-069-evidence.md`、`ISSUE-029-evidence.md`、`O5-evidence.md`；
+  **task-30**：`A-O5-vision-evidence.md`、`A-model-ids.txt`、`B-timeout-restore.md`、`C-cleanup-evidence.md`、`D-evidence.md`
+- 清理：`_scratch/tb81/cleanup2/TASK26A_REPORT.md`（平板）/ `_scratch/ph-takeover/C-cleanup-evidence.md`（手机）
+- issue：`ISSUE-072`（F3，已修 PASS）、`ISSUE-068`/`ISSUE-069`（未修/待拍板）、`ISSUE-075`（未修）、
+  **`ISSUE-076`（引擎页滚不回顶部，真实缺陷未修）**、**`ISSUE-077`（重启不自动拉起 → 已定性非缺陷）**
+
 
 
 
