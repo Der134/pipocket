@@ -40,7 +40,8 @@
 | `app/lib/engine_setup.dart:77-78` | `npmCli()` —— 内置 npm 入口（`_injectNpmCommand` 与解压流程**共用同一路径口径**） |
 | `app/lib/engine_setup.dart:208-227` | `extractNpm()`：目标 `<support>/npm/`；**幂等判据 = `bin/npm-cli.js` 是否存在**；与 `extractPi` 同款 `rel.skip(1)` 剥顶层目录 |
 | `app/lib/engine_setup.dart:164` | marker 命中（pi 已在）分支也调 `extractNpm()` ⇒ 老装机补 npm |
-| `app/lib/engine_setup.dart:190-198` | 全量解压分支：npm 跟着 pi 一起装，**外面包 try/catch 静默**（降级策略见 §5） |
+| `app/lib/engine_setup.dart:216`（`extractNpm`） | npm 解压；**方法体内整体 `try/catch` 静默** ⇒ 所有调用点自动继承降级（降级策略与修正由来见 §5） |
+| `app/lib/engine_setup.dart:164` / `:190` | marker 命中分支与全量解压分支都只写 `await extractNpm();`，**无需**在调用点再包 |
 | `app/lib/engine_service.dart:491-517` | `_injectNpmCommand()`：**只在入口文件存在时才写** `npmCommand`；用户已自定义（`cur.last` 不以 `npm-cli.js` 结尾）则**尊重不覆盖** |
 | `app/lib/engine_service.dart:263` | 调用时机 = 与 `_injectShellPath` **同一时机**（引擎启动前） |
 | `app/lib/engine_setup.dart:210-215` | 注释口径：npm **不参与 pi 的 marker 语义** —— marker 仍只记 pi 的 `assetVersion`，「npm 装没装」只由入口文件是否存在回答 |
@@ -84,16 +85,20 @@ UI 侧对应文案已同步（`app/lib/settings_page.dart:464-466`）。
 
 - **原则**：`extractNpm` 失败**不得连累 pi 安装**。npm 只是**可选的扩展来源**，而引擎资产是 App 的**硬前置** ——
   若让异常抛出去，一个漏打 `npm.tgz` 的包会让「安装引擎资产」**整体失败、App 完全不可用**（风险不对称）。
-- **已落地**：全量解压分支用 try/catch **静默**（`app/lib/engine_setup.dart:188-198`，注释含上述理由）。
+- **已落地（2026-09-29 phase-86，修正版）**：降级不变量做在 **`extractNpm` 方法内部**
+  （`app/lib/engine_setup.dart` 的 `extractNpm`：方法体整体 `try/catch` 静默）⇒ **所有调用点自动继承**，
+  不依赖调用方逐个包 `try/catch`。
 - **降级后果（可控且可解释）**：入口文件不存在 ⇒ `_injectNpmCommand` **不注入** ⇒ `npm:` 装包退回
   **`spawn npm ENOENT`**（即 O8 之前的行为），**不会**把 pi 指向一个不存在的路径
   （`engine_service.dart:498-500` 的注释同义）。
 - **npm.tgz 是否真的进包**由**构建侧核对**（本轮已核对：§2 的 size/sha256 与 `assetVersion 6`）。
-- **⚠️ 线索（未验证，代码级差异）**：try/catch 只包住**全量解压分支**；
-  **marker 命中分支**（`engine_setup.dart:164`）是**直接 `await extractNpm();`，没有 try/catch**
-  ⇒ 在「pi 已安装（marker 命中）+ 本次包漏打 `npm.tgz`」这一组合下，`rootBundle.load` 的异常会冒泡到
-  「安装引擎资产」调用方，得不到 §5 承诺的静默降级。
-  本轮**无法构造**该组合（当前包内 `npm.tgz` 确实存在）⇒ **未验证**，登记为线索而非缺陷。
+- **修正由来（如实登记）**：首版把 `try/catch` 包在**调用点**上，而 `extractPi` 有**两处**调用 `extractNpm` ——
+  marker 命中分支（`engine_setup.dart:164`）当时**漏包** ⇒ 在「pi 已装（marker 命中）+ 本次包漏打 `npm.tgz`」
+  这一组合下，`rootBundle.load` 的异常会冒泡到「安装引擎资产」调用方，拿不到本节的静默降级。
+  **已改为把降级做进 `extractNpm` 方法内部**（结构性修复：新增调用点自动受保护），该组合不再存在问题。
+- **⚠️ HEAD ↔ 产物差异（如实登记）**：上述修正发生在 **v1.1.10/122 构建之后** ⇒ **交付的 v1.1.10 APK 内仍是
+  「调用点只包全量分支」的旧写法**；因该路径在包内 `npm.tgz` 确实存在时**不可达**（§2 已核对进包），
+  对 v1.1.10 的实际行为**无影响**；修正随**下一版构建**交付。
 
 ## 6. 文案口径（随本项改动）
 
@@ -116,7 +121,8 @@ UI 侧对应文案已同步（`app/lib/settings_page.dart:464-466`）。
 
 - `[未验证]` **npm 落盘后的可写性 / 权限细节**：JS 无需 exec 位，按理不会出现 ISSUE-048 那类
   SELinux 拒 exec 私有目录文件的问题，但**本轮未单独验证**（只验证了 `pi install/remove/list` 端到端可用）。
-- `[未验证]` §5 的「marker 命中分支无 try/catch」后果（无法构造漏打 `npm.tgz` 的包）。
+- `[未验证]` §5 修正后的降级路径本身**仍无法在真机构造**（需要「漏打 `npm.tgz` 的包」这一条件）；
+  现有结论为代码级（`extractNpm` 方法体内整体 `try/catch`，见 §5）。
 - `[未验证]` **`git:` / `https:` / `ssh:` 来源仍不可用**（引擎沙盒无 git，ISSUE-047/048 结论不变）——
   本轮**没有**触碰这条路径。
 - `[未验证]` npm **自带的 `node_modules`**（整棵目录入包）在真机上是否有未被走到的冗余；

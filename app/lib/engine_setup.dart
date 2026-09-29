@@ -185,17 +185,9 @@ class EngineSetup {
       if (n % 400 == 0) onProgress?.call(n);
     }
     onProgress?.call(n);
-    // O8：npm 资产跟着 pi 一起装。**npm 解压失败不允许连累 pi**：npm 只是可选的
-    // 扩展来源，而引擎资产是 App 的硬前置 —— 若让异常抛出去，一个漏打 npm.tgz 的
-    // 包会让「安装引擎资产」整体失败、App 完全不可用（风险不对称）。
-    // 降级后果可控：<support>/npm/bin/npm-cli.js 不存在 ⇒
-    // EngineService._injectNpmCommand 不注入 npmCommand ⇒ `npm:` 装包退回
-    // `spawn npm ENOENT`（即 O8 之前的行为）。npm.tgz 是否真的进包由构建侧核对。
-    try {
-      await extractNpm();
-    } catch (_) {
-      // 刻意静默：npm 的「装没装」由入口文件是否存在唯一表达，无需另记错误。
-    }
+    // O8：npm 资产跟着 pi 一起装。降级不变量在 [extractNpm] 内部（本方法绝不抛异常），
+    // 因此这里与 marker 命中分支（:164）**都不需要**再包 try/catch。
+    await extractNpm();
     // ISSUE-032：marker 记 JSON（带 assetVersion）。升级 APK 后
     // assetsStatus() 靠它与 manifest 比对，决定是否提示重装。
     final want = await manifestAssetVersion();
@@ -213,24 +205,37 @@ class EngineSetup {
   /// （与 extractPi 一致；两个 tgz 的打包口径由资产入库方保证）。
   /// **不参与 pi 的 marker 语义**：marker 仍只记 pi 资产的 assetVersion，
   /// npm 的"装没装"只由 `<support>/npm/bin/npm-cli.js` 是否存在回答。
+  ///
+  /// ⚠️ **本方法绝不抛异常**（ISSUE-078 降级策略，2026-09-29 phase-86 修正）：
+  /// npm 只是可选的扩展来源，而引擎资产是 App 的硬前置 —— 若让异常抛出去，一个
+  /// **漏打 npm.tgz** 的包会让「安装引擎资产」整体失败、App 完全不可用（风险不对称）。
+  /// 降级后果可控：入口文件不存在 ⇒ `EngineService._injectNpmCommand` 不注入
+  /// `npmCommand` ⇒ `npm:` 装包退回 `spawn npm ENOENT`（即 O8 之前的行为）。
+  /// 降级做在本方法内（而不是逐个调用点包 try/catch）：`extractPi` 有**两处**调用
+  /// （marker 命中分支与全量解压分支），包在调用点上容易漏掉一处 —— 这正是本修正的由来。
   static Future<void> extractNpm({bool force = false}) async {
-    final entry = await npmCli();
-    final dest = entry.parent.parent; // <support>/npm
-    if (entry.existsSync() && !force) return;
-    if (dest.existsSync()) dest.deleteSync(recursive: true);
-    dest.createSync(recursive: true);
+    try {
+      final entry = await npmCli();
+      final dest = entry.parent.parent; // <support>/npm
+      if (entry.existsSync() && !force) return;
+      if (dest.existsSync()) dest.deleteSync(recursive: true);
+      dest.createSync(recursive: true);
 
-    final raw = await rootBundle.load(_npmTgzAsset);
-    final tarBytes = GZipDecoder().decodeBytes(raw.buffer.asUint8List());
-    final archive = TarDecoder().decodeBytes(tarBytes);
-    for (final e in archive.files) {
-      if (!e.isFile) continue;
-      final rel = e.name.split('/');
-      if (rel.isEmpty) continue;
-      final target = File('${dest.path}/${rel.skip(1).join('/')}');
-      final parent = target.parent;
-      if (!parent.existsSync()) parent.createSync(recursive: true);
-      await target.writeAsBytes(e.content as List<int>, flush: true);
+      final raw = await rootBundle.load(_npmTgzAsset);
+      final tarBytes = GZipDecoder().decodeBytes(raw.buffer.asUint8List());
+      final archive = TarDecoder().decodeBytes(tarBytes);
+      for (final e in archive.files) {
+        if (!e.isFile) continue;
+        final rel = e.name.split('/');
+        if (rel.isEmpty) continue;
+        final target = File('${dest.path}/${rel.skip(1).join('/')}');
+        final parent = target.parent;
+        if (!parent.existsSync()) parent.createSync(recursive: true);
+        await target.writeAsBytes(e.content as List<int>, flush: true);
+      }
+    } catch (_) {
+      // 刻意静默：npm 的「装没装」由 <support>/npm/bin/npm-cli.js 是否存在唯一表达，
+      // 无需另记错误；npm.tgz 是否真的进包由构建侧核对（`tools/check-engine-npm-tgz.dart`）。
     }
   }
 

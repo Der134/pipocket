@@ -62,6 +62,7 @@ Signer #1 certificate SHA-256 digest: 450abf95a807d7e4d39fe6dc8dec8f37c60b7fe540
 | ISSUE-061（compact stall 诊断面） | ✅ **诊断面真机 PASS**（私有副本强制开帧的**诊断版 APK**，非本交付版）：落 `[diag →] type=compact` 与 `[diag ←] compaction_start / compaction_end / type=response elapsedMs=10`；⚠️ **stall / 跨供应商对照仍「不可判定」**（>20k tokens 大会话复现未做） |
 | O8（内置 npm） | ✅ **真机端到端 PASS**：`npmCommand` 注入（诊断包 settings.json 逐字）→ `pi install npm:is-number` **0→1 项** → `pi list` 有记录 → `pi remove npm:is-number` **removed 1 package, audited 4 packages in 495ms**（退出码 0）→ 回 **0 项**。原 `spawn npm ENOENT` 已消除 |
 | 未覆盖 | **完整的 APK ↔ HEAD mtime 全量对账**仍未做（`docs/acceptance.md` §6 O1）；本轮只做了「源码冻结 drift=0 + 产物 sha256 与落地文件逐字节一致」。另：**手机侧未装本版**（只有同 phase 的 1.1.9/121），故手机侧回归只覆盖到 1.1.9 |
+| ⚠️ **HEAD ↔ 产物差异**（1 处，如实登记） | `app/lib/engine_setup.dart` 的 **`extractNpm` 降级修正**（把 `try/catch` 从「调用点」移入「方法体内」，使 marker 命中分支也受保护）发生在**本版构建之后** ⇒ **v1.1.10 的 APK 内仍是「调用点只包全量分支」的旧写法**。该路径仅在「包内漏打 `npm.tgz`」时可达，而本版 APK 已核对**确含** `npm.tgz`（§3）⇒ **对 v1.1.10 的实际行为无影响**；修正随**下一版构建**交付（详见 `issues/ISSUE-078.md` §5） |
 
 ## 5. 本版真机结论摘要
 

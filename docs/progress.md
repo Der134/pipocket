@@ -2304,9 +2304,11 @@ native-assets build hook 都要 piped stdio）。
 - 代码：`engine_setup.dart:51/77-78/208-227`（`extractNpm` → `<support>/npm/`，幂等判据 `bin/npm-cli.js`）、
   `:164/190` 挂进 `extractPi` 两分支；`engine_service.dart:491-517` `_injectNpmCommand`（**只在入口存在时注入**）、`:263` 与
   `_injectShellPath` 同一时机。
-- **优雅降级（Lead 集成修正）**：`extractNpm` 外层 try/catch 静默 —— npm 解压失败**不得连累 pi 安装**
-  （否则漏打 `npm.tgz` 的包会让「安装引擎资产」整体失败、App 完全不可用）；降级后果是 `npmCommand` 不注入 ⇒
-  `npm:` 退回 `spawn npm ENOENT`。
+- **优雅降级（Lead 集成修正，两轮）**：npm 解压失败**不得连累 pi 安装**（否则漏打 `npm.tgz` 的包会让「安装引擎资产」整体失败、App 完全不可用）；
+  降级后果是 `npmCommand` 不注入 ⇒ `npm:` 退回 `spawn npm ENOENT`。
+  ① 首版把 `try/catch` 包在**调用点**上，而 `extractPi` 有**两处**调用（marker 命中分支 `:164` 与全量解压分支 `:190`）—— 只包了后者；
+  ② **本轮文档核对时由第三方（doc-writer）发现该缺口**，随即改为把降级做进 **`extractNpm` 方法体内** ⇒ 结构性修复，新增调用点自动受保护。
+  ⚠️ **如实登记**：该修正发生在 **v1.1.10 构建之后** ⇒ 交付的 v1.1.10 APK 内仍是旧写法（该路径在包内 `npm.tgz` 确实存在时**不可达**，`§npm.tgz 进包核对` 已证），**对本版实际行为无影响**，修正随下一版交付。
 - 真机：诊断包 `settings.json` 逐字
   `"npmCommand": ["/data/app/~~…/lib/arm64/libnode.so", "/data/user/0/com.pipocket.pipoc/files/npm/bin/npm-cli.js"]`
   （**该注入只在入口存在时发生 ⇒ 同时证明 `extractNpm` 真机成功**）；
