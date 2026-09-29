@@ -403,14 +403,18 @@ class _SettingsPageState extends State<SettingsPage> {
           decoration: const InputDecoration(
             // 实测（pi 0.85.1 `install --help`）：来源**必须带前缀**，
             // 裸名字会被当成相对路径（但裸相对名恰好也能工作，见下）。
-            // 2026-09-23 真机实测（acceptance §5）：`npm:` 已死——pi 的
+            // 2026-09-23 真机实测（acceptance §5）：`npm:` 当时已死——pi 的
             // getNpmCommand() 默认返回裸 `npm`，而 pi 资产不含 npm、引擎
             // PATH 里也没有任何 App 目录 → `spawn npm ENOENT`；`git:`/`https:`/
-            // `ssh:` 同样全灭（ISSUE-047/048）。**唯一活着的是本地路径**，
-            // 所以这里不再把 npm: 当合法写法列出（ISSUE-064 文案如实化）。
-            hintText: './local/path',
-            helperText: '目前唯一可用写法：./local/path（相对 cwd 的本地包目录）\n'
-                'npm: 不可用（引擎沙盒无 npm，见 ISSUE-047）；裸名字会被当成相对路径。',
+            // `ssh:` 同样全灭（ISSUE-047/048），当时唯一活着的是本地路径
+            // （ISSUE-064 C1 文案如实化）。
+            // O8（ISSUE-073 同批）：内置 npm 已随资产入库，引擎启动前由
+            // EngineService._injectNpmCommand 把 npmCommand 写成
+            // [libnode.so, <support>/npm/bin/npm-cli.js] → `npm:` 恢复可用。
+            hintText: 'npm:包名 或 ./local/path',
+            helperText: '可用写法：npm:<包名>（走 App 内置 npm，需先安装引擎资产）\n'
+                './local/path（相对 cwd 的本地包目录）\n'
+                'git:/https:/ssh: 仍不可用（引擎沙盒无 git，见 ISSUE-047）；裸名字会被当成相对路径。',
             helperMaxLines: 5,
             border: OutlineInputBorder(),
           ),
@@ -457,9 +461,10 @@ class _SettingsPageState extends State<SettingsPage> {
           controller: ctrl,
           autofocus: true,
           decoration: const InputDecoration(
-            hintText: '已安装包名',
-            helperText: '可先点「列出已安装」查看确切名字',
-            helperMaxLines: 2,
+            hintText: '完整标识（如 npm:is-number）',
+            helperText: '照「列出已安装」输出里的原文填。'
+                '只填裸包名（is-number）pi 会报 No matching package found',
+            helperMaxLines: 3,
           ),
         ),
         actions: [
@@ -894,7 +899,8 @@ class _SettingsPageState extends State<SettingsPage> {
             sub: '关闭后只加载上面登记的扩展文件',
           ),
           _note('⚠ 扩展与 pi 同权限：可读提示词、工具调用、文件与 App 内明文 API Key。'
-              '只加载你自己放进设备的文件，App 不提供任何在线安装。'),
+              '本地路径只加载你自己放进设备的文件；`npm:`（O8）会从 npm 源拉取远端代码，'
+              '两条来源都请先确认可信。'),
         ]),
         _group('压缩与重试', [
           _switch(
@@ -970,7 +976,8 @@ class _SettingsPageState extends State<SettingsPage> {
           _valueRow('packages（npm/git 包）',
               '${((_s['packages'] as List?) ?? const []).length} 项',
               () => _editStringList('packages', 'packages（每行一条）'),
-              sub: 'npm 来源不可用 · 沙盒无 npm（ISSUE-047）'),
+              sub: 'npm 来源可用（App 内置 npm，需先装好引擎资产，O8）· '
+                  'git 来源仍不可用（引擎沙盒无 git，ISSUE-047/048）'),
           _valueRow('extensions（本地扩展路径）',
               '${((_s['extensions'] as List?) ?? const []).length} 项',
               () => _editStringList('extensions', 'extensions（每行一条）')),

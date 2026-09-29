@@ -423,8 +423,11 @@ class _EnginePageState extends State<EnginePage> {
         _header(t, svc),
         const SizedBox(height: 14),
         if (svc.assetsNeedsUpdate.value) ...[
-          _banner(t, '引擎资产已过期：设备 assetVersion ${vm.assetVersion} 与内嵌版本不一致，'
-              '停止引擎后点「安装资产」重装，下次启动生效。'),
+          // ISSUE-073（D-C）：此前这里把**内嵌 manifest 的期望值**（vm.assetVersion）
+          // 写成「设备 assetVersion」，措辞易误读；改为 marker 实际值 + 内嵌期望值并列。
+          _banner(t, '引擎资产已过期：设备已装 assetVersion ${svc.assetsMarkerVersion.value ?? '未知'}'
+              '、内嵌 assetVersion ${vm.assetVersion}，'
+              '停止引擎后点「重装引擎资产」，下次启动生效。'),
           const SizedBox(height: 12),
         ],
         _hero(t, svc),

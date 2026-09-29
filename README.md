@@ -18,7 +18,7 @@
 
 | 能力 | 状态 |
 |------|------|
-| 内嵌引擎：ARM64 Node 26.4.0 + pi 0.87.1（RPC 模式，资产 assetVersion 5），沙盒内拉起 | ✅ 真机实测 |
+| 内嵌引擎：ARM64 Node 26.4.0 + pi 0.87.1（RPC 模式，资产 assetVersion 6），沙盒内拉起 | ✅ 真机实测 |
 | 引擎资产落盘、内置 bash 工具链（libbash.so），工具调用闭环 | ✅ 真机实测 |
 | 聊天页：流式渲染、思考/文本分块、统计条、发送/停止 | ✅ 真机实测 |
 | 模型与思考档位双 chip 切换 | ✅ 真机实测 |
@@ -26,6 +26,7 @@
 | 供应商凭证：38 家 API Key 录入 + Base URL / 供应商参数高级设置 | ✅ 真机实测 |
 | 前台 Service 保活（切后台引擎不中断） | ✅ 真机实测 |
 | 设置页：8 个内置工具开关、自动压缩、自动重试（读写真实 settings.json） | ✅ 真机实测 |
+| 扩展/技能包安装：`./local/path` 与 `npm:`（内置 npm 11.19.0） | ✅ 真机实测（`npm:` 需先装好引擎资产；ISSUE-078。`git:`/`https:`/`ssh:` 仍不可用，ISSUE-047/048） |
 | 会话删除 / 重命名 / 导出 HTML / 分叉、压缩入口、附件输入 | ✅ 真机实测（phase-16；fork/compact 回归 phase-64、删除与导出 HTML 复验 phase-75/76） |
 | 设置页 PRD §5 全 42 项映射 | ✅ 真机实测（phase-15，12 分组） |
 | 远程桥接（原 ISSUE-001~005，操控电脑上的 pi） | ⬜ 可选迭代 |
@@ -35,15 +36,18 @@
 ## 2. 三步上手
 
 ```text
-1. 安装 releases/pipoc-v1.1.5-arm64-release.apk（67.1MB，arm64-v8a，Android 7.0+）
-   （深色风格装 pipog-v1.1.5-arm64-release.apk；两者可共存、数据独立）
+1. 安装 releases/pipoc-v1.1.10-arm64-release.apk（73,747,214 B ≈ 70.3MiB / 73.7MB，arm64-v8a，Android 7.0+）
+   （深色风格装 pipog-v1.1.10-arm64-release.apk，73,735,398 B ≈ 70.3MiB；两者可共存、数据独立）
 2. 引擎页：点「安装引擎资产」→「启动引擎」；设置 → 供应商凭证里录一家 API Key
 3. 聊天页：新建会话 → 提问 → 看工具调用跑起来
 ```
 
-> 当前交付 **v1.1.5 (117)** 双 flavor（同签名 `450abf95…10b556`，可覆盖升级、数据保留）；
-> 手机（OPPO PMA110 360×792dp）与平板（Xiaomi Pad 7S Pro）均已真机复验，验收明细见
-> [`docs/acceptance.md`](docs/acceptance.md) 与 [`docs/progress.md`](docs/progress.md) 的 phase-81 段。
+> 当前交付 **v1.1.10 (122)** 双 flavor（同签名 `450abf95…10b556`，可覆盖升级、数据保留）；
+> 手机（OPPO PMA110）与平板（Xiaomi Pad 7S Pro）均已真机复验（phase-86：ISSUE-069 / ISSUE-075 修复 PASS、
+> 内置 npm 端到端 PASS、诊断面 PASS），验收明细见 [`docs/acceptance.md`](docs/acceptance.md)
+> 与 [`docs/progress.md`](docs/progress.md) 的 phase-86 段。
+> ⚠️ 本轮 `assetVersion` 由 5 升到 6：**覆盖安装新 APK 后首次启动会提示「引擎资产已过期」**，
+> 需在引擎页点「重装引擎资产」，下次启动才生效（既有防线的预期行为）。
 
 ⚠️ 保存凭证后 **pi 在启动时才读 auth.json / models.json**，所以录入 Key 或改 Base URL 后
 需要**重启引擎**才生效。
@@ -119,7 +123,7 @@ cd app
 flutter build apk --release --flavor pipoc --target-platform=android-arm64   # PiPoC 暖白
 flutter build apk --release --flavor pipog --target-platform=android-arm64   # PiPoG 深色
 
-# 产物：build/app/outputs/flutter-apk/app-<flavor>-release.apk（约 67MB，含子集字体 ~16MB）
+# 产物：build/app/outputs/flutter-apk/app-<flavor>-release.apk（约 70.3MiB / 73.7MB：子集字体 ~16MB + 内置 npm 资产 3.39MB）
 ```
 
 debug 构建把 `--release` 换成 `--debug`。签名配置读 `app/android/key.properties`

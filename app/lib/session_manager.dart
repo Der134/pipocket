@@ -17,6 +17,24 @@ import 'engine_service.dart';
 import 'engine_setup.dart';
 import 'workspace_manager.dart';
 
+/// ISSUE-075：RPC 回执的「成功位」判定。
+///
+/// `EngineService.rpc()`（engine_service.dart:438-440/476-488）对**任何**
+/// `type == 'response'` 帧都直接 complete，**不因 `success:false` 抛异常**，
+/// 所以调用方必须自己判。口径与既有对照 chat_page.dart:701 一致：
+/// `r['success'] != true` 即失败（缺字段/非 Map 同样算失败）。
+bool _rpcSucceeded(Object? r) => r is Map && r['success'] == true;
+
+/// 回执非成功即抛 [RpcException]（文案由调用方 `catch` 后 toast 出来）。
+///
+/// 为什么需要它：会话切换/新建这条链路原来「不抛异常 ⇒ 页面当作成功」，
+/// pi 回 `success:false` 时表现为**点了没反应且无任何提示**（ISSUE-075 实测）。
+void _ensureRpcOk(Map<String, dynamic> r, String type) {
+  if (!_rpcSucceeded(r)) {
+    throw RpcException('$type 被引擎拒绝：${r['error'] ?? '未知原因'}');
+  }
+}
+
 class SessionManager {
   SessionManager._();
   static final SessionManager instance = SessionManager._();
@@ -119,18 +137,23 @@ class SessionManager {
     return '…/${parts.sublist(parts.length - 2).join('/')}';
   }
 
-  /// 切换到指定会话文件（引擎需在运行；switch_session 实测见 ISSUE-006 #9）
+  /// 切换到指定会话文件（引擎需在运行；switch_session 实测见 ISSUE-006 #9）。
+  ///
+  /// ISSUE-075：必须校验回执成功位，否则 pi 回 `success:false` 时本方法
+  /// 正常返回 → 页面看起来没变、也没提示（静默 no-op）。
   Future<void> switchSession(String path) async {
-    await _svc.rpc({'type': 'switch_session', 'sessionPath': path},
+    final r = await _svc.rpc({'type': 'switch_session', 'sessionPath': path},
         timeout: const Duration(seconds: 20));
+    _ensureRpcOk(r, 'switch_session');
     await _syncSessionFile();
     sessionChanged.value++;
   }
 
-  /// 新建会话
+  /// 新建会话（ISSUE-075：与 [switchSession] 同口径校验成功位）
   Future<void> newSession() async {
-    await _svc.rpc({'type': 'new_session'},
+    final r = await _svc.rpc({'type': 'new_session'},
         timeout: const Duration(seconds: 20));
+    _ensureRpcOk(r, 'new_session');
     await _syncSessionFile();
     sessionChanged.value++;
   }

@@ -13,6 +13,12 @@
 > 非 pi/App 缺陷；本 issue 的根因分析（证据 A/B）仍成立，但不再需要 Phase 4 诊断版。
 > 压缩收益同时首次实证：同会话 21.6k tokens compact 后，上下文占比 **8% → 1%**（≈ −87%），
 > 会话可继续对话。跨供应商对照（deepseek 官方）仍因设备无 key 未做。
+>
+> **2026-09-29 phase-86（最新，追加）**：用户**批准并已实现 Phase-4 诊断面**（compact 请求/响应帧 + pi 侧
+> `compaction*` 生命周期帧；**默认关**），同一平板真机验证 **PASS** —— 一次真实 compact 落盘 4 行，
+> 「请求已发出」与「收到响应帧」**可区分**且带端到端时间差（`elapsedMs=10`）。
+> **⚠️ 但本 issue 的 stall 定性一字未变**：**未做** >20k tokens 大会话上的 stall 复现（有界原则，本轮未执行）
+> ⇒ **stall / 跨供应商对照仍维持「不可判定」**，**不得**写成「已解决」。详见文末「phase-86」节。
 
 1. **pi 0.87.1 的 compact 流程本身无挂点**：本地 mock provider（正常 SSE）下，5 轮 ~25k tokens
    会话的 compact **697ms 完成**（含一次 turn-prefix 摘要，共 2 次模型调用）。
@@ -102,6 +108,8 @@ stall 场景按真机默认 idle=300s 换算：4×300s + 退避(2+4+8s) ≈ **20
    并在设备空闲时补测 deepseek 官方通道做跨供应商对照。~~
    **2026-09-26 phase-74**：stall 未复现（三模型全通）→ 诊断版**不再需要**；
    跨供应商对照仍待用户补 deepseek 官方 key 后补测。
+   > **2026-09-29 phase-86 更正**：该「不再需要」是 phase-74 的当时结论；phase-77/83/84 反复后，
+   > **用户已批准并已实现**诊断面（默认关）并真机验证 PASS ⇒ **本项以上面这条 phase-86 记录为准**（原文不删）。
 3. 若确认 provider 侧：给使用建议（大会话避免 compact、或换供应商）；compact 不列为卖点。
 4. ~~可选：把 `httpIdleTimeoutMs` 暴露到设置页~~ **已做（phase-68）**：设置页「网络」组
    新增「HTTP 空闲超时（httpIdleTimeoutMs）」选择（5 分钟默认 / 30 秒 / 1 分钟 / 2 分钟 /
@@ -134,3 +142,57 @@ stall 场景按真机默认 idle=300s 换算：4×300s + 退避(2+4+8s) ≈ **20
 `app/lib/chat_page.dart` compact 分支（success 判定）；`app/lib/settings_page.dart`
 「网络」组（httpIdleTimeoutMs 选择 + `_idleTimeoutLabel`）；诊断脚本
 `_scratch/probe-compact.mjs` 与 `_scratch/compact-probe/`（本地调试产物，不入库）。
+
+---
+
+## phase-86（2026-09-29）：Phase-4 诊断面**已实现 + 真机验证 PASS**；**stall 仍「不可判定」**
+
+> 用户拍板：**批准 Phase-4 诊断面**（原 phase-74「不再需要」的口径由本轮覆盖，见上文更正注）。
+> **本节只登记诊断面本身；不改变 O12 / 本 issue 对 stall 的定性。**
+
+### 实现（**默认关**，不写开关就完全退化成改动前行为）
+
+| 位置 | 内容 |
+|---|---|
+| `app/lib/engine_log.dart:121-149`（函数 `:127-138`） | 纯函数 `diagFrameLine()`：方向（→ 出 / ← 入）+ ISO 时间戳 + type + 原始帧 + 时间差；**frame 先过 `redactLine()` 再落盘**（与常规日志「原文落盘、导出时脱敏」刻意不同） |
+| `app/lib/engine_service.dart:439-471` | 诊断帧开关与落盘函数 `_diagFrame()`（永不抛异常）；`:448` `_diagFrames = false`（默认关） |
+| `app/lib/engine_service.dart:268-269` | 启动时从 `engine_args.json` 读 `diagCompactFrames`（**读不到/写错 ⇒ 关**） |
+| `app/lib/engine_service.dart:596-601` | **出帧**：`type ∈ {compact, abort}` 时落 `→` 行并记 `_diagSentAt[id]` |
+| `app/lib/engine_service.dart:535-547` | **入帧**：`response` 帧落 `←` 行 + `elapsedMs`（相对发出时刻） |
+| `app/lib/engine_service.dart:557-562` | **pi 侧 `compaction*` 事件帧**（如 `compaction_start`）也落 `←` 行 —— 与「请求已发出」不是同一格事实 |
+| `app/lib/engine_service.dart:349` | 进程退出清 `_diagSentAt`（避免跨进程残留） |
+
+`_diagFrameTypes = {'compact','abort'}`（`:453`；`abort` 一并落是因为 phase-84 的「3 次 compact 在 3–5s 内被客户端中止」
+同样只剩日志空白、无法区分中止来源）。
+
+### 真机验证方式（**区别于交付版**，务必照抄不误读）
+
+- 诊断版 APK 在**私有副本** `F:\workspace\tb86-diag` 中把 `engine_service.dart` 的开关读取处**强制**
+  `_diagFrames = true;`（副本内行号 `:269`；**该改动不进仓库**），**同 versionCode 122** 覆盖安装到平板；
+  验证完成后**已装回正式版**（交付版默认关）。
+- 为什么要改源码而不是改配置：`_diagFrames` 每次启动都由 `engine_args.json` 覆盖（`engine_service.dart:268`）
+  ⇒ **只改字段默认值（本仓库该默认值在 `:448`）不够**。release 无 `run-as`，走不了 `run-as cp files/engine_args.json`；
+  debug/verify 包可用后者（那是唯一免重打包路径）。
+
+### 真机实测（一次真实 compact：1% 会话，pi 回 `Nothing to compact`）落盘逐字
+
+```
+14:42:46 [diag →] t=2026-09-29T14:42:46.666200 type=compact frame={"type":"compact","id":"r9"}
+14:42:46 [diag ←] t=2026-09-29T14:42:46.669437 type=compaction_start frame={"type":"compaction_start","reason":"manual"}
+14:42:46 [diag ←] t=2026-09-29T14:42:46.676686 type=compaction_end frame={"type":"compaction_end","reason":"manual","aborted":false,"willRetry":false,"errorMessage":"Compaction failed: Nothing to compact (session too small)"}
+14:42:46 [diag ←] t=2026-09-29T14:42:46.676830 type=response elapsedMs=10 frame={"id":"r9","type":"response","command":"compact","success":false,"error":"Nothing to compact (session too small)"}
+```
+
+- ⇒ 「**请求已发出**」与「**收到响应帧**」**可区分**，且带端到端时间差（`elapsedMs=10`）；
+- ⇒ 并**额外拿到 pi 的 `compaction_start` / `compaction_end` 生命周期帧**（原 Phase-4 定义只要求请求/响应帧）。
+
+### 未做 / 定性不变（**务必保留**）
+
+- **未做**：**>20k tokens 大会话上的 stall 复现**（需 ~10 轮 filler + 相应 credits；本轮按**有界原则**未执行）
+  ⇒ **stall / 跨供应商对照仍维持「不可判定」**，**不得**写成「已解决」或「诊断面证明了 stall 在 provider」。
+- **注意**：`engine_log` 轮转出的 `.log.1` **不在 `tail()` / 诊断导出范围内** ⇒ 调查须**事发后尽快导出**，否则关键行会被轮转掉。
+- `[未验证]`：诊断面本身**只有这一次 1% 小会话（`Nothing to compact`）的真机样本**；
+  stall 场景（有出帧、无入帧）的真机形态**尚未构造过**。
+- 代码级事实（本次 grep 复核）：`diagCompactFrames` 全仓仅出现在
+  `engine_service.dart:268`、`:443`（注释）与契约测试 `app/test/logic/compact_diag_frame_test.dart:132`
+  ⇒ **设置页没有任何 UI 写入入口**，打开它只能改源码重打包或 `run-as` 改 `engine_args.json`（见上）。

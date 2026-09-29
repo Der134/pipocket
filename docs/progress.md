@@ -2090,7 +2090,7 @@ phase-84 登记的 **F3（`ISSUE-072`：聊天页统计条独立读 SP、失败/
 - **手机 v1.1.8 装机回归结论：截至本段落盘时未收到**（tb-build 的 `VERSIONS-v1.1.8.md` §4「手机真机」行当时仍标
   「待 ph-runner 装机回归（task-28）」）⇒ 本小节**不写手机侧结论**。
   **【2026-09-29 已收到，本小节口径作废】**：task-28 / task-30 结果见下 **「手机侧接管结果（task-28 / task-30）」** 小节
-  （含 O5 视觉模型 PASS、ISSUE-029/036 PASS、ISSUE-069 量化、ISSUE-076 真实缺陷、ISSUE-077 非缺陷、清理 78 删/10 留、超时还原 1800000）。
+  （含 O5 视觉模型 PASS、ISSUE-029/036 PASS、ISSUE-069 量化、ISSUE-076 ~~真实缺陷~~ **已于二轮定位证伪**、ISSUE-077 非缺陷、清理 78 删/10 留、超时还原 1800000）。
 
 ### ISSUE-068 / ISSUE-069 处置
 
@@ -2137,7 +2137,7 @@ phase-84 登记的 **F3（`ISSUE-072`：聊天页统计条独立读 SP、失败/
 | 5 | ISSUE-029 阶段 2/3 | **PASS** | GUI 选 `/storage/emulated/0/Documents`（App 内浏览器，非 SAF；toast「已设为工作区（引擎下次启动生效）」）→ `/pwd` 气泡 `当前工作区：/storage/emulated/0/Documents` + `上下文 0% · $0.00 · 0 条`（零 token）→ 模型 `read` 相对路径 `ph_probe_note.txt` 成功、答复 `ZQ7-MARBLE-4419`（`ISSUE-029-evidence.md`） |
 | 6 | ISSUE-036 横屏 inset | **PASS** | `cur=3168x1440`、`mInputShown=true`/`mImeWindowVis=3`、IME `frame=[0,160][3168,1440]` ⇒ 顶边 **y=577**；EditText `[624,369][2928,529]`（**529 = 577−48**）；无游离白/黑条（`raw-windows-ime.txt`、`06-land-ime.png`） |
 | 7 | ISSUE-069 rail 被 IME 覆盖 | **量化取证完成；仍「待拍板」** | rail 可视区 y=160..576（**417px/104dp**）；会话/聊天/设置各重叠 **176px=44dp**，合计 **528px=132dp = 导航栈 68.0%**；键盘前后 bounds 不变（`ISSUE-069-evidence.md`、`REPORT.md` §6） |
-| 8 | **ISSUE-076 引擎页滚不回顶部** | **真实缺陷（未修）** | task-28 5 次 + task-30 D1 **5 次**：**累计 10 次上滑全部无效**（含 1200ms/2000ms 慢拖、含起点在日志面板之上）、切页签 1/1 无效、仅 `force-stop` 复位；**同会话设置页对照 `RESULT: settings returned to initial top = True`**（`D-evidence.md` §D1、`D1-repro-log.txt`、`D1-contrast-log.txt`） |
+| 8 | **ISSUE-076 引擎页滚不回顶部** | ❌ **已证伪（2026-09-29 二轮真机定位；本行结论作废）** | 原 task-28 5 次 + task-30 D1 5 次"无效"不构成缺陷证据：其中 **9 次是手指上滑（= 继续下翻）**，页面当时已到底 ⇒ 无变化属预期；唯一方向正确的 U4（`720,700→2500`）起点实测**落在日志卡内层滚动区** `[148,596]–[1292,1044]`（原记"在日志面板之上"有误）。二轮 A/B（同方向、只改起点）：A 起点在内层 ⇒ 外层**零位移**且**内层日志行改变**（`12:58:18 [ext-ui…`）；B 起点在工作区卡 ⇒ **页面回滚 1513px**，再两次上滑**到顶**（`TT.xml` 9357 B ≡ 启动态顶部）。切页签"不复位" = `IndexedStack` 保活（`TAB1`≡`TAB2`，均 12233 B）。**不需要代码修复**（`no-change`）；残余 UX 摩擦（底部态日志卡占视口 ≈31%，起手其上只滚日志）按用户拍板**归档、不立项、不修**。详见 `ISSUE-076.md`、`_scratch/iss076/REPORT.md` |
 | 9 | **ISSUE-077 重启后是否自动拉起** | **已定性：非缺陷（预期行为）** | 对照实验：**Case A（kill 前运行中）2/2 自动拉起**（02:53:28 `pidof pi=24882` → 冷启动后 02:54:01 `25499`；02:54:05 `25499` → 02:54:38 `25765`）；**Case B（先点「停止引擎」再 force-stop）2/2 保持停止**（`D2-autostart-log.txt`、`D2-B1/B2-*.xml`）⇒ task-28 那次属 Case B。**次要发现（文案）**：`engine_active 标记 存在 · 重开自动拉起` 是**静态文案**，停止态也照写（`D2-B1-stopped.xml`）⇒ 不能当判据 |
 | 10 | 设备清理 | **PASS** | 删 **78** 个测试残留（`ph1..ph32.png` ×29 + `phdump/toast/w.xml` ×3 + `test-note.md` ×1 + `.trashed-*-dsh_multi*.png` ×45）；四类安全核查全 0 命中；**`/sdcard` 根目录仅剩 10 个用户文档**；`Download/`、`DCIM/`、`Pictures/` 等**未动**（`C-cleanup-evidence.md`、`C-after-root.txt`） |
 | 11 | 基线还原 | **PASS** | `screen_off_timeout` **1800000**（接手基线值，非 300000）+ `stay_on_while_plugged_in=15`；⚠️ **顺序坑**：`svc power stayon false` 会把该值写成 **0**，必须在它**之后**再写 15（`B-timeout-restore.md`） |
@@ -2150,10 +2150,47 @@ phase-84 登记的 **F3（`ISSUE-072`：聊天页统计条独立读 SP、失败/
 - **02:38 另一次**：**Lead 报告**该时刻还有一次；本段落盘时在 `_scratch/ph-takeover/` 与 `_scratch/**/*.md` 中
   **未检索到 02:38 的原文行** ⇒ 标 **`[未验证]`（原文待补）**，不作为已核实事实。
 
+### ISSUE-076 二轮定位（2026-09-29，后续会话；设备 v1.1.8/120）：**结论证伪**
+
+> 本会话只做只读真机诊断与**文档更正**（**未改任何源码/资源文件**）。证据 `_scratch/iss076/`（`REPORT.md` + dump/截图）。
+
+**原结论作废**：ISSUE-076「引擎页向下滚动后无法滚回顶部」**不成立** —— 正常手势可一路回顶，
+回顶后 uiautomator 指纹与启动态顶部**逐字节相同**（`TT.xml` = 9357 B ≡ 启动态 `A1-engine-top.xml`）。
+
+**两处证据硬伤**（详见 `ISSUE-076.md` 二轮定位节）：
+
+1. 原 task-28 5 次 + task-30 D1 的 U1/U2/U3/U5 共 **9 次是手指上滑（= 继续下翻）**，而页面当时已在底部 ⇒ "无变化"属预期；
+   `D1-repro-log.txt:6` 的标签 "scroll-UP attempts" 与同文件坐标（y 全部递减）**互相矛盾**；
+2. 唯一方向正确的 **U4**（`720,700→2500`）起点 (720,700) 实测落在**日志卡内层 ScrollView** `[148,596]–[1292,1044]` **之内**
+   （原记"起点在日志面板之上"**有误**）。
+
+**二轮 A/B（同方向、只改起点）**：
+
+| 测试 | 手势 | 外层页面 | 内层日志 |
+|---|---|---|---|
+| A（= U4 原手势） | `720 700 → 720 2500` | **零位移**（日志卡 392 / 工作区 1288 / 供应商 2452 不变） | **滚动了**：`13:50:05 引擎启动…` → `12:58:18 [ext-ui set_editor…` |
+| B（起点移到工作区卡 1288..1952） | `720 1500 → 720 2500` | **上滚 1513px**（日志卡 392 → 1905） | — |
+| 继续上滑 ×2（起点在日志卡外） | — | **到顶**（`引擎 200 / 引擎已停止 492 / 启动引擎·强制重启 1008`） | — |
+| 切页签（会话 → 引擎） | — | 偏移**完全保留**（`TAB1` ≡ `TAB2`，12233 B）= `IndexedStack` 保活，**非缺陷** | — |
+
+**机制**：`engine_page.dart:420` 页面级 `ListView`（无 `ScrollController`）内嵌日志卡的内层 `SingleChildScrollView`
+（`:810-816`，折叠 132dp，日志行溢出）；Flutter 手势竞技场把同轴拖动判给内层，Android `ClampingScrollPhysics`
+到边界不向父级链式传递 ⇒ 起手点在内层时外层收不到拖动（phase-84 环境坑 #4 同型，本轮拿到"内层位移 + 外层零位移"同帧证据）。
+`app/lib` 全目录无自定义 `ScrollBehavior` / `AlwaysScrollableScrollPhysics`，页面级不存在"能下不能上"的机制。
+
+**处置**：`Change Necessity: no-change`（本 issue 不需要代码修复；按原结论改属**改错地方**）。
+**残余 UX 摩擦（用户 2026-09-29 拍板：归档、不单独立项、不修）**：底部态日志卡占视口 `848/2712px ≈ 31%`，
+起手点落在其上时只能滚日志、不能滚页面（与 ISSUE-043 同族）。
+
+**设备卫生（本轮）**：删除 `/sdcard` 本轮临时文件（`*.xml`/`*.png` 计数回到 0）；`force-stop` 后回桌面、`pidof pi` 空；
+`screen_off_timeout=1800000` 等**全程未改动**；未 `pm clear` / `uninstall`；未动用户会话与凭证。
+
 ### 未验证 / 残余待办
 
 - `[未验证]` **手机档（`isPhone=true`，统计条主动隐藏）**：v1.1.8 手机四页回归已 PASS（task-28 §7），但**未专门断言该隐藏位** ⇒ 本项保留未验证。
-- `[未验证]` **ISSUE-076（引擎页滚不回顶部）**：真实缺陷、**未修**；直接成因（内层日志卡吃手势 vs 外层 `ListView` 状态）仍未定——U4（起点在日志面板之上）与 U5（2000ms 极慢拖）也无效，单纯「内层吃手势」解释不完全。
+- ❌ **ISSUE-076（引擎页滚不回顶部）已证伪**（2026-09-29 二轮定位）：页面可正常回顶（`TT.xml` ≡ 启动态顶部）；"直接成因"已定 =
+  起手点落在日志卡内层 `SingleChildScrollView` 时被其吃掉手势（外层零位移 + 内层日志行改变同帧证据）；"外层 `ListView` 状态异常"假设被排除。
+  **残余**：`[未验证]` 日志卡展开态（400dp）下的起点覆盖率、平板（宽屏/四栏）是否同型；UX 摩擦按拍板**归档不修**。
 - **ISSUE-077 已定性为非缺陷**（对照实验：Case A 2/2 拉起、Case B 2/2 保持停止）；仅剩**静态文案误导**（次要，未修，未单立 issue）。
 - **O5 手机侧已 PASS（视觉模型）**；次要的「文本模型下附件文案不提示」**未修**（登记 `ISSUE-028` 附注）。
 - `[未验证]` **adb server 02:38 那一次外部结束无原文**（只有 02:34 有逐字回显）——见上「现场记录」。
@@ -2172,7 +2209,186 @@ phase-84 登记的 **F3（`ISSUE-072`：聊天页统计条独立读 SP、失败/
   **task-30**：`A-O5-vision-evidence.md`、`A-model-ids.txt`、`B-timeout-restore.md`、`C-cleanup-evidence.md`、`D-evidence.md`
 - 清理：`_scratch/tb81/cleanup2/TASK26A_REPORT.md`（平板）/ `_scratch/ph-takeover/C-cleanup-evidence.md`（手机）
 - issue：`ISSUE-072`（F3，已修 PASS）、`ISSUE-068`/`ISSUE-069`（未修/待拍板）、`ISSUE-075`（未修）、
-  **`ISSUE-076`（引擎页滚不回顶部，真实缺陷未修）**、**`ISSUE-077`（重启不自动拉起 → 已定性非缺陷）**
+  **`ISSUE-076`（引擎页滚不回顶部 → **已证伪**，二轮定位）/ `_scratch/iss076/REPORT.md`**、**`ISSUE-077`（重启不自动拉起 → 已定性非缺陷）**
+
+## phase-86（2026-09-29 13:3x–15:1x，平板侧 + 手机侧）六项拍板落地：069 横屏 IME 遮 rail / 075 会话切换反馈 / 073-DC 资产过期条 / 061 诊断面 / O8 内置 npm（v1.1.10/122）
+
+> **用户拍板（本轮范围，不得自行扩大或缩小）**：073-F4 **改验收口径**（不改代码）｜073-D-C **要修**｜
+> 061 **批准** Phase-4 诊断面｜**O8 投入**（`npm:` 真接上）｜069 **算缺陷，要修**｜075 **修**｜文档最后做。
+> **交付**：**v1.1.10 / 122** —— `releases/pipoc-v1.1.10-arm64-release.apk` 73,747,214 B `5925E93E…4ECBA` /
+> `pipog-…` 73,735,398 B `E9A21F36…89EC8`；同签名 `450abf95…10b556`；见 `releases/VERSIONS-v1.1.10.md`。
+> **纪律**：Git 变更由 Lead 独占（4 个 subagent 只改各自声明范围内的文件，均禁止 git/add/commit/build/adb）；
+> 构建在私有副本；**v1.1.9/121 是同 phase 中间产物、从未交付，已删除并升版为 1.1.10/122**
+> （避免 phase-84 专门消除过的「同号不同内容」）。
+
+### 起因
+
+phase-85 留下六项待拍板/待修，用户一次全部拍板。本轮的难点不在单点实现，而在
+**四条实现轨并行时保持「一文件一写者」**，以及**闸门必须由 Lead 在非沙箱环境跑**
+（4 个 subagent 会话内 `dart analyze` / `dart run` 全被沙箱拒绝：dartdev 分析服务器与
+native-assets build hook 都要 piped stdio）。
+
+### 并行四轨（写盘范围零重叠，实测审计零越界）
+
+| 轨 | 独占文件 | 内容 |
+|---|---|---|
+| `fix-075` | `session_manager.dart`、`ui/sessions_page.dart` + 新测试 | 会话切换/新建校验成功位、同会话提示 |
+| `fix-engine` | `engine_service.dart`、`engine_setup.dart`、`engine_log.dart`、`ui/engine_page.dart`(仅提示条)、`settings_page.dart`(限定文案) | 073-DC 重算 + 061 诊断帧 + O8 接线 |
+| `fix-069` | `ui/nav.dart`、`main.dart`、`ui/panes.dart` + 新测试 | 横屏键盘遮 rail |
+| `o8-assets` | `assets/engine/npm.tgz`、`engine_manifest.json`、`tools/check-engine-npm-tgz.dart` | npm 资产入库 + `assetVersion` 5→6 |
+
+### 闸门（**Lead 在非沙箱环境独立复跑**，不是 subagent 自述）
+
+| 闸门 | 结果 |
+|---|---|
+| `dart analyze app` | ✅ **No issues found!**（exit 0） |
+| `tools/run-logic-tests.ps1` | ✅ **24/24 全部通过**（基线 19 → 24；新增 `rpc_result_guard` / `asset_staleness` / `compact_diag_frame` / `rail_ime_layout` / `npm_asset_contract`） |
+
+> ⚠️ 4 个 subagent **都没能跑成** `dart analyze`（沙箱拒 dartdev 分析服务器：`CreateFile failed 5` +
+> `ProcessException: 拒绝访问 (process_win.cc:744)`），`run-logic-tests.ps1` 也全挂（`dart run` 的 native-assets
+> hook 要 piped `cmd.exe`，基线用例同样失败）。⇒ 上表是**这批改动的第一次真实类型检查**；
+> subagent 提供的「等价替代」（CFE 编译、in-process analyzer、`dart --disable-dart-dev`）只作旁证，不替代闸门。
+
+### 逐项结果
+
+| # | 项 | 结果 | 关键证据 |
+|---|---|---|---|
+| 1 | **ISSUE-069** 横屏键盘遮 rail | ✅ **真机 PASS** | 键盘态四项 ∩ IME **全 0px**，与实现者预测**逐像素一致**；点击穿透 PASS；无键盘横屏/竖屏回归 PASS |
+| 2 | **ISSUE-075** 会话切换静默 no-op | ✅ **真机 PASS**（**归因已更正**） | 同会话 → `已是当前会话`；真实切换 → `已切换到：<标题>` |
+| 3 | **ISSUE-073 D-C** 运行态资产过期条 | ✅ 修 + 文案真机可见；⚠️ 回前台重算 release 不可构造 | 首启原文 `设备已装 assetVersion 5、内嵌 assetVersion 6`；`asset_staleness_test` 21 断言 |
+| 4 | **ISSUE-061** Phase-4 诊断面 | ✅ **诊断面真机 PASS**；⚠️ **stall 仍不可判定** | `[diag →] type=compact` + `[diag ←] compaction_start/compaction_end/response elapsedMs=10` |
+| 5 | **O8** 内置 npm | ✅ **真机端到端 PASS** | `npmCommand` 注入 → `install npm:is-number` 0→1 项 → `list` 有记录 → `remove` 退出码 0 → 回 0 项 |
+| 6 | **073-F4** | 用户拍板**改验收口径**（不改代码） | 见 `docs/acceptance.md` 与 `ISSUE-073` |
+
+### ISSUE-069 真机几何（手机 OPPO PMA110，横屏 792dp，`cur=3168x1440`，4px=1dp）
+
+> ⚠️ **观测版本 = v1.1.9/121**（同 phase 中间产物；手机侧装机由 subagent 完成）。本版 v1.1.10/122 只装了平板，
+> 手机在验收后从 adb 掉线 ⇒ 手机侧未装 1.1.10。**结论对 1.1.10 仍成立**：`app/lib/ui/nav.dart` 在
+> 1.1.9 → 1.1.10 之间**未改动**（1.1.10 只补了 `sessions_page` 成功提示与 `settings_page`/`engine_page` 文案）。
+
+| 项 | 修复前基线 | 实测修复后 | 实现者预测 | ∩ IME |
+|---|---|---|---|---|
+| 引擎 | `[232,388][312,564]` | `[232,164][312,260]` | `[232,164][312,260]` | **0 px** |
+| 会话 | `[232,588][312,764]` | `[232,268][312,365]` | `[232,268][312,365]` | **0 px** |
+| 聊天 | `[232,788][312,964]` | `[232,373][312,469]` | `[232,373][312,469]` | **0 px** |
+| 设置 | `[232,988][312,1164]` | `[232,477][312,573]` | `[232,477][312,573]` | **0 px** |
+
+- 修复前基线（本轮独立复现）：会话/聊天/设置各被覆盖 **176px = 44dp**，合计 **528px = 132dp = 导航栈 68.0%**。
+- IME 顶边 577px（`mInputShown=true`、`mImeWindowVis=3`）；**点击穿透 PASS**：键盘态点「设置」`(272,525)` 真的切页。
+- 无键盘横屏回归：四项与基线**逐字相同**；竖屏：走底部 `PiBottomNav`（`x=0..1440, y=2876..3104`，**无 rail**）。
+- `logcat -d` 11,332 行，`overflowed`/`RenderFlex`/`FlutterError` **0 命中**。
+- **代价（如实）**：IME 态单击目标约 **24dp×20dp**（正常态 44dp），低于 Material 48dp 建议值；无动效，键盘开合瞬间布局跳变（非目标）。
+
+### ISSUE-075 真机 + **归因更正（重要）**
+
+- 代码：`session_manager.dart:20-36`（`_rpcSucceeded`/`_ensureRpcOk`）、`:144-150`（`switchSession` **在同步会话文件之前**校验
+  `r['success'] != true`）、`:153-159`（`newSession` 同口径）；`ui/sessions_page.dart:366-380`（同会话 `_toast('已是当前会话')`、
+  成功 `_toast('已切换到：$title')`）。
+- 真机（平板 v1.1.10/122）：同会话点击 → `已是当前会话`；草稿会话下点历史会话行 → **切换真的成功**（聊天页显示该会话 `13 条 · $0.04`）
+  且出现 `已切换到：say a few phrases of greetings in 100 languages in world`。
+- **原判据失效**：issue 用「点击前后 dump 字节数完全相同」判静默 no-op，但会话列表的当前态标记是
+  **纯颜色高亮 + 左侧 accent 边**（`sessions_page.dart:256-283` 的 `active`），uiautomator dump **看不到颜色**
+  ⇒ 原「确认缺陷」的**归因不成立**；真实缺口是「成功后既无文字反馈、也不跳转聊天页」。本版补成功 toast（**刻意不跳页**，
+  是否跳页属产品决策）。
+- 行为改变（如实）：`renameSession()` 现在失败会抛错 → `_rename` 会 toast「重命名失败」（原先会静默改错却提示成功）；
+  `enterWorkspace()` 机制 1 现在能感知 `success:false` → 落回机制 2 重启引擎（与 `session_manager.dart:244` 注释的
+  既有设计意图一致，属**修正而非回归**）。
+- **同族缺口未修**（如实登记）：`forkFrom` / `cloneSession` / `exportHtml` / `renameSession` 内 `set_session_name` / `renameCurrent`。
+
+### O8 内置 npm（真机端到端）
+
+- 资产：`app/assets/engine/npm.tgz` **3,389,735 B**（npm **11.19.0** 整棵目录含自带 `node_modules`，来源
+  `D:\Programs\nodejs\node_modules\npm`，**全程离线未触网**；解压后 1,948 文件 / 13,208,036 B）；
+  `engine_manifest.json` `assetVersion` **5 → 6**；`pubspec.yaml:63` 已是目录通配 ⇒ **零改动**。
+- 兼容性：npm 11.19.0 `engines.node = ^20.17.0 || >=22.9.0`；设备内嵌 `libnode.so` = **v26.4.0** ⇒ 满足。
+- 代码：`engine_setup.dart:51/77-78/208-227`（`extractNpm` → `<support>/npm/`，幂等判据 `bin/npm-cli.js`）、
+  `:164/190` 挂进 `extractPi` 两分支；`engine_service.dart:491-517` `_injectNpmCommand`（**只在入口存在时注入**）、`:263` 与
+  `_injectShellPath` 同一时机。
+- **优雅降级（Lead 集成修正）**：`extractNpm` 外层 try/catch 静默 —— npm 解压失败**不得连累 pi 安装**
+  （否则漏打 `npm.tgz` 的包会让「安装引擎资产」整体失败、App 完全不可用）；降级后果是 `npmCommand` 不注入 ⇒
+  `npm:` 退回 `spawn npm ENOENT`。
+- 真机：诊断包 `settings.json` 逐字
+  `"npmCommand": ["/data/app/~~…/lib/arm64/libnode.so", "/data/user/0/com.pipocket.pipoc/files/npm/bin/npm-cli.js"]`
+  （**该注入只在入口存在时发生 ⇒ 同时证明 `extractNpm` 真机成功**）；
+  `pi install npm:is-number` → `packages` **0 → 1 项**；`pi list` 原文 `> pi list / User packages: / npm:is-number /
+  /data/user/0/com.pipocket.pipoc/files/pihome/npm/node_modules/is-number /（退出码 0）`；
+  `pi remove npm:is-number` → `removed 1 package, and audited 4 packages in 495ms / found 0 vulnerabilities /（退出码 0，耗时 1s）`
+  → 回 **0 项**（`audited` 说明 npm 的 audit 真跑了 = 完整可用）。
+- 反例登记：`pi remove is-number`（裸包名）→ `No matching package found`（退出码 1）⇒ 移除需完整标识，对话框提示已改。
+- 体积代价：APK **+3,389,865 B**（70,357,349 → 73,747,214）。可选瘦身（**未实施**）：删 npm 包内 `docs/`+`man/` 省 548,388 B（-16.2%）。
+
+### ISSUE-061 诊断面：**面已真机验证，stall 仍不可判定**
+
+- 实现：`engine_log.dart:121-149` 纯函数 `diagFrameLine()`（方向 + ISO 时间戳 + type + 原始帧 + 时间差，
+  **frame 先过 `redactLine()` 再落盘**）；`engine_service.dart:439-471`（开关/状态，`_diagFrameTypes={'compact','abort'}`）、
+  `:268-269`（从 `engine_args.json` 读 `diagCompactFrames`，**默认关**）、`:596-601`（出帧）、`:535-547`（入帧 + `elapsedMs`）、
+  `:557-562`（pi 侧 `compaction*` 事件帧）、`:349`（进程退出清 `_diagSentAt`）。
+- **验证方式**：诊断版 APK 在**私有副本** `F:\workspace\tb86-diag` 把 `engine_service.dart:269` 强制为 `_diagFrames = true;`
+  （**该改动不进仓库**），同 versionCode 122 覆盖安装，事后已装回正式版。
+- 真机一次真实 compact（1% 会话，pi 回 `Nothing to compact`）落盘逐字：
+  ```
+  14:42:46 [diag →] t=2026-09-29T14:42:46.666200 type=compact frame={"type":"compact","id":"r9"}
+  14:42:46 [diag ←] t=2026-09-29T14:42:46.669437 type=compaction_start reason=manual
+  14:42:46 [diag ←] t=2026-09-29T14:42:46.676686 type=compaction_end aborted=false willRetry=false
+              errorMessage="Compaction failed: Nothing to compact (session too small)"
+  14:42:46 [diag ←] t=2026-09-29T14:42:46.676830 type=response elapsedMs=10 success=false
+  ```
+  ⇒ 「请求已发出」与「收到响应帧」可区分且带端到端时间差；**并额外拿到 pi 的 `compaction_start`/`compaction_end`
+  生命周期帧**（原 Phase-4 定义只要求请求/响应帧）。
+- **未做**：>20k tokens 大会话上的 stall 复现（需 ~10 轮 filler + 相应 credits，本轮按有界原则未执行）
+  ⇒ **stall / 跨供应商对照维持「不可判定」，不得写成已解决**（`ISSUE-061`）。
+- 注意：`engine_log` 轮转出的 `.log.1` 不在 `tail()`/诊断导出范围内 ⇒ 调查须事发后尽快导出。
+
+### 资产升级链路（assetVersion 5→6，真机走通，顺带验证既有防线）
+
+新包首启出现 `引擎资产已过期：设备已装 assetVersion 5、内嵌 assetVersion 6，停止引擎后点「重装引擎资产」，下次启动生效。`
+→ 点「重装引擎资产」→ 进度 `已解压 9808 个文件…` → 过期条消失 → 引擎可启动。
+⇒ 同时验证 ISSUE-032 的版本防线，以及 **ISSUE-073 D-C 的文案修复**（修复前此处把**内嵌期望值**误写成「设备 assetVersion」）。
+> 升级须知：`assetVersion` 已 5→6，覆盖安装本版后首启必须点「重装引擎资产」才能启动引擎（预期行为）。
+
+### 环境坑（本轮新增，值得进 README/记忆）
+
+1. **Flutter 的 `%APPDATA%\.flutter_settings` 里 `android-sdk` 优先于 `ANDROID_HOME`**（`android_sdk.dart:86-90`）：
+   本机该值指向**已不存在**的 `C:\Users\12648\AppData\Local\Android\Sdk`（SDK 已移到 `D:\Android\Sdk`）⇒
+   `flutter config --android-sdk D:\Android\Sdk` 才修好；`app/android/local.properties`（gitignored）同步改。
+2. **私有副本的 keystore 路径**：`key.properties` 的 `storeFile=../../releases/pipocket-release.keystore` 是相对
+   `android/` 解析 ⇒ 副本放在 `F:\workspace\` 下会指向 `F:\workspace\releases\`，需把 keystore 放那里（**不改构建配置**）。
+3. 本机 SDK 只有 `platforms/android-37.0`，而项目 `compileSdk = 36` —— 构建照常通过。
+4. **PowerShell 函数参数不能叫 `$Args`**（自动变量冲突 → splat 静默失效 → adb 完全不执行且**不报错**）。
+5. `uiautomator` 抽 rail 项必须加「最左带」约束（`x2 <= 0.2×屏宽`），否则桌面/非前台时会误匹配同名节点
+   （实测桌面图标「设置」被当作 rail 项）；配套必须有 `mCurrentFocus` 焦点检查。
+6. `input keyevent 4` 会被 Shell 的 `PopScope` 变成「退到后台」（不是收键盘）；收键盘后要重新拉回前台再取证。
+7. **确认类对话框必须先点确认按钮才算发出请求**：本轮在 compact 上踩过 —— 只打开「立即压缩上下文」对话框就以为已发起，
+   导致「诊断帧一行都没有」被一度误判为诊断不落盘。判据：`_toast('压缩中…')` 出现才代表流程真的启动。
+8. 手机旋转：`settings put system user_rotation 1` 在 OPPO 上**无效**，要用 `wm user-rotation lock 1`；
+   而 `wm user-rotation free` 会退回竖屏（竖屏走底部 Tab、rail 不存在 ⇒ 探针「最左带」自然落空）。
+
+### 未验证 / 残余待办（如实）
+
+- `[未验证]` **ISSUE-073 D-C 的「回前台重算」**：release 无 `run-as` 改不了 marker ⇒ 只有代码级 + 契约测试。
+- `[未验证]` **ISSUE-061 的 stall 与跨供应商对照**：**维持「不可判定」**；诊断面本身已真机 PASS。
+- `[未验证]` **ISSUE-069**：widget 级渲染/命中测试（本机 flutter test 起不来）；不同 IME 高度（极矮带）表现；
+  平板/自由窗口无本现象证据；§5 竖屏底部 Tab 被键盘覆盖只有过程观察 ⇒ 本轮**未动** `PiBottomNav`。
+  IME 态点击目标 24dp×20dp 低于 Material 48dp 建议（唯一的 UX 取舍，建议列入观感复核项）。
+- `[未验证]` **ISSUE-075**：第三类静默路径（tap 未命中 InkWell / pi 侧冲突）；现测试是**源码契约断言**
+  （变异验证 2 处实测 FAIL 后还原），非行为测试。
+- `[未验证]` **O8**：`git:`/`https:`/`ssh:` 来源仍不可用（ISSUE-047/048 不变）；npm 落盘后的可写性/权限未单独验证。
+- **未做**：完整的 APK ↔ HEAD mtime 全量对账（acceptance §6 O1）；本轮只做「源码冻结 drift=0 + 产物 sha256 与落地文件一致」。
+- **同族未修**：`renameCurrent` / `forkFrom` / `cloneSession` / `exportHtml` 的成功位校验；`diagCompactFrames` 无 UI 写入入口。
+- **设备收尾**：平板测试会话已删（仅剩用户 1 条 13 条会话）、引擎已停、`/sdcard` 顶层 `*.xml`/`*.png` 0 残留、竖屏；
+  手机已从 adb 掉线（**终态 v1.1.9/121**，本版 1.1.10 未装到手机）。
+
+### 关联
+
+- 工作件（仓库外）：`_scratch/tb86/runbook.md`（决策/边界/设备矩阵）、`_scratch/tb86/tools/build_release.ps1`（构建配方）、
+  `_scratch/tb86/tools/rail_ime_probe.ps1`（rail×IME 几何探针）
+- 探针证据：`_scratch/tb86/probe069/rail_ime_134832.txt`（修复前基线）、`rail_ime_142608.txt`（修复后键盘态）、
+  `rail_ime_142746.txt`（无键盘回归）
+- 设备取证：`_scratch/tb86/device/diag_v1110.txt`（npmCommand）、`diag_061e.txt`（诊断帧）、
+  `logcat_tablet_v1110.txt` / `logcat_phone_v1110.txt`
+- 交付记录：`releases/VERSIONS-v1.1.10.md`
+- issue：`ISSUE-069`（已修 PASS）、`ISSUE-075`（已修 PASS + 归因更正）、`ISSUE-073`（D-C 已修 / F4 改口径）、
+  `ISSUE-061`（诊断面 PASS、stall 不可判定）、**`ISSUE-078`（O8 内置 npm，新增）**
 
 
 

@@ -113,6 +113,30 @@ class EngineLog {
     return r;
   }
 
+  // ── ISSUE-061 Phase-4 诊断帧（默认关，见 EngineService._diagFrames）──────
+
+  /// 诊断帧行格式化（纯函数，离线单测覆盖）。
+  ///
+  /// 用途：区分「请求已发出」与「收到响应帧」两类事实 —— phase-84 的教训是
+  /// 诊断包里**一行 compact/abort 都没有**，客户端中止与 provider stall 因此
+  /// 不可分辨。最小集：方向（→ 出 / ← 入）、ISO 时间戳、type、原始帧文本、
+  /// 可选时间差（响应帧相对发出时刻的 elapsedMs）。
+  ///
+  /// 与引擎日志的常规策略（原文落盘、只在导出时脱敏）**刻意不同**：诊断帧
+  /// 直接落脱敏后的文本，确保 compact 帧里万一夹带的凭证永远不进日志文件。
+  static String diagFrameLine({
+    required String dir,
+    required DateTime at,
+    required String type,
+    String? frame,
+    int? elapsedMs,
+  }) {
+    final b = StringBuffer('[diag $dir] t=${at.toIso8601String()} type=$type');
+    if (elapsedMs != null) b.write(' elapsedMs=$elapsedMs');
+    if (frame != null && frame.isNotEmpty) b.write(' frame=${redactLine(frame)}');
+    return b.toString();
+  }
+
   /// 组装并写出诊断包，返回文件绝对路径（失败抛异常，由调用方展示）。
   static Future<String> exportDiagnostics({
     required String supportPath,

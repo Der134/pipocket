@@ -92,18 +92,41 @@ class EngineService {
   /// 并让「安装引擎资产」走 force 重装）。
   final ValueNotifier<bool> assetsNeedsUpdate = ValueNotifier(false);
 
+  /// ISSUE-073（D-C）：marker 里记录的资产版本（**设备已装**的实际值）。
+  /// 提示条要同时给出「设备已装」与「内嵌期望」两个数，才不会把期望值说成设备值。
+  final ValueNotifier<int?> assetsMarkerVersion = ValueNotifier(null);
+
   /// 刷新资产状态并写入 assetsReady（null = 尚未探测）。
   Future<bool> refreshAssetsReady() async {
     try {
       final s = await EngineSetup.assetsStatus();
       assetsReady.value = s.installed;
       assetsNeedsUpdate.value = s.needsUpdate;
+      assetsMarkerVersion.value = s.markerVersion;
       return s.installed;
     } catch (_) {
       assetsReady.value = false;
       assetsNeedsUpdate.value = false;
+      assetsMarkerVersion.value = null;
       return false;
     }
+  }
+
+  /// ISSUE-073（D-C）：**运行态**重算资产版本状态（回前台对账用）。
+  ///
+  /// 与 [refreshAssetsReady] 的唯一区别：**不改 assetsReady**。原因是引擎页
+  /// `actions()` 只看 `ready == false` 就把整行按钮换成「重装引擎资产」——
+  /// 引擎正在跑时若把 ready 置 false，「停止引擎 / 强制重启」会一起消失，
+  /// 用户被锁在一个跑着的引擎里（提示条那句"停止引擎后重装"也就无从执行）。
+  /// 所以运行态只刷新「过期提示条」相关状态：引擎照跑、按钮照旧，
+  /// 「引擎运行中 + 资产过期」是可共存状态。
+  /// 失败静默：对账路径不允许因为磁盘/资产探测异常抛给调用方。
+  Future<void> refreshAssetsStaleness() async {
+    try {
+      final s = await EngineSetup.assetsStatus();
+      assetsNeedsUpdate.value = s.needsUpdate;
+      assetsMarkerVersion.value = s.markerVersion;
+    } catch (_) {}
   }
 
   /// 前台 Service 控制通道：防止 HyperOS 3.0 后台杀进程。
@@ -237,9 +260,13 @@ fi
       Directory(_home!).createSync(recursive: true);
       await EngineSetup.ensureLibs(); // bash 链新增库也在此补齐（幂等）
       await _ensureShellPath(nativeDir);
+      await _injectNpmCommand(nativeDir); // O8：与 shellPath 同一时机（引擎启动前）
       final bashEnv = _writeBashEnv(support.path);
       // ISSUE-013：App 侧引擎启动参数（设置页「启动参数」类，重启引擎生效）
       final extra = await _readEngineArgs(support.path);
+      // ISSUE-061 Phase-4：诊断帧开关（默认关）。读不到/写错 → 关，行为与改动前一致。
+      _diagFrames = extra['diagCompactFrames'] == true;
+      _diagSentAt.clear();
       final extraArgs = <String>[
         ...?((extra['args'] as List?)?.map((e) => e.toString())),
         for (final e in ((extra['namedArgs'] as Map?) ?? const {}).entries)
@@ -319,6 +346,7 @@ fi
           }
         }
         _pending.clear();
+        _diagSentAt.clear();
         // ISSUE-030：引擎已不在，通知必须同步消失——前台 Service 与引擎之间
         // 没有天然耦合（Service 侧从不校验引擎死活），Dart 是唯一知情人。
         // 不做的话就是"引擎死了、通知栏还在说运行中"的幻觉状态（ISSUE-027）。
@@ -375,7 +403,14 @@ fi
   /// ② 无条件 touch 一次 status——ValueNotifier 赋同值也会通知监听者，
   ///    引擎页/聊天页据此刷新到当前真实状态（否则后台一小时回来看到的
   ///    还是离开时的快照）。
+  ///
+  /// ISSUE-073（D-C）：这里必须**重算**资产状态。此前 assetsNeedsUpdate 只在
+  /// App 初始化时算过一次，回前台只做 get_state + touch status ⇒ 引擎跑着的时候
+  /// 资产变旧永远不会被发现（真机上下文：marker 被降级后 dump 引擎页，
+  /// 全页检索「资产已过期」hits=0）。重算只刷新提示条状态，不停引擎、不改
+  /// 引擎状态（见 refreshAssetsStaleness）。
   Future<void> reconcile() async {
+    await refreshAssetsStaleness();
     if (isRunning) {
       try {
         await rpc({'type': 'get_state'});
@@ -401,6 +436,40 @@ fi
     }
   }
 
+  // ── ISSUE-061 Phase-4：compact 诊断帧（默认关，别污染正常日志）────────────
+  //
+  // 原定义（phase-74 曾撤销、现经用户批准实现）：临时落 compact 请求/响应帧与
+  // 时间戳，用来区分「请求已发出但没响应」与「请求根本没发出去」。
+  // 开关：engine_args.json 的 `diagCompactFrames: true`（App 侧既有机制，
+  // SettingsManager._writeEngineArgs 是写入方），**默认关**——不写这一条就
+  // 完全退化成改动前的行为。
+
+  /// 诊断开关（start() 时从 engine_args.json 读，重启引擎生效）。
+  bool _diagFrames = false;
+
+  /// 落哪些**出**帧：compact 是主角；abort 一起落是因为 phase-84 的
+  /// 「3 次 compact 在 3–5s 内被客户端中止」同样只剩日志空白、无法区分
+  /// 中止来源，而这两类帧都只有一行，不构成噪音。
+  static const _diagFrameTypes = {'compact', 'abort'};
+
+  /// 诊断开启时：请求 id → 发出时刻（响应帧据此算 elapsedMs，即"时间差"）。
+  /// 只在诊断开启时写入；引擎退出时随 _pending 一起清空。
+  final _diagSentAt = <String, DateTime>{};
+
+  /// 诊断帧落盘（走既有引擎日志 + 既有脱敏）。永不抛异常。
+  void _diagFrame(String dir, String type, {String? frame, int? elapsedMs}) {
+    final sp = _supportPath;
+    if (sp == null) return;
+    EngineLog.append(
+        sp,
+        EngineLog.diagFrameLine(
+            dir: dir,
+            at: DateTime.now(),
+            type: type,
+            frame: frame,
+            elapsedMs: elapsedMs));
+  }
+
   /// ISSUE-021：把内置 bash（jniLibs 的 libbash.so）写进 settings.json 的 shellPath。
   /// 安装路径含随构建变化的哈希段（~~hash==），因此**每次启动都刷新**为当前路径；
   /// 若用户显式配置了非 libbash 的自定义 shell 则尊重之。
@@ -416,6 +485,34 @@ fi
     final cur = conf['shellPath'] as String?;
     if (cur != null && cur.isNotEmpty && !cur.endsWith('libbash.so')) return;
     conf['shellPath'] = '$nativeDir/libbash.so';
+    await f.writeAsString(jsonEncode(conf), flush: true);
+  }
+
+  /// O8（ISSUE-064 C1 的出路）：把内置 npm 写进 settings.json 的 `npmCommand`。
+  ///
+  /// 为什么必须显式注入：pi 的 `getNpmCommand()` 默认返回裸 `npm`，而引擎沙盒的
+  /// PATH 里没有任何 App 目录 → `spawn npm ENOENT`（真机实测）。沙盒里唯一可
+  /// exec 的是 nativeLibraryDir 的 libnode.so，所以写成 argv 数组
+  /// `[libnode.so, <support>/npm/bin/npm-cli.js]`。
+  ///
+  /// 刷新策略与 [_ensureShellPath] 一致：用户显式配过别的 npmCommand 就尊重之；
+  /// npm 资产没装（入口不存在）时**不注入**——不能把 pi 引到一个不存在的路径上，
+  /// 那只会把 ENOENT 从 "npm" 换成另一个更难读的 ENOENT。
+  Future<void> _injectNpmCommand(String nativeDir) async {
+    final cli = (await EngineSetup.npmCli()).path;
+    if (!File(cli).existsSync()) return;
+    final f = File('$_home/settings.json');
+    Map<String, dynamic> conf = {};
+    if (f.existsSync()) {
+      try {
+        conf = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      } catch (_) {}
+    }
+    final cur = conf['npmCommand'];
+    if (cur is List && cur.isNotEmpty && !'${cur.last}'.endsWith('npm-cli.js')) {
+      return;
+    }
+    conf['npmCommand'] = ['$nativeDir/libnode.so', cli];
     await f.writeAsString(jsonEncode(conf), flush: true);
   }
 
@@ -436,8 +533,18 @@ fi
       return;
     }
     if (obj['type'] == 'response' && obj['id'] != null) {
-      final c = _pending.remove(obj['id'] as String);
+      final rid = obj['id'] as String;
+      final c = _pending.remove(rid);
       if (c != null && !c.isCompleted) c.complete(obj);
+      // ISSUE-061 Phase-4：诊断开启时，compact/abort 的**响应帧**与时间差落盘。
+      // 「有出帧行、没有对应的入帧行」= 请求发出去了但对端没答（provider stall /
+      // 客户端中止都落在这一格，再用 elapsedMs 与 abort 行区分）。
+      final sentAt = _diagSentAt.remove(rid);
+      if (_diagFrames && sentAt != null) {
+        _diagFrame('←', 'response',
+            frame: line,
+            elapsedMs: DateTime.now().difference(sentAt).inMilliseconds);
+      }
     } else if (obj['type'] == 'extension_ui_request') {
       // ISSUE-056：扩展 UI 子协议不进 _events 广播 —— 对话框是引擎侧阻塞等待的，
       // 页面级订阅漏处理就会死锁；统一由 ExtensionUiBridge + 全局宿主应答。
@@ -448,6 +555,11 @@ fi
         EngineLog.append(sp, r == null ? '[ext-ui unknown] $line' : '[ext-ui ${r.method}] $line');
       }
     } else {
+      // ISSUE-061 Phase-4：pi 侧的 compaction 事件帧（如 compaction_start）也落，
+      // 它是「pi 已经开始压缩」的独立事实，与"请求已发出"不是同一格。
+      if (_diagFrames && '${obj['type']}'.contains('compact')) {
+        _diagFrame('←', '${obj['type']}', frame: line);
+      }
       _events.add(obj);
     }
   }
@@ -479,7 +591,14 @@ fi
     final id = 'r${++_seq}';
     final c = Completer<dynamic>();
     _pending[id] = c;
-    _proc!.stdin.writeln(jsonEncode({...cmd, 'id': id}));
+    final frame = jsonEncode({...cmd, 'id': id});
+    // ISSUE-061 Phase-4：诊断开启时落「已发出」这一刻（此后 pi 是否答、答什么，
+    // 由 _onLine 的响应帧行给出；两行的 ISO 时间戳之差 = 端到端时间差）。
+    if (_diagFrames && _diagFrameTypes.contains('${cmd['type']}')) {
+      _diagSentAt[id] = DateTime.now();
+      _diagFrame('→', '${cmd['type']}', frame: frame);
+    }
+    _proc!.stdin.writeln(frame);
     final r = await c.future.timeout(timeout, onTimeout: () {
       _pending.remove(id);
       throw RpcException('命令超时: ${cmd['type']}');

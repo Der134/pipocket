@@ -365,10 +365,20 @@ class _SessionBrowserState extends State<SessionBrowser> {
 
   Future<void> _continue(Map<String, dynamic> s) async {
     final file = s['file'] as String? ?? '';
-    if (file == _sess.currentSessionFile) return;
+    // ISSUE-075：同会话点击是合法 no-op，但**不能静默返回**——否则用户无法区分
+    // 「点的是当前会话」与「点了别的会话却没反应」（真机复现的体感就是后者）。
+    if (file == _sess.currentSessionFile) {
+      _toast('已是当前会话');
+      return;
+    }
+    final title = s['title'] as String? ?? '（无标题）';
     try {
       await _sess.switchSession(file);
       _reload();
+      // ISSUE-075 真机补充（v1.1.9）：**成功**路径下列表只有「当前行高亮」这一处颜色变化，
+      // uiautomator 的 dump 都看不出来 ⇒ 用户体感仍是「点了没反应」。补一条文字反馈；
+      // 刻意不跳页，避免改变既有导航语义（是否跳页属产品决策，见 ISSUE-075）。
+      if (mounted) _toast('已切换到：$title');
     } catch (e) {
       _toast('切换失败：$e');
     }

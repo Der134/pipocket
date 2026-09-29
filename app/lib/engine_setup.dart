@@ -43,6 +43,13 @@ class EngineAssetsStatus {
 class EngineSetup {
   static const _tgzAsset = 'assets/engine/pi.tgz';
 
+  /// O8（ISSUE-064 C1 的出路）：随 APK 下发的内置 npm。
+  /// 沙盒里没有裸 `npm`（`spawn npm ENOENT`），唯一可 exec 的是
+  /// nativeLibraryDir 里的 libnode.so，所以 pi 侧必须走
+  /// `npmCommand = [libnode.so, <support>/npm/bin/npm-cli.js]`
+  /// （注入方：EngineService._injectNpmCommand）。
+  static const _npmTgzAsset = 'assets/engine/npm.tgz';
+
   /// 随 APK 下发、需解压到私有 node_libs 的动态库（node 依赖 + bash 链依赖）
   static const engineAssets = [
     'libc++_shared.so', 'libcares.so', 'libcrypto.so.3', 'libssl.so.3',
@@ -65,6 +72,10 @@ class EngineSetup {
       Directory('${(await supportDir()).path}/pihome');
   static Future<File> piCli() async =>
       File('${(await supportDir()).path}/pi-apk/dist/bundle/cli.js');
+
+  /// O8：内置 npm 的入口（`_injectNpmCommand` 与安装流程共用同一路径口径）。
+  static Future<File> npmCli() async =>
+      File('${(await supportDir()).path}/npm/bin/npm-cli.js');
 
   /// ISSUE-032：读 APK 内资产清单的 assetVersion。
   /// 读不到（manifest 缺失/损坏）返回 null —— 调用方按"无法确认版本"处理，
@@ -150,6 +161,7 @@ class EngineSetup {
     final marker = File('${dest.path}/.installed');
     if (marker.existsSync() && !force) {
       await _ensurePiHome();
+      await extractNpm(); // O8：老装机（pi 已在、npm 缺）也在这里补齐，幂等
       onProgress?.call(-1); // -1 = 已安装
       return;
     }
@@ -173,6 +185,17 @@ class EngineSetup {
       if (n % 400 == 0) onProgress?.call(n);
     }
     onProgress?.call(n);
+    // O8：npm 资产跟着 pi 一起装。**npm 解压失败不允许连累 pi**：npm 只是可选的
+    // 扩展来源，而引擎资产是 App 的硬前置 —— 若让异常抛出去，一个漏打 npm.tgz 的
+    // 包会让「安装引擎资产」整体失败、App 完全不可用（风险不对称）。
+    // 降级后果可控：<support>/npm/bin/npm-cli.js 不存在 ⇒
+    // EngineService._injectNpmCommand 不注入 npmCommand ⇒ `npm:` 装包退回
+    // `spawn npm ENOENT`（即 O8 之前的行为）。npm.tgz 是否真的进包由构建侧核对。
+    try {
+      await extractNpm();
+    } catch (_) {
+      // 刻意静默：npm 的「装没装」由入口文件是否存在唯一表达，无需另记错误。
+    }
     // ISSUE-032：marker 记 JSON（带 assetVersion）。升级 APK 后
     // assetsStatus() 靠它与 manifest 比对，决定是否提示重装。
     final want = await manifestAssetVersion();
@@ -182,6 +205,33 @@ class EngineSetup {
       'installedAt': DateTime.now().toUtc().toIso8601String(),
     }), flush: true);
     await _ensurePiHome();
+  }
+
+  /// O8：解压 assets/engine/npm.tgz → 私有目录 npm/（幂等：入口文件存在即跳过）。
+  ///
+  /// 结构与 pi.tgz 同款：tgz 内顶层是一个目录，解压时 `rel.skip(1)` 剥掉
+  /// （与 extractPi 一致；两个 tgz 的打包口径由资产入库方保证）。
+  /// **不参与 pi 的 marker 语义**：marker 仍只记 pi 资产的 assetVersion，
+  /// npm 的"装没装"只由 `<support>/npm/bin/npm-cli.js` 是否存在回答。
+  static Future<void> extractNpm({bool force = false}) async {
+    final entry = await npmCli();
+    final dest = entry.parent.parent; // <support>/npm
+    if (entry.existsSync() && !force) return;
+    if (dest.existsSync()) dest.deleteSync(recursive: true);
+    dest.createSync(recursive: true);
+
+    final raw = await rootBundle.load(_npmTgzAsset);
+    final tarBytes = GZipDecoder().decodeBytes(raw.buffer.asUint8List());
+    final archive = TarDecoder().decodeBytes(tarBytes);
+    for (final e in archive.files) {
+      if (!e.isFile) continue;
+      final rel = e.name.split('/');
+      if (rel.isEmpty) continue;
+      final target = File('${dest.path}/${rel.skip(1).join('/')}');
+      final parent = target.parent;
+      if (!parent.existsSync()) parent.createSync(recursive: true);
+      await target.writeAsBytes(e.content as List<int>, flush: true);
+    }
   }
 
   /// piHome：模型目录缓存 + 默认设置（用户拍板：flash + thinking off）。
