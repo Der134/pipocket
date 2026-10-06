@@ -10,6 +10,8 @@ import 'package:archive/archive.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
+import 'settings_merge.dart';
+
 /// ISSUE-022：引擎资产安装状态（引擎页首启引导用）。
 class EngineAssetsStatus {
   const EngineAssetsStatus({
@@ -239,7 +241,8 @@ class EngineSetup {
     }
   }
 
-  /// piHome：模型目录缓存 + 默认设置（用户拍板：flash + thinking off）。
+  /// piHome：模型目录缓存 + 出厂设置（用户拍板 2026-10-06：**不设默认模型**，留空；
+  /// 仅 thinking off）。旧资产曾写死 `deepseek/deepseek-v4-flash`（ISSUE-074：该 id 不存在）。
   /// settings.json 若用户已改过则不覆盖（write-if-missing）。
   static Future<void> _ensurePiHome() async {
     final home = await piHome();
@@ -251,7 +254,19 @@ class EngineSetup {
     if (!settings.existsSync()) {
       final s = await rootBundle.loadString('assets/engine/settings.json');
       await settings.writeAsString(s, flush: true);
+      return;
     }
+    // ISSUE-074/A2 一次性迁移：老设备里的旧出厂对（deepseek/deepseek-v4-flash）
+    // 逐字清除，使「不设默认模型」对新老装机一致；用户改过的值一律不动。
+    // 解析失败（手改坏 JSON）则跳过，不碰文件。
+    try {
+      final cur = jsonDecode(await settings.readAsString());
+      if (cur is Map<String, dynamic> && isLegacyFactoryDefault(cur)) {
+        cur.remove('defaultProvider');
+        cur.remove('defaultModel');
+        await settings.writeAsString(jsonEncode(cur), flush: true);
+      }
+    } catch (_) {}
   }
 
   /// 沙盒内运行 `pi --version`（node 于 nativeLibraryDir，LD_LIBRARY_PATH 指向私有 node_libs）。

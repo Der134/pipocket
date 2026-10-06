@@ -1,5 +1,6 @@
-/// settings.json 嵌套键合并的纯函数（ISSUE-062）——无 flutter 依赖，
-/// 供纯 dart 逻辑测试直接 import（原因同 workspace_paths.dart / key_parse.dart）。
+/// settings.json 的纯函数（无 flutter 依赖，供纯 dart 逻辑测试直接 import，
+/// 原因同 workspace_paths.dart / key_parse.dart）：
+/// 嵌套键合并 `applyNested`（ISSUE-062）+ 旧出厂默认模型识别（ISSUE-074/A2）。
 ///
 /// 行为约定（与 SettingsManager.setNested 一致）：
 /// - value != null：写入 cur[parent][key]
@@ -26,3 +27,16 @@ Map<String, dynamic> applyNested(
   }
   return cur;
 }
+
+/// ISSUE-074/A2：旧出厂 settings.json 写死的默认模型对。
+/// `deepseek-v4-flash` 在官方 deepseek 目录中不存在（ISSUE-074 F5），
+/// 用户 2026-10-06 拍板「不设默认模型，留空」。
+const legacyFactoryDefaultProvider = 'deepseek';
+const legacyFactoryDefaultModel = 'deepseek-v4-flash';
+
+/// 判断 settings 里的默认模型是否仍是**用户未改过的旧出厂对**。
+/// 只有两键逐字命中才算——用户改过 provider/model 的任一键则返回 false，
+/// 调用方（`EngineSetup._ensurePiHome`）据此只清出厂值、绝不动用户值。
+bool isLegacyFactoryDefault(Map<String, dynamic> cur) =>
+    cur['defaultProvider'] == legacyFactoryDefaultProvider &&
+    cur['defaultModel'] == legacyFactoryDefaultModel;

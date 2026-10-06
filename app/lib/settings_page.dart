@@ -698,7 +698,7 @@ class _SettingsPageState extends State<SettingsPage> {
             }
           }
         },
-        hint: '如 deepseek/deepseek-v4-flash',
+        hint: '如 deepseek/deepseek-v4-pro',
       );
     }
   }
@@ -772,7 +772,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _valueRow(
             '默认供应商 / 模型',
             _t('defaultProvider', '').isEmpty
-                ? '（随资产：deepseek/flash）'
+                ? '（未设置 · 由引擎按可用凭证自动选择）'
                 : '${_t('defaultProvider', '')}/${_t('defaultModel', '')}',
             _pickDefaultModel,
             sub: _models.isNotEmpty ? '点选（引擎在线）· 下次启动生效' : '引擎未运行，手输 provider/modelId',
