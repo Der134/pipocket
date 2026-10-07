@@ -308,3 +308,17 @@ Compose/NDK/多模块/release 签名未验证。轻量路线不受 VPN 影响。
 **关键配方**：compose 插件版本必须 = AGP 内置 Kotlin 版本（2.2.10）；compileSdk 36 只能用
 Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可）。**产品化待拍板**。
 详见 `issues/ISSUE-055.md`。
+
+## 12. v1.1.11 主题体系验收（UI-Design-Gemini 22 套主题 / phase-87，2026-10-08）
+
+> 交付件：`releases/pipoc|pipog-v1.1.11-arm64-release.apk`（哈希/体积/构建口径见 `releases/VERSIONS-v1.1.11.md`）。
+
+| # | 验收项 | 结果 | 证据 |
+|---|--------|------|------|
+| 1 | 宿主机闸门 | ✅ | `dart analyze app` → **No issues found!**；`tools/run-logic-tests.ps1` → **26/26 全部通过**（新增 `theme_specs_test`，26 断言：22 套唯一性/色值/对比度/亮度一致/默认映射/旧键迁移） |
+| 2 | 双 flavor 构建 + 版本/签名 | ✅ | `aapt2 dump badging`：两包 **versionCode=123 / versionName=1.1.11**；`apksigner`：`450abf95…10b556`（与历史同证书，同签名覆盖保留数据）；pipoc 75,261,202 B / pipog 75,249,322 B |
+| 3 | **22 套主题逐套真机检验（A11）** | ✅（平板） | 逐套切换 + 截图 22 张（`_scratch/theme-verify-2026-10-08/a11_*.png`）；3 张「主题签名板」拼图 + 1 张 22 宫格总览**逐张复核**：身份与编号逐一对上、无溢出/错位；官方 22 PiPoG 深色 **DARK** 生效 |
+| 4 | 页面结构改版（主索引 §2） | ✅ | 聊天页两行标头（模型/思考 chips + 指标并入第 2 行）、输入框上方统计条移除（`PiUsageStatsBar` 删除）；引擎栏主题签名板（真实数据）；真机截图可见 |
+| 5 | 字体资产 | ✅ | 11 族 OFL 字体入库（`app/assets/fonts/`，许可 `OFL-*.txt`）；真机抽检 04 Space Grotesk / 12 Newsreader / 13 Cinzel / 16 Righteous / 19 IBM Plex Mono 生效；中文走 Noto fallback 链 |
+| 6 | 运行时可切换与迁移 | ✅ | 选择器 22 套分组网格 + 官方双亮度；旧 `theme.style` 迁移（warm→21 / cool→22）；重启后持久化（平板实测） |
+| 7 | 未覆盖（如实） | ⚠️ | **手机侧（OPPO PMA110）按用户要求延后复验**（本轮仅平板）；逐主题**像素级还原不承诺**（按令牌级 + 签名特效验收，残余 TODO A11）；**MCP UI 未含**（阻塞 ISSUE-079，TODO A12） |

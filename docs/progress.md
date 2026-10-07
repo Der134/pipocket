@@ -2445,30 +2445,34 @@ native-assets build hook 都要 piped stdio）。
 
 - `dart analyze`（app 目录）**0 问题**；`tools/run-logic-tests.ps1` **26/26 通过**
   （新增 `test/logic/theme_specs_test.dart`，26 断言：22 套唯一性/色值/对比度/亮度一致/默认映射/旧键迁移/官方锚点）。
-- 双 flavor release 构建成功（镜像 `F:\workspace\pipocket-rel-build\app`，JDK22）：
-  `app-pipoc-release.apk` 73,784,054 B sha256 `844474f1…939727`；
-  `app-pipog-release.apk` 73,772,182 B sha256 `04675389…2b7b5f`。
-  ⚠️ **未覆盖 `releases/`**（版本仍是 1.1.10/122，是否升版待拍板；见根 `TODO.md` C7）。
-- 真机（Xiaomi Pad 7S Pro，serial `02888C1205441540`，平板横屏四栏）：
-  - pipoc 安装新包：默认 21 PiPoC（warm 迁移生效）；逐套切换截图并复核 01 Bento / 03 Glass / 09 OLED /
-    17 Vaporwave / 18 Aurora / 22（浅变体）/ 最终回 21；04/10/20 有截图未逐张复核。
-  - pipog 安装新包：选择「深色」后 22 PiPoG **DARK** 生效（官方双亮度验证）。
-  - 选择器总览截图（22 张卡片 + 亮度说明）已留证。
-  - 证据目录：`_scratch/theme-impl-2026-10-08/`（截图 + uiautomator dump + README 索引）。
+- **字体资产（用户拍板允许加资产）**：11 族 OFL 字体入库（Plus Jakarta Sans / Inter / Space Grotesk / Orbitron /
+  Syne / Outfit / Manrope / Cinzel / Newsreader / Righteous / VT323 / IBM Plex Mono），中文走 Noto fallback；
+  许可 `assets/fonts/OFL-*.txt`；源文件归档 `_scratch/fonts-2026-10-08/`。
+- **交付 v1.1.11 / 123（C7 已执行）**：版本三处同步（`pubspec.yaml` / `app_version.dart`）；
+  双 flavor 重打并**覆盖 `releases/`**——pipoc 75,261,202 B sha256 `358de7ce…33ee`；
+  pipog 75,249,322 B sha256 `af429147…cdab`；签名 `450abf95…10b556`（同证书）；
+  交付记录 `releases/VERSIONS-v1.1.11.md`；代码提交 `375fee63`（工作区 = 该提交，drift 0）。
+- **真机（Xiaomi Pad 7S Pro，serial `02888C1205441540`，平板横屏四栏）— A11 逐套检验**：
+  22 套主题逐套切换 + 截图 22 张（`_scratch/theme-verify-2026-10-08/a11_*.png`）；
+  3 张「主题签名板」拼图 + 1 张 22 宫格总览**逐张复核**：身份与编号逐一对上、无溢出/错位；
+  04 Space Grotesk / 12 Newsreader / 13 Cinzel / 16 Righteous / 19 IBM Plex Mono 字体生效；
+  pipog 官方深色 **22 DARK** 生效（双亮度）。acceptance §12 登记。
 
 ### 未验证 / 残余（如实）
 
-- `[未验证]` **其余主题逐套真机视觉复核**：02/05/06/07/08/11–16/19 未逐套截图；04/10/20 已拍未复核；
-  令牌级已由 `theme_specs_test` 全量覆盖，但「像素级还原」不承诺（按令牌级 + 签名特效验收）。
-- `[未验证]` **MCP UI（ISSUE-080）**：阻塞 ISSUE-079（内嵌 pi 0.87.1 无 mcp.json），本轮未开工。
-- `[未验证]` 手机侧（OPPO PMA110）未复验；本版只装了平板。
-- **未做**：`releases/` 覆盖与版本 bump；`pipocket/` 代码未提交（工作区改动保留，待用户拍板）。
+- `[未验证]` **手机侧（OPPO PMA110）**：用户 2026-10-08 拍板「等醒了再弄」⇒ 本轮仅平板；
+  手机侧 22 套主题截图与回归未做（TODO A11 保留手机侧项）。
+- `[未验证]` **MCP UI（ISSUE-080）**：阻塞 ISSUE-079（内嵌 pi 0.87.1 无 mcp.json）；用户已拍板按优先级解决
+  （先换引擎 1.0.4，再落 MCP UI）。
+- `[未验证]` 逐主题「像素级还原」不承诺（按令牌级 + 签名特效验收）。
 
 ### 关联
 
 - 设计来源：`UI-Design-Gemini/00-MASTER-INDEX-DESIGN-SYSTEM.md` + 22 篇规格 + `interactive-gallery.html`
-- 证据：`_scratch/theme-impl-2026-10-08/`（01–10 截图、ui dump、README.md 索引）
-- 决策：根 `DECISIONS.md` D18；进度：根 `CHANGELOG.md` 2026-10-08 条；残余：根 `TODO.md` A11/A12/C7。
+- 证据：`_scratch/theme-verify-2026-10-08/`（22 套逐套截图 `a11_*.png` + 3 张签名板拼图 + 22 宫格总览 + `make_sheets.py`）；
+  早期 `_scratch/theme-impl-2026-10-08/`（选择器/流程截图 + ui dump）；字体源 `_scratch/fonts-2026-10-08/`
+- 交付记录：`releases/VERSIONS-v1.1.11.md`；验收：`docs/acceptance.md` §12；节点提交 `375fee63`
+- 决策：根 `DECISIONS.md` D18；进度：根 `CHANGELOG.md` 2026-10-08 条；残余：根 `TODO.md` A11（手机侧）/A12（MCP）。
 
 
 
