@@ -52,8 +52,8 @@ class _ProviderCatalogPageState extends State<ProviderCatalogPage> {
       backgroundColor: t.bg,
       appBar: AppBar(
         title: Text('供应商凭证',
-            style: piText(t,
-                size: 17, weight: FontWeight.w700, color: t.text, serif: t.isWarm)),
+            style: piTitle(t,
+                size: 17, weight: FontWeight.w700, color: t.text, applyScale: false)),
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: t.text2),
           onPressed: () => Navigator.of(context).maybePop(),
@@ -85,9 +85,9 @@ class _ProviderCatalogPageState extends State<ProviderCatalogPage> {
               Container(
                 height: 34,
                 decoration: BoxDecoration(
-                  color: t.isWarm ? t.bgRaised : t.bg,
+                  color: t.fieldBg,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: t.border),
+                  border: Border.all(color: t.border, width: t.cardBorderWidth),
                 ),
                 child: Row(children: [
                   const SizedBox(width: 10),
@@ -137,7 +137,7 @@ class _ProviderCatalogPageState extends State<ProviderCatalogPage> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: t.bgRaised,
-        borderRadius: BorderRadius.circular(PiTokens.radiusCard),
+        borderRadius: BorderRadius.circular(t.cardRadius),
         border: Border.all(color: t.border),
         boxShadow: t.shadow,
       ),
@@ -178,7 +178,7 @@ class _ProviderCatalogPageState extends State<ProviderCatalogPage> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: t.bgRaised,
-        borderRadius: BorderRadius.circular(PiTokens.radiusCard),
+        borderRadius: BorderRadius.circular(t.cardRadius),
         border: Border.all(color: t.border),
       ),
       child: Row(children: [

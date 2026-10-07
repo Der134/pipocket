@@ -17,6 +17,7 @@ import 'shell_state.dart';
 import 'theme.dart';
 import 'ui/primitives.dart';
 import 'ui/providers_page.dart';
+import 'ui/theme_picker.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -1119,11 +1120,13 @@ class _SettingsPageState extends State<SettingsPage> {
         ]),
         _group('外观', [
           Row(children: [
-            Expanded(child: Text('App 主题颜色',
-                style: TextStyle(fontSize: 14, color: p.onSurface))),
+            Expanded(
+              child: Text('App 主题（当前：${themeNotifier.value.spec.nameZh}）',
+                  style: TextStyle(fontSize: 14, color: p.onSurface)),
+            ),
             TextButton.icon(
               icon: Icon(Icons.palette_outlined, size: 18, color: p.accent),
-              label: Text('选取颜色', style: TextStyle(color: p.accent)),
+              label: Text('选择主题', style: TextStyle(color: p.accent)),
               onPressed: () => _pickTheme(context),
             ),
           ]),
@@ -1131,7 +1134,7 @@ class _SettingsPageState extends State<SettingsPage> {
               () => _editText('pi 主题', _t('theme', ''), (v) async {
                     await _settings.setValue('theme', v.isEmpty ? null : v);
                   }, hint: 'dark / light / 自定义主题名'),
-              sub: '仅桌面 TUI 生效；App 配色由上方独立控制'),
+              sub: '仅桌面 TUI 生效；App 配色由上方主题选择器独立控制（22 套）'),
         ]),
         KeyedSubtree(
           key: _groupKeys.putIfAbsent('about', () => GlobalKey()),
@@ -1213,11 +1216,11 @@ class _SettingsPageState extends State<SettingsPage> {
               margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: _activeGroup == g.id
-                    ? (t.isWarm ? t.bgRaised : t.bgBubble)
-                    : Colors.transparent,
+                color: _activeGroup == g.id ? t.listActiveBg : Colors.transparent,
                 borderRadius: BorderRadius.circular(10),
-                boxShadow: _activeGroup == g.id && t.isWarm ? t.shadow : null,
+                boxShadow: _activeGroup == g.id && t.listActiveShadow.isNotEmpty
+                    ? t.listActiveShadow
+                    : null,
               ),
               child: Row(children: [
                 Expanded(
@@ -1225,9 +1228,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     g.title,
                     style: piText(t,
                         size: 12.5,
-                        color: _activeGroup == g.id
-                            ? (t.isWarm ? t.accentStrong : t.text)
-                            : t.text2,
+                        color: _activeGroup == g.id ? t.emphasisText : t.text2,
                         weight:
                             _activeGroup == g.id ? FontWeight.w600 : FontWeight.w400),
                   ),
@@ -1268,46 +1269,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// 外观选择：亮度三档 + 风格两套（v2 起取消种子色）。
-  void _applyThemeAfterPop(BuildContext ctx, ThemeConfig next) {
-    Navigator.of(ctx).pop();
-    Future<void>.delayed(const Duration(milliseconds: 280), () {
-      themeNotifier.value = next;
-      themeNotifier.value.save();
-    });
-  }
-
-  void _pickTheme(BuildContext context) {
-    final cfg = themeNotifier.value;
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(padding: EdgeInsets.all(12), child: Text('外观')),
-          for (final mode in BrightnessMode.values)
-            ListTile(
-              leading: const Icon(Icons.brightness_6_outlined),
-              title: Text(switch (mode) {
-                BrightnessMode.light => '浅色',
-                BrightnessMode.dark => '深色',
-                BrightnessMode.system => '跟随系统',
-              }),
-              trailing: cfg.mode == mode ? const Icon(Icons.check) : null,
-              onTap: () => _applyThemeAfterPop(ctx, ThemeConfig(mode, cfg.style)),
-            ),
-          const Divider(height: 1),
-          for (final style in PiStyle.values)
-            ListTile(
-              leading: Icon(
-                style == PiStyle.warm ? Icons.local_cafe_outlined : Icons.dark_mode_outlined,
-                color: style == PiStyle.warm ? const Color(0xFFD97757) : const Color(0xFF2FB684),
-              ),
-              title: Text(style == PiStyle.warm ? '暖白（PiPoC）' : '深色（PiPoG）'),
-              trailing: cfg.style == style ? const Icon(Icons.check) : null,
-              onTap: () => _applyThemeAfterPop(ctx, ThemeConfig(cfg.mode, style)),
-            ),
-        ]),
-      ),
-    );
-  }
+  /// 外观选择：22 套主题 + 官方双套亮度（选择器见 ui/theme_picker.dart）。
+  void _pickTheme(BuildContext context) => showThemePicker(context);
 }

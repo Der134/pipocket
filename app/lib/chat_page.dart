@@ -1253,6 +1253,10 @@ class _ChatPageState extends State<ChatPage>
           modelOnline: !_modelUnknown && _svc.isRunning,
           thinkingLabel: '思考 $_thinkingLabel',
           busy: _streaming,
+          countText: _countText,
+          costText: _costText,
+          contextText: _ctxPercent == null ? '—' : '${(_ctxPercent! * 100).round()}%',
+          selfTestText: isPhone ? null : _selfTestBarText,
           onModelTap: _pickModel,
           onThinkingTap: _pickThinking,
           onCopyLast: () => _onMenu('copyLast'),
@@ -1315,15 +1319,6 @@ class _ChatPageState extends State<ChatPage>
         padding: EdgeInsets.only(
             bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-      if (!kbdOpen)
-        PiUsageStatsBar(
-          percent: _ctxPercent,
-          costText: _costText,
-          countText: _countText,
-          // 规格 §5：手机竖屏隐藏统计条右侧自检信息，给费用/条数让位。
-          selfTestText: isPhone ? null : _selfTestBarText,
-          dense: metrics.compact,
-        ),
       SafeArea(
         child: Padding(
           padding: kbdLandscape
@@ -1546,17 +1541,19 @@ class _ChatPageState extends State<ChatPage>
               padding: EdgeInsets.symmetric(
                   horizontal: metrics.compact ? 13 : 16, vertical: metrics.compact ? 9 : 10),
               decoration: BoxDecoration(
-                color: t.isWarm ? t.bgRaised : t.bgBubble,
+                color: t.userBubbleBg,
                 borderRadius: BorderRadius.circular(t.radiusBubble),
-                border: t.isWarm ? Border.all(color: t.border) : null,
-                boxShadow: t.isWarm ? t.shadow : null,
+                border: t.userBubbleBorder == null
+                    ? null
+                    : Border.fromBorderSide(t.userBubbleBorder!),
+                boxShadow: t.userBubbleShadow.isEmpty ? null : t.userBubbleShadow,
               ),
               // ISSUE-057：用户消息保持 SelectableText 自由选取复制；
               // 长按分叉迁到气泡下方操作行（避免与选区长按手势互抢）。
               child: SelectableText(
                 m.blocks.first.text,
                 style: piText(t,
-                    size: metrics.bodySize, color: t.text, height: 1.6),
+                    size: metrics.bodySize, color: t.userBubbleFg, height: 1.6),
               ),
             ),
             Padding(
@@ -1624,7 +1621,6 @@ class _ChatPageState extends State<ChatPage>
                             size: metrics.bodySize,
                             height: metrics.bodyHeight,
                             color: t.text,
-                            serif: t.isWarm,
                           ),
                         ),
                       ),

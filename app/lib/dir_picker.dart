@@ -227,8 +227,8 @@ class _DirPickerPageState extends State<_DirPickerPage> {
       backgroundColor: t.bg,
       appBar: AppBar(
         title: Text('选择工作区',
-            style: piText(t,
-                size: 17, weight: FontWeight.w700, color: t.text, serif: t.isWarm)),
+            style: piTitle(t,
+                size: 17, weight: FontWeight.w700, color: t.text, applyScale: false)),
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: t.text2),
           onPressed: () => Navigator.pop(context),

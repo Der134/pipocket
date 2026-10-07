@@ -150,7 +150,7 @@ class PiCodeBlock extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
         color: t.codeBg,
-        borderRadius: BorderRadius.circular(PiTokens.radiusCode),
+        borderRadius: BorderRadius.circular(t.codeRadius),
         border: Border.all(color: t.dark ? t.border : Colors.black.withValues(alpha: .08)),
       ),
       clipBehavior: Clip.antiAlias,
@@ -256,13 +256,13 @@ class _PiThinkingTileState extends State<PiThinkingTile> {
             onTap: () => setState(() => _expanded = !_expanded),
             borderRadius: BorderRadius.circular(10),
             child: Container(
-              padding: EdgeInsets.symmetric(horizontal: t.isWarm ? 12 : 0, vertical: t.isWarm ? 7 : 3),
-              decoration: t.isWarm
-                  ? BoxDecoration(color: t.bgSide, borderRadius: BorderRadius.circular(10))
-                  : null,
+              padding: EdgeInsets.symmetric(horizontal: t.dark ? 0 : 12, vertical: t.dark ? 3 : 7),
+              decoration: t.dark
+                  ? null
+                  : BoxDecoration(color: t.bgSide, borderRadius: BorderRadius.circular(10)),
               child: Row(
                 children: [
-                  Text('✦', style: TextStyle(fontSize: 14, color: t.isWarm ? t.accent : t.text2)),
+                  Text('✦', style: TextStyle(fontSize: 14, color: t.dark ? t.text2 : t.accent)),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -283,7 +283,7 @@ class _PiThinkingTileState extends State<PiThinkingTile> {
           ),
           if (_expanded)
             Padding(
-              padding: EdgeInsets.only(top: 8, left: t.isWarm ? 12 : 4, right: 8),
+              padding: EdgeInsets.only(top: 8, left: t.dark ? 4 : 12, right: 8),
               child: Text(
                 widget.text,
                 style: piText(t, size: 12.5, height: 1.6, color: t.text2),
@@ -371,7 +371,7 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
       margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
         color: t.bgRaised,
-        borderRadius: BorderRadius.circular(PiTokens.radiusCard),
+        borderRadius: BorderRadius.circular(t.cardRadius),
         border: Border.all(color: t.border),
         boxShadow: t.shadow,
       ),
@@ -510,7 +510,7 @@ class PiErrorCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
       decoration: BoxDecoration(
         color: t.errBg,
-        borderRadius: BorderRadius.circular(PiTokens.radiusCard),
+        borderRadius: BorderRadius.circular(t.cardRadius),
         border: Border.all(color: t.errBorder),
       ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -541,59 +541,7 @@ class PiErrorCard extends StatelessWidget {
   }
 }
 
-/// 用量统计条：上下文进度 + 费用/条数 +（可选）自检回执。
-class PiUsageStatsBar extends StatelessWidget {
-  const PiUsageStatsBar({
-    super.key,
-    required this.percent,
-    required this.costText,
-    required this.countText,
-    this.selfTestText,
-    this.dense = false,
-  });
-
-  /// 0~1；null 显示占位「上下文 —」（compact 后拿不到统计时整条不消失，ISSUE-060）。
-  final double? percent;
-  final String costText;
-  final String countText;
-  final String? selfTestText;
-  final bool dense;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = PiTokens.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: t.border)),
-      ),
-      padding: EdgeInsets.symmetric(horizontal: dense ? 14 : 20, vertical: dense ? 4 : 7),
-      child: Row(children: [
-        Text('上下文', style: piText(t, size: 11, mono: true, color: t.text2)),
-        const SizedBox(width: 6),
-        Text(
-          percent == null ? '—' : '${(percent! * 100).round()}%',
-          style: piText(t, size: 11, mono: true, color: t.text, weight: FontWeight.w600),
-        ),
-        const SizedBox(width: 8),
-        PiProgressBar(value: percent ?? 0, width: dense ? 64 : 104),
-        const SizedBox(width: 10),
-        Flexible(
-          child: Text(
-            '· $costText · $countText',
-            style: piText(t, size: 11, mono: true, color: t.text2),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (selfTestText != null && !dense) ...[
-          const Spacer(),
-          Text(selfTestText!, style: piText(t, size: 10.5, mono: true, color: t.text3)),
-        ],
-      ]),
-    );
-  }
-}
-
+/// 用量统计条已移除（设计主索引 §2：指标并入聊天页两行标头第 2 行）。
 class PiCommandItem {
   const PiCommandItem({
     required this.name,
@@ -633,8 +581,8 @@ class PiCommandStrip extends StatelessWidget {
       margin: EdgeInsets.symmetric(horizontal: dense ? 14 : 20, vertical: 8),
       padding: EdgeInsets.symmetric(horizontal: 11, vertical: dense ? 5 : 7),
       decoration: BoxDecoration(
-        color: t.isWarm ? t.bgRaised : t.bgPanel,
-        borderRadius: BorderRadius.circular(PiTokens.radiusCard),
+        color: t.floatBg,
+        borderRadius: BorderRadius.circular(t.cardRadius),
         border: Border.all(color: t.border),
         boxShadow: t.shadow,
       ),
@@ -674,7 +622,7 @@ class PiCommandStrip extends StatelessWidget {
                 size: dense ? 10 : 11,
                 mono: true,
                 weight: FontWeight.w600,
-                color: t.isWarm ? t.accentStrong : t.text,
+                color: t.emphasisText,
               ),
             ),
             const SizedBox(width: 5),
@@ -818,7 +766,7 @@ class PiComposer extends StatelessWidget {
   }
 }
 
-/// 聊天顶栏：标题 + cwd + chips + 操作区。
+/// 聊天顶栏：两行结构（第 1 行标题 + 操作；第 2 行模型/思考 + 会话指标）。
 class PiChatTopBar extends StatelessWidget {
   const PiChatTopBar({
     super.key,
@@ -833,6 +781,10 @@ class PiChatTopBar extends StatelessWidget {
     this.onMenu,
     this.menuAnchorKey,
     this.busy = false,
+    this.countText,
+    this.costText,
+    this.contextText,
+    this.selfTestText,
   });
 
   final String title;
@@ -848,6 +800,14 @@ class PiChatTopBar extends StatelessWidget {
   /// ISSUE-064：「更多」按钮的锚点 key——菜单要贴着按钮弹，不能按整窗定位。
   final Key? menuAnchorKey;
   final bool busy;
+
+  /// 第 2 行右侧指标（会话条数 / 花费 / 上下文比例；来源与旧统计条同源）。
+  final String? countText;
+  final String? costText;
+  final String? contextText;
+
+  /// 跨页同源的自检回执（ISSUE-072 F3；截断显示，完整值在引擎页）。
+  final String? selfTestText;
 
   @override
   Widget build(BuildContext context) {
@@ -884,9 +844,11 @@ class PiChatTopBar extends StatelessWidget {
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: t.isWarm
-              ? piText(t, size: metrics.compact ? 13.5 : 17, weight: FontWeight.w700, color: t.text, serif: true)
-              : piText(t, size: metrics.compact ? 13.5 : 15, weight: FontWeight.w600, color: t.text),
+          style: piTitle(t,
+              size: metrics.compact ? 13.5 : 16.5,
+              weight: FontWeight.w700,
+              color: t.text,
+              applyScale: false),
         ),
       ),
       if (cwd != null && cwd!.isNotEmpty && !metrics.compact) ...[
@@ -923,13 +885,20 @@ class PiChatTopBar extends StatelessWidget {
       ),
     ]);
 
+    final String metricText = <String>[
+      ?countText,
+      ?costText,
+      if (contextText != null) '上下文 $contextText',
+      if (selfTestText != null && !metrics.compact) selfTestText!,
+    ].join(' · ');
+
     return Container(
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.border))),
       padding: EdgeInsets.symmetric(
         horizontal: metrics.msgPadH,
         vertical: metrics.topPadV,
       ),
-      // 竖屏/平板（原型 A/B 版）：按钮在标题行右侧，chips 行独占整宽。
+      // 竖屏/平板（原型 A/B 版）：第 1 行标题 + 操作，第 2 行 chips + 指标。
       // 横屏 compact（规格 §5）：标题 + chips + 按钮同行，chips 仍受限可收缩。
       child: metrics.compact
           ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
@@ -949,7 +918,22 @@ class PiChatTopBar extends StatelessWidget {
                 actions,
               ]),
               const SizedBox(height: 7),
-              chips,
+              Row(children: [
+                Flexible(flex: 3, child: chips),
+                if (metricText.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      metricText,
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: piText(t, size: 10.5, mono: true, color: t.text3),
+                    ),
+                  ),
+                ],
+              ]),
             ]),
     );
   }

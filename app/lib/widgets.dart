@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 
 import 'ui/primitives.dart';
 
-export 'theme.dart' show Palette, PaletteScope, PiTokens, PiStyle, PiDensity, resolveDensity, piText;
+export 'theme.dart' show Palette, PaletteScope, PiTokens, PiDensity, resolveDensity, piText, piTitle;
 export 'ui/primitives.dart';
 
 /// 旧名保留：状态点。

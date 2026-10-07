@@ -13,7 +13,11 @@ lib/
 ├── settings_manager.dart settings.json / auth.json / models.json 读写 + RPC set_*
 ├── providers.dart       pi 供应商目录（38 家，含各家参数字段）
 ├── chat_page.dart       流式聊天页
+├── theme.dart           主题状态（ThemeConfig：22 套 theme.id + 亮度；旧 theme.style 迁移）
 ├── ui/                  双风格 v2 界面层（chat / engine_page / sessions_page / nav / panes / primitives / tokens）
+│   ├── theme_specs.dart 22 套主题规格（纯 Dart，可被 test/logic 直接断言；改主题只改这里）
+│   ├── theme_picker.dart 主题选择器（22 套分组网格 + 官方双亮度）
+│   └── theme_effects.dart 渐变/纹理背景、磨砂面板、引擎栏主题签名板
 └── widgets.dart         共用组件与 PaletteScope
 
 android/

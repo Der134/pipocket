@@ -18,6 +18,7 @@ import 'ui/engine_page.dart';
 import 'ui/nav.dart';
 import 'ui/panes.dart';
 import 'ui/sessions_page.dart';
+import 'ui/theme_effects.dart';
 import 'workspace_manager.dart';
 
 void main() async {
@@ -55,7 +56,9 @@ class _PiPocketAppState extends State<PiPocketApp> {
         return PaletteScope(
           palette: Palette(tokens),
           child: MaterialApp(
-            title: tokens.isWarm ? 'PiPoC' : 'PiPoG',
+            title: tokens.isOfficial
+                ? (tokens.spec.id == 'pipoc' ? 'PiPoC' : 'PiPoG')
+                : 'PiPocket · ${tokens.spec.nameZh}',
             debugShowCheckedModeBanner: false,
             theme: buildThemeData(tokens),
             navigatorKey: rootNavigatorKey,
@@ -185,7 +188,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           // ColorOS 横屏不触发 Scaffold 的 IME 缩放（实测输入区被键盘盖住）：
           // 关闭全局缩放，由聊天页底部自己消费 viewInsets（见 chat_page）。
           resizeToAvoidBottomInset: false,
-          body: SafeArea(top: true, bottom: false, child: body),
+          body: SafeArea(top: true, bottom: false, child: PiThemeBackground(child: body)),
         ),
       ),
     );

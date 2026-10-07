@@ -134,7 +134,8 @@ class _SessionBrowserState extends State<SessionBrowser> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('会话',
-                          style: piText(t, size: 17, weight: FontWeight.w700, color: t.text, serif: t.isWarm)),
+                          style: piTitle(t,
+                              size: 17, weight: FontWeight.w700, color: t.text, applyScale: false)),
                       const SizedBox(height: 3),
                       Text('按工作区（cwd）分组 · 与「在该目录新开 pi」等价 · 列表与聊天页统计同源',
                           style: piText(t, size: 11.5, color: t.text3)),
@@ -155,10 +156,10 @@ class _SessionBrowserState extends State<SessionBrowser> {
           child: Container(
             height: 34,
             decoration: BoxDecoration(
-              color: t.isWarm ? t.bgRaised : t.bg,
+              color: t.fieldBg,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: t.border),
-              boxShadow: t.isWarm ? t.shadow : null,
+              border: Border.all(color: t.border, width: t.cardBorderWidth),
+              boxShadow: t.fieldShadow.isEmpty ? null : t.fieldShadow,
             ),
             child: Row(children: [
               const SizedBox(width: 10),
@@ -260,25 +261,18 @@ class _SessionBrowserState extends State<SessionBrowser> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
-        color: active
-            ? (t.isWarm ? t.bgRaised : t.bgBubble)
-            : Colors.transparent,
+        color: active ? t.listActiveBg : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: () => _continue(s),
           onLongPress: () => _showMenu(s),
           child: Container(
-            decoration: active && t.isWarm
+            decoration: active
                 ? BoxDecoration(
                     borderRadius: BorderRadius.circular(10),
-                    border: Border(
-                      left: BorderSide(color: t.accent, width: 3),
-                      top: BorderSide(color: t.border),
-                      right: BorderSide(color: t.border),
-                      bottom: BorderSide(color: t.border),
-                    ),
-                    boxShadow: t.shadow,
+                    border: t.listActiveBorder,
+                    boxShadow: t.listActiveShadow.isEmpty ? null : t.listActiveShadow,
                   )
                 : null,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

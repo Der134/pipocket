@@ -24,6 +24,7 @@ import '../shell_state.dart';
 import '../theme.dart';
 import '../workspace_manager.dart';
 import 'primitives.dart';
+import 'theme_effects.dart';
 
 /// 自检回执（跨引擎页/面板共享 + 持久化）。
 final engineSelfTestReceipt = ValueNotifier<String?>(null);
@@ -461,8 +462,8 @@ class _EnginePageState extends State<EnginePage> {
   Widget _header(PiTokens t, EngineService svc) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('引擎',
-          style: piText(t,
-              size: 17, weight: FontWeight.w700, color: t.text, serif: t.isWarm)),
+          style: piTitle(t,
+              size: 17, weight: FontWeight.w700, color: t.text, applyScale: false)),
       const SizedBox(height: 3),
       Text('EngineService 只管进程生命周期 · JSONL 帧拆装 · RPC 关联；两条执行通道刻痕分开',
           style: piText(t, size: 11.5, color: t.text3)),
@@ -1036,8 +1037,8 @@ class _EnginePaneState extends State<EnginePane> {
       children: [
         Row(children: [
           Text('引擎',
-              style: piText(t,
-                  size: 14, weight: FontWeight.w700, color: t.text, serif: t.isWarm)),
+              style: piTitle(t,
+                  size: 14, weight: FontWeight.w700, color: t.text, applyScale: false)),
           const Spacer(),
           InkWell(
             borderRadius: BorderRadius.circular(999),
@@ -1128,6 +1129,13 @@ class _EnginePaneState extends State<EnginePane> {
             ]),
           ),
         ),
+        const SizedBox(height: 11),
+        PiThemeBoard(rows: [
+          ('pi 版本', vm.piVersion),
+          ('Node', '26.4.0 · arm64'),
+          ('工具', '×${vm.toolCount}'),
+          ('上次自检', vm.selfTestText ?? '未自检'),
+        ]),
         const SizedBox(height: 14),
         if (svc.assetsReady.value == false) ...[
           PiPrimaryButton(

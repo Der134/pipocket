@@ -2413,6 +2413,63 @@ native-assets build hook 都要 piped stdio）。
 - issue：`ISSUE-069`（已修 PASS）、`ISSUE-075`（已修 PASS + 归因更正）、`ISSUE-073`（D-C 已修 / F4 改口径）、
   `ISSUE-061`（诊断面 PASS、stall 不可判定）、**`ISSUE-078`（O8 内置 npm，新增）**
 
+---
+
+## phase-87（2026-10-08）— UI-Design-Gemini 22 套主题实装（运行时切换）
+
+### 拍板与范围（用户 2026-10-08）
+
+- **目标**：把 `UI-Design-Gemini/` 的 22 套主题方案实装进 App，**运行时可切换**。
+- **底层语言问题**：用户问「可否用 C/C++/C# 实现给应用减负」——结论**否决**：主题是纯数据（颜色/圆角/字体常量），
+  换语言不减体积（APK 体积大头是内嵌引擎资产），反而引入 JNI/FFI 与维护成本；决策见根 `DECISIONS.md` D18。
+- **深度**：令牌 + 组件特效 + 页面结构改版；**MCP UI（ISSUE-080）阻塞 ISSUE-079，本轮不建死 UI**。
+
+### 实现（代码级）
+
+- 新增 `app/lib/ui/theme_specs.dart`（纯 Dart）：22 套规格（色板/描边/圆角/阴影/字体角色/背景渐变/纹理/按钮风格）；
+  取值裁决=主题文档 §二 > §一 > 主索引 > 画廊 CSS，冲突点 `sourceNote` 标注（如 07 文档内深色 token 与 §一/主索引矛盾 → 采浅色）。
+- 新增 `app/lib/ui/theme_picker.dart`：22 套分组网格选择器 + 色板预览 + 官方双亮度开关（固定亮度主题如实标注）。
+- 新增 `app/lib/ui/theme_effects.dart`：画布渐变/签名纹理 painter（网格/发丝线/扫描线/波点/斜纹/彩屑/斑马警示/
+  皮革/极光/透视网格/表盘）、磨砂面板 `PiPaneSurface`（glass/aurora 的 BackdropFilter）、引擎栏「主题签名板」（真实数据，不伪造遥测）。
+- `ui/tokens.dart` 升级 v3：`PiTokens` 由规格投影（不再 4 个静态实例）；新增语义槽位
+  （brandBg/Fg、navSelected*、segSelected*、userBubble*、titleSerif/bodyMono、cardRadius/btnRadius/...）；
+  官方 21/22 双变体走 `_Override`（沿用 v2 warmDark/coolLight 值）。
+- `theme.dart`：`ThemeConfig(theme.id + theme.mode)`；旧 `theme.style`（warm/cool）一次性迁移到 21/22；
+  固定亮度主题忽略亮度档；`piTitle()` 新增（titleFont/大写/字距/浮雕/巨幅缩放）。
+- 页面结构（主索引 §2）：聊天页两行标头（第 1 行会话标题+操作；第 2 行模型/思考 chips + 指标），
+  **移除输入框上方统计条**（`PiUsageStatsBar` 类删除）；引擎栏工作区卡与按钮之间加主题签名板；
+  会话栏保持纯会话索引（原实现无底部工作区块）；设置页「外观」入口改为 22 套选择器。
+- `isWarm` / `PiStyle` 二分清零（`grep isWarm|PiStyle|PiTokens.radius` 在 `app/lib` 归零）。
+
+### 闸门与真机证据
+
+- `dart analyze`（app 目录）**0 问题**；`tools/run-logic-tests.ps1` **26/26 通过**
+  （新增 `test/logic/theme_specs_test.dart`，26 断言：22 套唯一性/色值/对比度/亮度一致/默认映射/旧键迁移/官方锚点）。
+- 双 flavor release 构建成功（镜像 `F:\workspace\pipocket-rel-build\app`，JDK22）：
+  `app-pipoc-release.apk` 73,784,054 B sha256 `844474f1…939727`；
+  `app-pipog-release.apk` 73,772,182 B sha256 `04675389…2b7b5f`。
+  ⚠️ **未覆盖 `releases/`**（版本仍是 1.1.10/122，是否升版待拍板；见根 `TODO.md` C7）。
+- 真机（Xiaomi Pad 7S Pro，serial `02888C1205441540`，平板横屏四栏）：
+  - pipoc 安装新包：默认 21 PiPoC（warm 迁移生效）；逐套切换截图并复核 01 Bento / 03 Glass / 09 OLED /
+    17 Vaporwave / 18 Aurora / 22（浅变体）/ 最终回 21；04/10/20 有截图未逐张复核。
+  - pipog 安装新包：选择「深色」后 22 PiPoG **DARK** 生效（官方双亮度验证）。
+  - 选择器总览截图（22 张卡片 + 亮度说明）已留证。
+  - 证据目录：`_scratch/theme-impl-2026-10-08/`（截图 + uiautomator dump + README 索引）。
+
+### 未验证 / 残余（如实）
+
+- `[未验证]` **其余主题逐套真机视觉复核**：02/05/06/07/08/11–16/19 未逐套截图；04/10/20 已拍未复核；
+  令牌级已由 `theme_specs_test` 全量覆盖，但「像素级还原」不承诺（按令牌级 + 签名特效验收）。
+- `[未验证]` **MCP UI（ISSUE-080）**：阻塞 ISSUE-079（内嵌 pi 0.87.1 无 mcp.json），本轮未开工。
+- `[未验证]` 手机侧（OPPO PMA110）未复验；本版只装了平板。
+- **未做**：`releases/` 覆盖与版本 bump；`pipocket/` 代码未提交（工作区改动保留，待用户拍板）。
+
+### 关联
+
+- 设计来源：`UI-Design-Gemini/00-MASTER-INDEX-DESIGN-SYSTEM.md` + 22 篇规格 + `interactive-gallery.html`
+- 证据：`_scratch/theme-impl-2026-10-08/`（01–10 截图、ui dump、README.md 索引）
+- 决策：根 `DECISIONS.md` D18；进度：根 `CHANGELOG.md` 2026-10-08 条；残余：根 `TODO.md` A11/A12/C7。
+
 
 
 

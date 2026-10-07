@@ -1,9 +1,9 @@
-/// 主题层 v3（UI 重构）：PiTokens 四套 token（B 浅/深、A 深/浅）。
+/// 主题层 v3（UI 重构）：22 套主题，运行时可切换。
 ///
-/// - `ThemeConfig`：亮度三档 + 风格（warm/cool），SharedPreferences 持久化；
-///   风格默认值来自构建 flavor（PiPoC=warm / PiPoG=cool）。
-/// - `Palette` / `PaletteScope`：旧页面兼容适配层（映射到 PiTokens），
-///   新组件一律直接使用 `PiTokens.of(context)`；旧页面逐页迁移后删除。
+/// - [ThemeConfig]：亮度三档 + 主题 id（`theme.id`），SharedPreferences 持久化；
+///   兼容旧键 `theme.style`（warm/cool）一次性迁移到 21 PiPoC / 22 PiPoG。
+/// - 官方 PiPoC/PiPoG 保留浅/深双变体；其余 20 套按设计固有亮度固定。
+/// - [Palette] / [PaletteScope]：旧页面兼容适配层（映射到 PiTokens）。
 library;
 
 import 'package:flutter/material.dart';
@@ -12,65 +12,106 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ui/tokens.dart';
 
-export 'ui/tokens.dart' show PiTokens, PiStyle, PiSyntax, PiDensity, resolveDensity, PiFont;
+export 'ui/tokens.dart' show PiTokens, PiSyntax, PiDensity, resolveDensity, PiFont;
+export 'ui/theme_specs.dart'
+    show PiThemeSpec, piThemeSpecs, piThemeSpecById, piThemeFonts, PiFontRole, PiMotif;
 
-/// 亮度模式：浅色/深色/跟随系统
+/// 亮度模式：浅色/深色/跟随系统（仅对官方双变体主题生效）。
 enum BrightnessMode { light, dark, system }
 
-/// flavor → 默认风格。
-PiStyle defaultPiStyle() {
-  final flavor = appFlavor ?? '';
-  if (flavor.contains('pipog')) return PiStyle.cool;
-  return PiStyle.warm;
-}
+/// flavor → 默认主题 id（PiPoC = 21，PiPoG = 22）。
+String defaultThemeId() => piDefaultThemeIdForFlavor(appFlavor);
 
-/// 全局主题状态：亮度 + 风格，SharedPreferences 持久化。
+/// 全局主题状态：亮度 + 主题 id。
 class ThemeConfig {
-  const ThemeConfig(this.mode, this.style);
+  const ThemeConfig(this.mode, this.themeId);
   final BrightnessMode mode;
-  final PiStyle style;
+  final String themeId;
 
-  static ThemeConfig get def => ThemeConfig(BrightnessMode.system, defaultPiStyle());
+  static ThemeConfig get def => ThemeConfig(BrightnessMode.system, defaultThemeId());
+
+  PiThemeSpec get spec => piThemeSpecById(themeId) ?? piThemeSpecById(defaultThemeId())!;
 
   static Future<ThemeConfig> load() async {
     final sp = await SharedPreferences.getInstance();
     final mode = BrightnessMode.values[sp.getInt('theme.mode') ?? 2];
-    final styleKey = sp.getString('theme.style');
-    final style = styleKey == 'cool'
-        ? PiStyle.cool
-        : styleKey == 'warm'
-            ? PiStyle.warm
-            : defaultPiStyle();
-    return ThemeConfig(mode, style);
+    final rawId = sp.getString('theme.id');
+    final migrated = piThemeIdFromLegacyStyle(sp.getString('theme.style'));
+    final id = rawId ?? migrated ?? defaultThemeId();
+    return ThemeConfig(mode, piThemeSpecById(id) == null ? defaultThemeId() : id);
   }
 
   Future<void> save() async {
     final sp = await SharedPreferences.getInstance();
     await sp.setInt('theme.mode', mode.index);
-    await sp.setString('theme.style', style.name);
+    await sp.setString('theme.id', themeId);
   }
 
-  bool isDark(Brightness system) =>
-      mode == BrightnessMode.dark || (mode == BrightnessMode.system && system == Brightness.dark);
+  bool isDark(Brightness system) {
+    final s = spec;
+    if (!s.brightnessVariants) return s.dark;
+    return mode == BrightnessMode.dark ||
+        (mode == BrightnessMode.system && system == Brightness.dark);
+  }
 
-  PiTokens tokens(Brightness system) => PiTokens.resolve(style, isDark(system));
+  PiTokens tokens(Brightness system) => PiTokens.resolve(themeId, isDark(system));
 }
 
-/// 唯一主题状态源（main/pages 共用，避免循环 import）
+/// 唯一主题状态源（main/pages 共用，避免循环 import）。
 final themeNotifier = ValueNotifier<ThemeConfig>(ThemeConfig.def);
+
+/// 字体角色 → 内置字体族。
+String piFontFamily(PiFontRole role) => switch (role) {
+      PiFontRole.sans => PiFont.sans,
+      PiFontRole.serif => PiFont.serif,
+      PiFontRole.mono => PiFont.mono,
+    };
+
+List<String> piFontFallback(PiFontRole role) => switch (role) {
+      PiFontRole.sans => PiFont.sansFallback,
+      PiFontRole.serif => PiFont.serifFallback,
+      PiFontRole.mono => PiFont.monoFallback,
+    };
+
+/// 主题级字体解析：`piThemeFonts` 覆盖优先，未覆盖回退到规格角色默认族。
+String piTitleFamilyOf(PiTokens t) {
+  final o = piThemeFonts[t.themeId]?.title;
+  return o ?? piFontFamily(t.spec.titleFont);
+}
+
+String piBodyFamilyOf(PiTokens t) {
+  final o = piThemeFonts[t.themeId]?.body;
+  return o ?? piFontFamily(t.spec.bodyFont);
+}
+
+String piMonoFamilyOf(PiTokens t) => piThemeFonts[t.themeId]?.mono ?? PiFont.mono;
+
+/// 字体 fallback 链：新增拉丁字体缺中文字形时落 Noto / 系统。
+List<String> piFallbackOf(String family) {
+  if (family == PiFont.serif || family == 'Newsreader' || family == 'Cinzel') {
+    return PiFont.serifFallbackLatin;
+  }
+  if (family == PiFont.mono ||
+      family == 'JetBrainsMono' ||
+      family == 'IBMPlexMono' ||
+      family == 'VT323') {
+    return PiFont.monoFallbackLatin;
+  }
+  return PiFont.sansFallbackLatin;
+}
 
 /// 由 token 生成 ThemeData（Material 组件跟随 token，而非 fromSeed）。
 ThemeData buildThemeData(PiTokens t) {
   final brightness = t.dark ? Brightness.dark : Brightness.light;
   final base = t.dark ? ThemeData.dark(useMaterial3: true) : ThemeData.light(useMaterial3: true);
   final scheme = ColorScheme.fromSeed(
-    seedColor: t.style == PiStyle.warm ? const Color(0xFFD97757) : const Color(0xFF10A37F),
+    seedColor: t.accent,
     brightness: brightness,
   ).copyWith(
     primary: t.accent,
     onPrimary: _onColor(t.accent),
     primaryContainer: t.accentSoft,
-    onPrimaryContainer: t.style == PiStyle.warm ? t.accentStrong : t.text,
+    onPrimaryContainer: t.dark ? t.text : t.accentStrong,
     secondary: t.accentStrong,
     onSecondary: _onColor(t.accentStrong),
     surface: t.bg,
@@ -87,6 +128,7 @@ ThemeData buildThemeData(PiTokens t) {
     inverseSurface: t.dark ? t.bgSoft : const Color(0xFF2A2825),
     onInverseSurface: t.dark ? t.text : const Color(0xFFF5F3EE),
   );
+  final String bodyFamily = piBodyFamilyOf(t);
   return base.copyWith(
     colorScheme: scheme,
     scaffoldBackgroundColor: t.bg,
@@ -98,7 +140,7 @@ ThemeData buildThemeData(PiTokens t) {
       backgroundColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
-      titleTextStyle: piText(t, size: 15, weight: FontWeight.w600, color: t.text),
+      titleTextStyle: piTitle(t, size: 15, weight: FontWeight.w600, color: t.text),
       iconTheme: IconThemeData(color: t.text2, size: 20),
     ),
     cardTheme: CardThemeData(
@@ -106,43 +148,43 @@ ThemeData buildThemeData(PiTokens t) {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PiTokens.radiusCard),
-        side: BorderSide(color: t.border),
+        borderRadius: t.cardBorderRadius,
+        side: BorderSide(color: t.border, width: t.cardBorderWidth),
       ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: t.bgRaised,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: t.border),
+        borderRadius: BorderRadius.circular(t.cardRadius + 4),
+        side: BorderSide(color: t.border, width: t.cardBorderWidth),
       ),
-      titleTextStyle: piText(t, size: 16, weight: FontWeight.w600, color: t.text),
+      titleTextStyle: piTitle(t, size: 16, weight: FontWeight.w600, color: t.text),
       contentTextStyle: piText(t, size: 13.5, height: 1.6, color: t.text2),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: t.bgRaised,
       elevation: 0,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(t.cardRadius + 4)),
       ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: t.dark ? t.bgSoft : const Color(0xFF2A2825),
       contentTextStyle: piText(t, size: 13, color: t.dark ? t.text : const Color(0xFFF5F3EE)),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PiTokens.radiusBtn)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.btnRadius)),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: t.bgRaised,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PiTokens.radiusCard),
-        side: BorderSide(color: t.border),
+        borderRadius: t.cardBorderRadius,
+        side: BorderSide(color: t.border, width: t.cardBorderWidth),
       ),
       textStyle: piText(t, size: 13, color: t.text),
     ),
-    dividerTheme: DividerThemeData(color: t.border, thickness: 1, space: 1),
+    dividerTheme: DividerThemeData(color: t.border, thickness: t.cardBorderWidth, space: 1),
     switchTheme: SwitchThemeData(
       trackColor: WidgetStateProperty.resolveWith(
         (s) => s.contains(WidgetState.selected) ? t.accent : t.bgSoft,
@@ -174,16 +216,16 @@ ThemeData buildThemeData(PiTokens t) {
       hintStyle: piText(t, size: 13.5, color: t.text3),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(PiTokens.radiusBtn),
-        borderSide: BorderSide(color: t.border),
+        borderRadius: BorderRadius.circular(t.inputRadius),
+        borderSide: BorderSide(color: t.border, width: t.cardBorderWidth),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(PiTokens.radiusBtn),
-        borderSide: BorderSide(color: t.border),
+        borderRadius: BorderRadius.circular(t.inputRadius),
+        borderSide: BorderSide(color: t.border, width: t.cardBorderWidth),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(PiTokens.radiusBtn),
-        borderSide: BorderSide(color: t.accent, width: 1.5),
+        borderRadius: BorderRadius.circular(t.inputRadius),
+        borderSide: BorderSide(color: t.accent, width: t.cardBorderWidth + 0.5),
       ),
     ),
     iconTheme: IconThemeData(color: t.text2, size: 20),
@@ -193,8 +235,8 @@ ThemeData buildThemeData(PiTokens t) {
       iconColor: t.text2,
     ),
     textTheme: base.textTheme.apply(
-      fontFamily: PiFont.sans,
-      fontFamilyFallback: PiFont.sansFallback,
+      fontFamily: bodyFamily,
+      fontFamilyFallback: piFallbackOf(bodyFamily),
       bodyColor: t.text,
       displayColor: t.text,
     ),
@@ -205,7 +247,7 @@ ThemeData buildThemeData(PiTokens t) {
 Color _onColor(Color c) =>
     (c.computeLuminance() > 0.5) ? const Color(0xFF0D0D0D) : const Color(0xFFFFFFFF);
 
-/// 全局排版助手：所有组件统一走这里，字号/字族/行高集中管理。
+/// 全局排版助手：正文默认走主题 bodyFont；`serif` 为旧参数（显式衬线）。
 TextStyle piText(
   PiTokens t, {
   required double size,
@@ -216,18 +258,42 @@ TextStyle piText(
   bool mono = false,
   bool serif = false,
 }) {
-  final family = mono ? PiFont.mono : (serif ? PiFont.serif : PiFont.sans);
-  final fallback = mono
-      ? PiFont.monoFallback
-      : (serif ? PiFont.serifFallback : PiFont.sansFallback);
+  final String family = mono
+      ? piMonoFamilyOf(t)
+      : (serif ? PiFont.serif : piBodyFamilyOf(t));
   return TextStyle(
     fontFamily: family,
-    fontFamilyFallback: fallback,
+    fontFamilyFallback: piFallbackOf(family),
     fontSize: size,
     fontWeight: weight,
     height: height,
     letterSpacing: letterSpacing,
     color: color ?? t.text,
+  );
+}
+
+/// 标题助手：走主题 titleFont（含大写/字距/浮雕/巨幅缩放）。
+TextStyle piTitle(
+  PiTokens t, {
+  required double size,
+  FontWeight weight = FontWeight.w700,
+  Color? color,
+  double? height,
+  bool applyScale = true,
+}) {
+  final spec = t.spec;
+  final String family = piTitleFamilyOf(t);
+  return TextStyle(
+    fontFamily: family,
+    fontFamilyFallback: piFallbackOf(family),
+    fontSize: applyScale ? size * spec.titleScale : size,
+    fontWeight: weight,
+    height: height,
+    letterSpacing: spec.titleLetterSpacing,
+    color: color ?? t.text,
+    shadows: spec.titleEmboss
+        ? [Shadow(color: Colors.white.withValues(alpha: .8), offset: const Offset(0, 1))]
+        : null,
   );
 }
 
@@ -248,7 +314,7 @@ class Palette {
   Color get warn => t.warn;
   Color get danger => t.errText;
   bool get dark => t.dark;
-  double get radius => PiTokens.radiusCard;
+  double get radius => t.cardRadius;
 }
 
 class PaletteScope extends InheritedWidget {

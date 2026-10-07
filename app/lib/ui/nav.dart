@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import 'primitives.dart';
+import 'theme_effects.dart';
 
 class PiNavItem {
   const PiNavItem({required this.label, required this.icon, required this.selectedIcon});
@@ -103,20 +104,22 @@ class PiRail extends StatelessWidget {
       iconOnly: iconOnly,
       hasVersion: !iconOnly && version != null,
     );
-    return Container(
-      width: width,
+    return PiPaneSurface(
       color: t.bgSide,
-      child: LayoutBuilder(
-        builder: (context, c) {
-          // LayoutBuilder 直接量到轨道自己的盒高（已扣掉 SafeArea top），
-          // 比用 MediaQuery.sizeOf 推算更稳（不受 Scaffold 是否消费 padding 影响）。
-          final available = c.maxHeight - ime;
-          if (piRailCompactForIme(
-              ime: ime, available: available, normalHeight: m.normalHeight)) {
-            return _compactRail(available, m);
-          }
-          return _normalRail(t, m);
-        },
+      child: SizedBox(
+        width: width,
+        child: LayoutBuilder(
+          builder: (context, c) {
+            // LayoutBuilder 直接量到轨道自己的盒高（已扣掉 SafeArea top），
+            // 比用 MediaQuery.sizeOf 推算更稳（不受 Scaffold 是否消费 padding 影响）。
+            final available = c.maxHeight - ime;
+            if (piRailCompactForIme(
+                ime: ime, available: available, normalHeight: m.normalHeight)) {
+              return _compactRail(available, m);
+            }
+            return _normalRail(t, m);
+          },
+        ),
       ),
     );
   }
@@ -193,12 +196,8 @@ class _RailItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
-    final fg = selected
-        ? (t.isWarm ? t.accentStrong : t.text)
-        : t.text2;
-    final bg = selected
-        ? (t.isWarm ? t.bgSoft : t.bgBubble)
-        : Colors.transparent;
+    final fg = selected ? t.navSelectedFg : t.text2;
+    final bg = selected ? t.navSelectedBg : Colors.transparent;
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: iconOnly ? 6.0 : 9.0,
@@ -208,10 +207,10 @@ class _RailItem extends StatelessWidget {
         message: iconOnly ? item.label : '',
         child: Material(
           color: bg,
-          borderRadius: BorderRadius.circular(PiTokens.radiusRail),
+          borderRadius: BorderRadius.circular(t.railRadius),
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(PiTokens.radiusRail),
+            borderRadius: BorderRadius.circular(t.railRadius),
             child: SizedBox(
               height: iconOnly ? 44.0 : 52.0,
               child: (iconOnly || compact)
@@ -243,14 +242,13 @@ class PiBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return Container(
-      height: 58 + (bottomInset > 0 ? bottomInset : 8),
+    return PiPaneSurface(
+      color: t.bgSide,
+      border: Border(top: BorderSide(color: t.border)),
       padding: EdgeInsets.only(bottom: bottomInset > 0 ? bottomInset : 8),
-      decoration: BoxDecoration(
-        color: t.bgSide,
-        border: Border(top: BorderSide(color: t.border)),
-      ),
-      child: Row(
+      child: SizedBox(
+        height: 58,
+        child: Row(
         children: [
           for (var i = 0; i < piNavItems.length; i++)
             Expanded(
@@ -262,9 +260,7 @@ class PiBottomNav extends StatelessWidget {
                     Icon(
                       i == index ? piNavItems[i].selectedIcon : piNavItems[i].icon,
                       size: 20,
-                      color: i == index
-                          ? (t.isWarm ? t.accentStrong : t.text)
-                          : t.text3,
+                      color: i == index ? t.navSelectedFg : t.text3,
                     ),
                     const SizedBox(height: 3),
                     Text(
@@ -273,7 +269,7 @@ class PiBottomNav extends StatelessWidget {
                         t,
                         size: 10,
                         color: i == index
-                            ? (t.isWarm ? t.accentStrong : t.text)
+                            ? t.navSelectedFg
                             : t.text3,
                       ),
                     ),
@@ -291,6 +287,7 @@ class PiBottomNav extends StatelessWidget {
               ),
             ),
         ],
+        ),
       ),
     );
   }

@@ -15,8 +15,8 @@ class PiLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
-    final bg = t.isWarm ? t.accent : t.bgBubble;
-    final fg = t.isWarm ? Colors.white : t.text;
+    final bg = t.brandBg;
+    final fg = t.brandFg;
     return Container(
       width: size,
       height: size,
@@ -140,15 +140,15 @@ class PiChip extends StatelessWidget {
         constraints: BoxConstraints(maxWidth: maxWidth ?? double.infinity),
         child: Material(
           color: selected ? t.bgSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(PiTokens.radiusChip),
+          borderRadius: BorderRadius.circular(t.chipRadius),
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(PiTokens.radiusChip),
+            borderRadius: BorderRadius.circular(t.chipRadius),
             child: Container(
               height: height,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(PiTokens.radiusChip),
+                borderRadius: BorderRadius.circular(t.chipRadius),
                 border: Border.all(
                   color: selected ? t.borderStrong : t.border,
                   width: 1,
@@ -239,25 +239,29 @@ class PiCard extends StatelessWidget {
     this.padding = const EdgeInsets.all(12),
     this.color,
     this.borderColor,
-    this.radius = PiTokens.radiusCard,
+    this.radius,
     this.shadow = true,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final Color? color, borderColor;
-  final double radius;
+  final double? radius;
   final bool shadow;
 
   @override
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
+    final r = radius ?? t.cardRadius;
     return Container(
       padding: padding,
       decoration: BoxDecoration(
         color: color ?? t.bgRaised,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: borderColor ?? t.border),
+        borderRadius: BorderRadius.circular(r),
+        border: Border.all(
+          color: borderColor ?? t.border,
+          width: borderColor == null ? t.cardBorderWidth : 1,
+        ),
         boxShadow: shadow ? t.shadow : null,
       ),
       child: child,
@@ -290,32 +294,45 @@ class PiPrimaryButton extends StatelessWidget {
     final t = PiTokens.of(context);
     final bg = danger ? t.errText : t.btn;
     final fg = danger ? Colors.white : t.btnText;
+    final List<Color>? grad =
+        (!danger && t.btnGradient != null && t.btnGradient!.isNotEmpty) ? t.btnGradient : null;
     final child = Material(
-      color: onTap == null ? bg.withValues(alpha: .45) : bg,
-      borderRadius: BorderRadius.circular(PiTokens.radiusBtn),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(PiTokens.radiusBtn),
-        child: Container(
-          height: height,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
-          child: Row(
-            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[Icon(icon, size: 15, color: fg), const SizedBox(width: 6)],
-              // ISSUE-064：label 必须是 Flexible。平板四栏的引擎面板只有 296dp
-              // （内宽 240dp），而自检/安装回执会被塞进按钮文案——失败时是
-              // 「自检失败：<friendlyError 首行>」这种 500dp 级长串，定宽 Row
-              // 里必然 RenderFlex overflow（黄黑条）。省略号截断即可。
-              Flexible(
-                child: Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: piText(t, size: fontSize, weight: FontWeight.w600, color: fg)),
-              ),
-            ],
+      color: Colors.transparent,
+      borderRadius: t.btnBorderRadius,
+      child: Ink(
+        decoration: BoxDecoration(
+          color: grad == null ? (onTap == null ? bg.withValues(alpha: .45) : bg) : null,
+          gradient: grad == null ? null : LinearGradient(colors: grad),
+          borderRadius: t.btnBorderRadius,
+          border: t.cardBorderWidth > 1.2
+              ? Border.all(color: t.border, width: t.cardBorderWidth)
+              : null,
+          boxShadow: t.btnShadow.isEmpty ? null : t.btnShadow,
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: t.btnBorderRadius,
+          child: Container(
+            height: height,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            child: Row(
+              mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icon != null) ...[Icon(icon, size: 15, color: fg), const SizedBox(width: 6)],
+                // ISSUE-064：label 必须是 Flexible。平板四栏的引擎面板只有 296dp
+                // （内宽 240dp），而自检/安装回执会被塞进按钮文案——失败时是
+                // 「自检失败：<friendlyError 首行>」这种 500dp 级长串，定宽 Row
+                // 里必然 RenderFlex overflow（黄黑条）。省略号截断即可。
+                Flexible(
+                  child: Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: piText(t, size: fontSize, weight: FontWeight.w600, color: fg)),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -349,15 +366,15 @@ class PiGhostButton extends StatelessWidget {
     final fg = danger ? t.errText : t.text;
     final child = Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(PiTokens.radiusBtn),
+      borderRadius: BorderRadius.circular(t.btnRadius),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(PiTokens.radiusBtn),
+        borderRadius: BorderRadius.circular(t.btnRadius),
         child: Container(
           height: height,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(PiTokens.radiusBtn),
+            borderRadius: BorderRadius.circular(t.btnRadius),
             border: Border.all(color: danger ? t.errBorder : t.borderStrong),
           ),
           alignment: Alignment.center,
@@ -470,9 +487,7 @@ class PiSegmented<T> extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: o.value == value
-                      ? (t.isWarm ? t.accentSoft : t.bgBubble)
-                      : Colors.transparent,
+                  color: o.value == value ? t.segSelectedBg : Colors.transparent,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -480,9 +495,7 @@ class PiSegmented<T> extends StatelessWidget {
                   style: piText(
                     t,
                     size: 11.5,
-                    color: o.value == value
-                        ? (t.isWarm ? t.accentStrong : t.text)
-                        : t.text2,
+                    color: o.value == value ? t.segSelectedFg : t.text2,
                     weight: o.value == value ? FontWeight.w600 : FontWeight.w400,
                   ),
                 ),

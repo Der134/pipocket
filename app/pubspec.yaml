@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.1.10+122
+version: 1.1.11+123
 
 environment:
   sdk: ^3.13.4
@@ -85,6 +85,50 @@ flutter:
         - asset: assets/fonts/JetBrainsMono-Regular.ttf
         - asset: assets/fonts/JetBrainsMono-SemiBold.ttf
           weight: 600
+    # ── 22 套主题字体资产（OFL，许可文本 assets/fonts/OFL-*.txt；来源 google/fonts）──
+    # 可变字体只注册一份；中文由 fallback 链落到 NotoSansSC / NotoSerifSC。
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-VF.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-VF.ttf
+    - family: SpaceGrotesk
+      fonts:
+        - asset: assets/fonts/SpaceGrotesk-VF.ttf
+    - family: Orbitron
+      fonts:
+        - asset: assets/fonts/Orbitron-VF.ttf
+    - family: Syne
+      fonts:
+        - asset: assets/fonts/Syne-VF.ttf
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit-VF.ttf
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope-VF.ttf
+    - family: Cinzel
+      fonts:
+        - asset: assets/fonts/Cinzel-VF.ttf
+    - family: Newsreader
+      fonts:
+        - asset: assets/fonts/Newsreader-VF.ttf
+    - family: Righteous
+      fonts:
+        - asset: assets/fonts/Righteous-Regular.ttf
+    - family: VT323
+      fonts:
+        - asset: assets/fonts/VT323-Regular.ttf
+    - family: IBMPlexMono
+      fonts:
+        - asset: assets/fonts/IBMPlexMono-Regular.ttf
+        - asset: assets/fonts/IBMPlexMono-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/IBMPlexMono-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/IBMPlexMono-Bold.ttf
+          weight: 700
 
   # To add assets to your application, add an assets section, like this:
   # assets:

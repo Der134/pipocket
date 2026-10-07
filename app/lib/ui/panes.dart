@@ -7,6 +7,7 @@ import '../chat_page.dart';
 import '../theme.dart';
 import 'engine_page.dart';
 import 'sessions_page.dart';
+import 'theme_effects.dart';
 
 class WideChatRow extends StatelessWidget {
   const WideChatRow({super.key, required this.chatKey});
@@ -19,22 +20,16 @@ class WideChatRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
     return Row(children: [
-      Container(
-        width: 272,
-        decoration: BoxDecoration(
-          color: t.bgSide,
-          border: Border(right: BorderSide(color: t.border)),
-        ),
-        child: const SessionsPane(),
+      PiPaneSurface(
+        color: t.bgSide,
+        border: Border(right: BorderSide(color: t.border)),
+        child: const SizedBox(width: 272, child: SessionsPane()),
       ),
       Expanded(child: ChatPage(key: chatKey)),
-      Container(
-        width: 296,
-        decoration: BoxDecoration(
-          color: t.bgPanel,
-          border: Border(left: BorderSide(color: t.border)),
-        ),
-        child: const EnginePane(),
+      PiPaneSurface(
+        color: t.bgPanel,
+        border: Border(left: BorderSide(color: t.border)),
+        child: const SizedBox(width: 296, child: EnginePane()),
       ),
     ]);
   }

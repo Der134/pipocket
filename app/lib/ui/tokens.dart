@@ -1,21 +1,19 @@
-/// PiPocket 设计 token 体系（UI 重构 v2）。
+/// PiPocket 设计 token 体系（UI 重构 v3）：22 套主题，运行时可切换。
 ///
-/// 两套风格 × 两档亮度，共 4 个 token 实例：
-/// - [PiTokens.warmLight] / [PiTokens.warmDark]：方案 B（Claude Code 暖色），PiPoC 默认
-/// - [PiTokens.coolDark] / [PiTokens.coolLight]：方案 A（ChatGPT/Codex 深色），PiPoG 默认
-///
-/// 数值来源：pipocket-ui-redesign《双风格规格书》§3.1/§4.1 与 HTML 原型；
-/// B 深色与 A 浅色为派生变体（设计稿未提供，按同一 token 结构补齐）。
+/// - 主题规格（纯数据）在 [theme_specs.dart]（`UI-Design-Gemini/` 22 篇 + 主索引 + 画廊 CSS）；
+/// - [PiTokens] 是规格的 Flutter 投影（ThemeExtension），承载全部语义槽位；
+/// - 官方 PiPoC(21) / PiPoG(22) 保留浅/深双变体（`spec.brightnessVariants`），
+///   其余 20 套按其设计固有亮度固定（见 `theme_specs.dart` 的取值裁决说明）。
 library;
 
 import 'package:flutter/material.dart';
 
+import 'theme_specs.dart';
+
 export '../layout_breakpoints.dart' show PiDensity, resolveDensity;
+export 'theme_specs.dart';
 
-/// 应用风格（由构建 flavor 决定默认值，可在设置里切换）。
-enum PiStyle { warm, cool }
-
-/// 字体族常量。
+/// 字体族常量（三族随 APK 内置，不为 22 套主题额外引入字体资产）。
 class PiFont {
   static const sans = 'NotoSansSC';
   static const serif = 'NotoSerifSC';
@@ -23,9 +21,14 @@ class PiFont {
   static const sansFallback = ['Roboto', 'sans-serif'];
   static const serifFallback = ['serif'];
   static const monoFallback = ['monospace'];
+
+  /// 新增拉丁字体资产（OFL）缺中文字形时的 fallback 链（见 pubspec 字体注册）。
+  static const sansFallbackLatin = ['NotoSansSC', 'Roboto', 'sans-serif'];
+  static const serifFallbackLatin = ['NotoSerifSC', 'serif'];
+  static const monoFallbackLatin = ['JetBrainsMono', 'NotoSansSC', 'monospace'];
 }
 
-/// 语法高亮色板（代码块用，亮色主题内嵌深色 / 深色主题内嵌更深）。
+/// 语法高亮色板（代码块用）。
 class PiSyntax {
   const PiSyntax({
     required this.keyword,
@@ -66,6 +69,17 @@ class PiSyntax {
     comment: Color(0xFF008000),
   );
 
+  /// 霓虹暗底（09 OLED / 14 Dense / 17 Vaporwave / 18 Aurora）。
+  static const neonDark = PiSyntax(
+    keyword: Color(0xFFFF71CE),
+    string: Color(0xFF05FFA1),
+    fn: Color(0xFF00E5FF),
+    cls: Color(0xFFFFD166),
+    num: Color(0xFFB967FF),
+    prop: Color(0xFF7DD3FC),
+    comment: Color(0xFF6E7681),
+  );
+
   PiSyntax lerp(PiSyntax other, double t) => PiSyntax(
         keyword: Color.lerp(keyword, other.keyword, t)!,
         string: Color.lerp(string, other.string, t)!,
@@ -77,11 +91,11 @@ class PiSyntax {
       );
 }
 
-/// 设计 token。字段语义见规格书 §3.1 / §4.1。
+/// 设计 token：一套主题在当前亮度下的完整投影。
 @immutable
 class PiTokens extends ThemeExtension<PiTokens> {
   const PiTokens({
-    required this.style,
+    required this.spec,
     required this.dark,
     required this.bg,
     required this.bgSide,
@@ -113,11 +127,14 @@ class PiTokens extends ThemeExtension<PiTokens> {
     required this.inlineCodeText,
     required this.syntax,
     required this.shadow,
+    required this.shadowStrong,
+    required this.btnShadow,
+    required this.inputShadow,
     required this.radiusBubble,
     required this.radiusInput,
   });
 
-  final PiStyle style;
+  final PiThemeSpec spec;
   final bool dark;
 
   final Color bg, bgSide, bgPanel, bgRaised, bgBubble, bgInput, bgSoft;
@@ -131,188 +148,285 @@ class PiTokens extends ThemeExtension<PiTokens> {
   final Color inlineCodeText;
   final PiSyntax syntax;
   final List<BoxShadow> shadow;
+  final List<BoxShadow> shadowStrong;
+  final List<BoxShadow> btnShadow;
+  final List<BoxShadow> inputShadow;
   final double radiusBubble, radiusInput;
 
-  // 固定几何（两风格共用）。
-  static const radiusCard = 12.0;
-  static const radiusCode = 10.0;
-  static const radiusBtn = 10.0;
-  static const radiusRail = 12.0;
-  static const radiusChip = 999.0;
+  // ── 主题身份 ─────────────────────────────────────────────────────────
+  String get themeId => spec.id;
+  int get themeNum => spec.num;
+  bool get isOfficial => spec.official;
 
-  bool get isWarm => style == PiStyle.warm;
+  /// 兼容旧判断：官方暖白（PiPoC）视为 warm。
+  bool get isWarm => spec.id == 'pipoc';
   Color get onAccent => btnText;
 
-  // ── 方案 B · 暖色亮 ─────────────────────────────────────────────────
-  static const warmLight = PiTokens(
-    style: PiStyle.warm,
-    dark: false,
-    bg: Color(0xFFFAF9F5),
-    bgSide: Color(0xFFF0EEE6),
-    bgPanel: Color(0xFFF3F1E9),
-    bgRaised: Color(0xFFFFFFFF),
-    bgBubble: Color(0xFFFFFFFF),
-    bgInput: Color(0xFFFFFFFF),
-    bgSoft: Color(0xFFEAE5D8),
-    border: Color(0xFFE5E1D6),
-    borderStrong: Color(0xFFD6D1C2),
-    text: Color(0xFF1F1E1D),
-    text2: Color(0xFF6B6862),
-    text3: Color(0xFF98948B),
-    accent: Color(0xFFD97757),
-    accentStrong: Color(0xFFBC5639),
-    accentSoft: Color(0xFFF6E9E2),
-    ok: Color(0xFF4E7A54),
-    okSoft: Color(0xFFE9EFE4),
-    warn: Color(0xFFA9742F),
-    warnSoft: Color(0xFFF5EDDD),
-    errBg: Color(0xFFFAEDE7),
-    errBorder: Color(0xFFEAC9BB),
-    errText: Color(0xFFA64B32),
-    errBody: Color(0xFFBC7A62),
-    btn: Color(0xFFBC5639),
-    btnText: Color(0xFFFFFFFF),
-    codeBg: Color(0xFF262624),
-    codeHead: Color(0xFF30302C),
-    inlineCodeText: Color(0xFF8A4A2E),
-    syntax: PiSyntax.warmOnDark,
-    shadow: [
-      BoxShadow(color: Color(0x0D1F1E1D), blurRadius: 2, offset: Offset(0, 1)),
-      BoxShadow(color: Color(0x0F1F1E1D), blurRadius: 10, offset: Offset(0, 2)),
-    ],
-    radiusBubble: 16,
-    radiusInput: 24,
-  );
+  // ── 语义槽位（22 主题下取代 warm/cool 二分） ─────────────────────────
+  bool get titleSerif => spec.titleFont == PiFontRole.serif;
+  bool get titleMono => spec.titleFont == PiFontRole.mono;
+  bool get titleUpper => spec.titleUpper;
+  double? get titleLetterSpacing => spec.titleLetterSpacing;
+  bool get titleEmboss => spec.titleEmboss;
+  double get titleScale => spec.titleScale;
+  bool get bodyMono => spec.bodyFont == PiFontRole.mono;
 
-  // ── 方案 B · 暖色深（派生） ─────────────────────────────────────────
-  static const warmDark = PiTokens(
-    style: PiStyle.warm,
-    dark: true,
-    bg: Color(0xFF211F1C),
-    bgSide: Color(0xFF1A1917),
-    bgPanel: Color(0xFF24221F),
-    bgRaised: Color(0xFF2A2825),
-    bgBubble: Color(0xFF2A2825),
-    bgInput: Color(0xFF2A2825),
-    bgSoft: Color(0xFF33302B),
-    border: Color(0xFF3A3733),
-    borderStrong: Color(0xFF4A4640),
-    text: Color(0xFFECEAE4),
-    text2: Color(0xFFA8A49B),
-    text3: Color(0xFF7A766D),
-    accent: Color(0xFFD97757),
-    accentStrong: Color(0xFFE08A6D),
-    accentSoft: Color(0x2ED97757),
-    ok: Color(0xFF7FB98A),
-    okSoft: Color(0x404E7A54),
-    warn: Color(0xFFD9A45B),
-    warnSoft: Color(0x40A9742F),
-    errBg: Color(0xFF2E1F1A),
-    errBorder: Color(0xFF5A3A2E),
-    errText: Color(0xFFEDA48A),
-    errBody: Color(0xFFC98B84),
-    btn: Color(0xFFD97757),
-    btnText: Color(0xFFFFFFFF),
-    codeBg: Color(0xFF1A1917),
-    codeHead: Color(0xFF242220),
-    inlineCodeText: Color(0xFFE8A87C),
-    syntax: PiSyntax.warmOnDark,
-    shadow: [],
-    radiusBubble: 16,
-    radiusInput: 24,
-  );
+  /// 品牌块（π logo）：官方 PiPoG 为白底黑字，其余按强调色。
+  Color get brandBg => spec.id == 'pipog' ? const Color(0xFFFFFFFF) : accent;
+  Color get brandFg => spec.id == 'pipog' ? const Color(0xFF0D0D0D) : Color(spec.accentContrast);
 
-  // ── 方案 A · 冷灰深 ─────────────────────────────────────────────────
-  static const coolDark = PiTokens(
-    style: PiStyle.cool,
-    dark: true,
-    bg: Color(0xFF212121),
-    bgSide: Color(0xFF171717),
-    bgPanel: Color(0xFF1B1B1B),
-    bgRaised: Color(0xFF1E1E1E),
-    bgBubble: Color(0xFF2F2F2F),
-    bgInput: Color(0xFF303030),
-    bgSoft: Color(0xFF2A2A2A),
-    border: Color(0xFF2E2E2E),
-    borderStrong: Color(0xFF3A3A3A),
-    text: Color(0xFFECECEC),
-    text2: Color(0xFF9B9B9B),
-    text3: Color(0xFF6E6E6E),
-    accent: Color(0xFF2FB684),
-    accentStrong: Color(0xFF2FB684),
-    accentSoft: Color(0x1F10A37F),
-    ok: Color(0xFF2FB684),
-    okSoft: Color(0x1F10A37F),
-    warn: Color(0xFFE8B34B),
-    warnSoft: Color(0x24E8B34B),
-    errBg: Color(0xFF241717),
-    errBorder: Color(0xFF52302E),
-    errText: Color(0xFFF0A9A0),
-    errBody: Color(0xFFC98B84),
-    btn: Color(0xFFFFFFFF),
-    btnText: Color(0xFF0D0D0D),
-    codeBg: Color(0xFF0D0D0D),
-    codeHead: Color(0xFF1A1A1A),
-    inlineCodeText: Color(0xFFECECEC),
-    syntax: PiSyntax.vsDark,
-    shadow: [],
-    radiusBubble: 18,
-    radiusInput: 26,
-  );
+  /// 导航选中态（rail / bottom nav）。
+  Color get navSelectedBg => bgSoft;
+  Color get navSelectedFg => dark ? text : accentStrong;
 
-  // ── 方案 A · 冷灰浅（派生） ─────────────────────────────────────────
-  static const coolLight = PiTokens(
-    style: PiStyle.cool,
-    dark: false,
-    bg: Color(0xFFFAFAFA),
-    bgSide: Color(0xFFF0F0F0),
-    bgPanel: Color(0xFFF4F4F4),
-    bgRaised: Color(0xFFFFFFFF),
-    bgBubble: Color(0xFFECECEC),
-    bgInput: Color(0xFFFFFFFF),
-    bgSoft: Color(0xFFE8E8E8),
-    border: Color(0xFFE3E3E3),
-    borderStrong: Color(0xFFD0D0D0),
-    text: Color(0xFF1A1A1A),
-    text2: Color(0xFF6B6B6B),
-    text3: Color(0xFF9A9A9A),
-    accent: Color(0xFF10A37F),
-    accentStrong: Color(0xFF0E7A5F),
-    accentSoft: Color(0xFFE3F2ED),
-    ok: Color(0xFF1F8A5F),
-    okSoft: Color(0xFFE4F0EA),
-    warn: Color(0xFFB07D18),
-    warnSoft: Color(0xFFF7EFDC),
-    errBg: Color(0xFFFBEDEB),
-    errBorder: Color(0xFFE7C4BE),
-    errText: Color(0xFFA33B2E),
-    errBody: Color(0xFF8A554D),
-    btn: Color(0xFF1A1A1A),
-    btnText: Color(0xFFFFFFFF),
-    codeBg: Color(0xFFF6F6F6),
-    codeHead: Color(0xFFEEEEEE),
-    inlineCodeText: Color(0xFF1A1A1A),
-    syntax: PiSyntax.vsLight,
-    shadow: [
-      BoxShadow(color: Color(0x0F000000), blurRadius: 2, offset: Offset(0, 1)),
-      BoxShadow(color: Color(0x0A000000), blurRadius: 10, offset: Offset(0, 2)),
-    ],
-    radiusBubble: 18,
-    radiusInput: 26,
-  );
+  /// 分段控件选中态。
+  Color get segSelectedBg => dark ? bgBubble : accentSoft;
+  Color get segSelectedFg => dark ? text : accentStrong;
 
-  /// 按风格 + 亮度取 token。
-  static PiTokens resolve(PiStyle style, bool dark) {
-    if (style == PiStyle.warm) return dark ? warmDark : warmLight;
-    return dark ? coolDark : coolLight;
+  /// 列表选中项（会话列表）。
+  Color get listActiveBg => dark ? bgBubble : bgRaised;
+  BoxBorder? get listActiveBorder => dark
+      ? null
+      : Border(
+          left: BorderSide(color: accent, width: 3),
+          top: BorderSide(color: border),
+          right: BorderSide(color: border),
+          bottom: BorderSide(color: border),
+        );
+  List<BoxShadow> get listActiveShadow => dark ? const <BoxShadow>[] : shadow;
+
+  /// 搜索框等扁平输入容器的底色/阴影。
+  Color get fieldBg => dark ? bg : bgRaised;
+  List<BoxShadow> get fieldShadow => dark ? const <BoxShadow>[] : shadow;
+
+  /// 悬浮面板（命令补全条等）。
+  Color get floatBg => dark ? bgPanel : bgRaised;
+
+  /// 强调文本色（浅色主题用 accentStrong，深色主题用 text）。
+  Color get emphasisText => dark ? text : accentStrong;
+
+  /// 用户气泡（官方两套沿用 v2 观感；其余按各自主题规格的例外表）。
+  Color get userBubbleBg => switch (spec.id) {
+        'pipoc' || 'pipog' => bgRaised,
+        'glass' => const Color(0x2E00F2FE),
+        'oled' => Colors.transparent,
+        'neubrutalism' => Color(spec.alt1 ?? 0xFFC77DFF),
+        'organic' => Color(spec.alt2 ?? 0xFFC86D51),
+        'memphis' => Color(spec.alt2 ?? 0xFFFFD166),
+        'aurora' => const Color(0x337928CA),
+        'brutalism' => accent,
+        'skeuomorphic' => bgRaised,
+        'dense' => bgPanel,
+        _ => accent,
+      };
+
+  Color get userBubbleFg => switch (spec.id) {
+        'pipoc' || 'pipog' => text,
+        'glass' || 'oled' || 'aurora' => text,
+        'neubrutalism' || 'memphis' => const Color(0xFF1A1A1A),
+        'organic' => Colors.white,
+        'brutalism' => Color(spec.accentContrast),
+        'skeuomorphic' => text,
+        _ => Color(spec.accentContrast),
+      };
+
+  BorderSide? get userBubbleBorder => switch (spec.id) {
+        'pipoc' => BorderSide(color: border),
+        'glass' => BorderSide(color: border, width: 1.5),
+        'oled' => const BorderSide(color: Color(0xFF00E5FF)),
+        'neubrutalism' => const BorderSide(color: Color(0xFF000000), width: 3),
+        'memphis' => const BorderSide(color: Color(0xFF000000), width: 2.5),
+        'brutalism' => const BorderSide(color: Color(0xFF000000), width: 2.5),
+        'dense' => BorderSide(color: border),
+        'story' => BorderSide(color: border),
+        'vaporwave' => const BorderSide(color: Color(0xFFFF71CE), width: 2),
+        'skeuomorphic' => BorderSide(color: spec.borderStrong > 0 ? borderStrong : border, width: 2),
+        _ => null,
+      };
+
+  List<BoxShadow> get userBubbleShadow => switch (spec.id) {
+        'pipoc' => shadow,
+        'neubrutalism' || 'memphis' => [const BoxShadow(color: Color(0xFF000000), offset: Offset(4, 4))],
+        'oled' => [BoxShadow(color: const Color(0xFF00FF66).withValues(alpha: .35), blurRadius: 8)],
+        'aurora' => [BoxShadow(color: const Color(0xFF7928CA).withValues(alpha: .35), blurRadius: 15)],
+        'skeuomorphic' => shadowStrong,
+        _ => const <BoxShadow>[],
+      };
+
+  /// 助手气泡（统一卡片底 + 可选描边）。
+  Color get aiBubbleBg => bgRaised;
+  Color get aiBubbleFg => text;
+  BorderSide? get aiBubbleBorder =>
+      spec.id == 'oled' ? const BorderSide(color: Color(0xFF1A2E26)) : BorderSide(color: border);
+
+  // ── 几何 ─────────────────────────────────────────────────────────────
+  double get cardRadius => spec.radiusCard;
+  double get btnRadius => spec.radiusBtn;
+  double get inputRadius => spec.radiusInput;
+  double get chipRadius => spec.radiusChip;
+  double get codeRadius => spec.radiusCode;
+  double get railRadius => spec.radiusCard * 0.66;
+  double get cardBorderWidth => spec.borderWidth;
+  double get cardBorderWidthStrong => spec.borderWidthStrong;
+
+  BorderRadius get cardBorderRadius => _radius(spec.radiusCard, spec.cardCorners);
+  BorderRadius get btnBorderRadius => _radius(spec.radiusBtn, spec.btnCorners);
+
+  static BorderRadius _radius(double uniform, List<double>? corners) {
+    if (corners == null || corners.length != 4) return BorderRadius.circular(uniform);
+    return BorderRadius.only(
+      topLeft: Radius.circular(corners[0]),
+      topRight: Radius.circular(corners[1]),
+      bottomRight: Radius.circular(corners[2]),
+      bottomLeft: Radius.circular(corners[3]),
+    );
+  }
+
+  // ── 背景与特效 ───────────────────────────────────────────────────────
+  double? get backdropBlur => spec.backdropBlur;
+  PiMotif get motif => spec.motif;
+  PiMotif? get motif2 => spec.motif2;
+  List<Color>? get canvasGradient =>
+      spec.bgGradient?.map((int v) => Color(v)).toList(growable: false);
+  List<Color>? get heroGradient =>
+      spec.heroGradient?.map((int v) => Color(v)).toList(growable: false);
+  Color? get glowColor => spec.glowColor == null ? null : Color(spec.glowColor!);
+
+  // ── 按钮 ─────────────────────────────────────────────────────────────
+  PiButtonStyle get btnStyle => spec.btnStyle;
+  List<Color>? get btnGradient => spec.btnGradient?.map((int v) => Color(v)).toList(growable: false);
+
+  // ── 解析 ─────────────────────────────────────────────────────────────
+
+  /// 默认主题（官方 PiPoC 浅色）。
+  static PiTokens get fallback => fromSpec(piThemeSpecById('pipoc')!, false);
+
+  static final Map<String, PiTokens> _cache = <String, PiTokens>{};
+
+  /// 按主题 id + 亮度解析（官方两套有双变体；其余固定亮度）。
+  static PiTokens resolve(String themeId, bool dark) {
+    final String key = '$themeId/${dark ? 'd' : 'l'}';
+    return _cache.putIfAbsent(key, () {
+      final PiThemeSpec base = piThemeSpecById(themeId) ?? piThemeSpecById('pipoc')!;
+      return fromSpec(base, dark);
+    });
   }
 
   static PiTokens of(BuildContext context) =>
-      Theme.of(context).extension<PiTokens>() ?? warmLight;
+      Theme.of(context).extension<PiTokens>() ?? fallback;
+
+  /// 规格 → tokens。官方双变体走 [_Override] 覆盖（值来自 v2 的 warmDark / coolLight）。
+  static PiTokens fromSpec(PiThemeSpec spec, bool dark) {
+    final _Override? ov = _variantOverride(spec, dark);
+    final bool effectiveDark = dark;
+    final Color accent = Color(ov?.accent ?? spec.accent);
+    final Color accentStrong = Color(ov?.accentStrong ?? spec.accentStrong);
+    final Color accentSoft = Color(ov?.accentSoft ?? spec.accentSoft);
+    final Color border = Color(ov?.border ?? spec.border);
+    final Color borderStrong = Color(ov?.borderStrong ?? spec.borderStrong);
+    final Color ok = Color(ov?.ok ?? spec.ok);
+    final Color warn = Color(ov?.warn ?? spec.warn);
+    final Color errBg = Color(ov?.errBg ?? spec.errorSoft);
+    final int errTextInt = ov?.errText ?? spec.error;
+    final Color errText = Color(errTextInt);
+
+    // 官方按钮语义：PiPoC 深赤陶底白字 / PiPoG 白底黑字（规格 §二）。
+    final Color btn;
+    final Color btnText;
+    if (spec.id == 'pipoc') {
+      btn = Color(ov?.btn ?? spec.accentStrong);
+      btnText = const Color(0xFFFFFFFF);
+    } else if (spec.id == 'pipog') {
+      btn = const Color(0xFFFFFFFF);
+      btnText = const Color(0xFF0D0D0D);
+    } else {
+      btn = Color(ov?.btn ?? spec.accent);
+      btnText = Color(spec.accentContrast);
+    }
+
+    final PiSyntax syntax = switch (ov?.syntax ?? spec.syntax) {
+      PiSyntaxPreset.vsDark => PiSyntax.vsDark,
+      PiSyntaxPreset.warmOnDark => PiSyntax.warmOnDark,
+      PiSyntaxPreset.vsLight => PiSyntax.vsLight,
+      PiSyntaxPreset.neonDark => PiSyntax.neonDark,
+    };
+
+    return PiTokens(
+      spec: spec,
+      dark: effectiveDark,
+      bg: Color(ov?.canvas ?? spec.canvas),
+      bgSide: Color(ov?.pane ?? spec.pane),
+      bgPanel: Color(ov?.paneAlt ?? spec.paneAlt),
+      bgRaised: Color(ov?.card ?? spec.card),
+      bgBubble: Color(ov?.cardAlt ?? spec.cardAlt),
+      bgInput: Color(ov?.input ?? spec.input),
+      bgSoft: Color(ov?.soft ?? spec.soft),
+      border: border,
+      borderStrong: borderStrong,
+      text: Color(ov?.text ?? spec.text),
+      text2: Color(ov?.text2 ?? spec.text2),
+      text3: Color(ov?.text3 ?? spec.text3),
+      accent: accent,
+      accentStrong: accentStrong,
+      accentSoft: accentSoft,
+      ok: ok,
+      okSoft: ok.withValues(alpha: effectiveDark ? .22 : .13),
+      warn: warn,
+      warnSoft: warn.withValues(alpha: effectiveDark ? .22 : .13),
+      errBg: errBg,
+      errBorder: Color(ov?.errBorder ??
+          spec.errorBorder ??
+          _blendArgb(errTextInt, ov?.border ?? spec.border, .35)),
+      errText: errText,
+      errBody: Color(ov?.errBody ?? _blendArgb(errTextInt, ov?.text2 ?? spec.text2, .45)),
+      btn: btn,
+      btnText: btnText,
+      codeBg: Color(ov?.codeBg ??
+          spec.codeBg ??
+          (effectiveDark ? 0xFF0D0D0D : 0xFF262624)),
+      codeHead: Color(ov?.codeHead ??
+          spec.codeHead ??
+          (effectiveDark ? 0xFF1A1A1A : 0xFF30302C)),
+      inlineCodeText: Color(ov?.inlineCode ?? spec.inlineCode ?? (ov?.accentStrong ?? spec.accentStrong)),
+      syntax: syntax,
+      shadow: _shadows(spec.shadow),
+      shadowStrong: spec.shadowStrong.isEmpty ? _shadows(spec.shadow) : _shadows(spec.shadowStrong),
+      btnShadow: spec.btnShadow == null ? const <BoxShadow>[] : _shadows(spec.btnShadow!),
+      inputShadow: spec.inputShadow == null ? const <BoxShadow>[] : _shadows(spec.inputShadow!),
+      radiusBubble: spec.radiusBubble,
+      radiusInput: spec.radiusInput,
+    );
+  }
+
+  static List<BoxShadow> _shadows(List<PiShadowSpec> specs) => specs
+      .map((PiShadowSpec s) => BoxShadow(
+            color: Color(s.color),
+            offset: Offset(s.dx, s.dy),
+            blurRadius: s.blur,
+            spreadRadius: s.spread,
+          ))
+      .toList(growable: false);
+
+  /// ARGB 通道线性混合（避免依赖已废弃的 Color.value）。
+  static int _blendArgb(int a, int b, double t) {
+    int ch(int shift) {
+      final double v = ((a >> shift) & 0xFF) * (1 - t) + ((b >> shift) & 0xFF) * t;
+      return v.round().clamp(0, 255);
+    }
+
+    return 0xFF000000 | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+  }
+
+  static _Override? _variantOverride(PiThemeSpec spec, bool dark) {
+    if (!spec.brightnessVariants) return null;
+    if (spec.id == 'pipoc' && dark) return _pipocDark;
+    if (spec.id == 'pipog' && !dark) return _pipogLight;
+    return null;
+  }
 
   @override
   PiTokens copyWith({
-    PiStyle? style,
+    PiThemeSpec? spec,
     bool? dark,
     Color? bg,
     Color? bgSide,
@@ -344,11 +458,14 @@ class PiTokens extends ThemeExtension<PiTokens> {
     Color? inlineCodeText,
     PiSyntax? syntax,
     List<BoxShadow>? shadow,
+    List<BoxShadow>? shadowStrong,
+    List<BoxShadow>? btnShadow,
+    List<BoxShadow>? inputShadow,
     double? radiusBubble,
     double? radiusInput,
   }) =>
       PiTokens(
-        style: style ?? this.style,
+        spec: spec ?? this.spec,
         dark: dark ?? this.dark,
         bg: bg ?? this.bg,
         bgSide: bgSide ?? this.bgSide,
@@ -380,6 +497,9 @@ class PiTokens extends ThemeExtension<PiTokens> {
         inlineCodeText: inlineCodeText ?? this.inlineCodeText,
         syntax: syntax ?? this.syntax,
         shadow: shadow ?? this.shadow,
+        shadowStrong: shadowStrong ?? this.shadowStrong,
+        btnShadow: btnShadow ?? this.btnShadow,
+        inputShadow: inputShadow ?? this.inputShadow,
         radiusBubble: radiusBubble ?? this.radiusBubble,
         radiusInput: radiusInput ?? this.radiusInput,
       );
@@ -388,43 +508,149 @@ class PiTokens extends ThemeExtension<PiTokens> {
   PiTokens lerp(covariant PiTokens? other, double t) {
     if (other == null) return this;
     Color c(Color a, Color b) => Color.lerp(a, b, t)!;
+    // 不同主题之间直接切换（不做插值），同一主题双变体才插值。
+    final bool sameTheme = spec.id == other.spec.id;
+    final PiThemeSpec targetSpec = t < 0.5 ? spec : other.spec;
     return PiTokens(
-      style: t < 0.5 ? style : other.style,
+      spec: targetSpec,
       dark: t < 0.5 ? dark : other.dark,
-      bg: c(bg, other.bg),
-      bgSide: c(bgSide, other.bgSide),
-      bgPanel: c(bgPanel, other.bgPanel),
-      bgRaised: c(bgRaised, other.bgRaised),
-      bgBubble: c(bgBubble, other.bgBubble),
-      bgInput: c(bgInput, other.bgInput),
-      bgSoft: c(bgSoft, other.bgSoft),
-      border: c(border, other.border),
-      borderStrong: c(borderStrong, other.borderStrong),
-      text: c(text, other.text),
-      text2: c(text2, other.text2),
-      text3: c(text3, other.text3),
-      accent: c(accent, other.accent),
-      accentStrong: c(accentStrong, other.accentStrong),
-      accentSoft: c(accentSoft, other.accentSoft),
-      ok: c(ok, other.ok),
-      okSoft: c(okSoft, other.okSoft),
-      warn: c(warn, other.warn),
-      warnSoft: c(warnSoft, other.warnSoft),
-      errBg: c(errBg, other.errBg),
-      errBorder: c(errBorder, other.errBorder),
-      errText: c(errText, other.errText),
-      errBody: c(errBody, other.errBody),
-      btn: c(btn, other.btn),
-      btnText: c(btnText, other.btnText),
-      codeBg: c(codeBg, other.codeBg),
-      codeHead: c(codeHead, other.codeHead),
-      inlineCodeText: c(inlineCodeText, other.inlineCodeText),
-      syntax: syntax.lerp(other.syntax, t),
-      shadow: t < 0.5 ? shadow : other.shadow,
-      radiusBubble: radiusBubble + (other.radiusBubble - radiusBubble) * t,
-      radiusInput: radiusInput + (other.radiusInput - radiusInput) * t,
+      bg: sameTheme ? c(bg, other.bg) : (t < 0.5 ? bg : other.bg),
+      bgSide: sameTheme ? c(bgSide, other.bgSide) : (t < 0.5 ? bgSide : other.bgSide),
+      bgPanel: sameTheme ? c(bgPanel, other.bgPanel) : (t < 0.5 ? bgPanel : other.bgPanel),
+      bgRaised: sameTheme ? c(bgRaised, other.bgRaised) : (t < 0.5 ? bgRaised : other.bgRaised),
+      bgBubble: sameTheme ? c(bgBubble, other.bgBubble) : (t < 0.5 ? bgBubble : other.bgBubble),
+      bgInput: sameTheme ? c(bgInput, other.bgInput) : (t < 0.5 ? bgInput : other.bgInput),
+      bgSoft: sameTheme ? c(bgSoft, other.bgSoft) : (t < 0.5 ? bgSoft : other.bgSoft),
+      border: sameTheme ? c(border, other.border) : (t < 0.5 ? border : other.border),
+      borderStrong: sameTheme ? c(borderStrong, other.borderStrong) : (t < 0.5 ? borderStrong : other.borderStrong),
+      text: sameTheme ? c(text, other.text) : (t < 0.5 ? text : other.text),
+      text2: sameTheme ? c(text2, other.text2) : (t < 0.5 ? text2 : other.text2),
+      text3: sameTheme ? c(text3, other.text3) : (t < 0.5 ? text3 : other.text3),
+      accent: sameTheme ? c(accent, other.accent) : (t < 0.5 ? accent : other.accent),
+      accentStrong: sameTheme ? c(accentStrong, other.accentStrong) : (t < 0.5 ? accentStrong : other.accentStrong),
+      accentSoft: sameTheme ? c(accentSoft, other.accentSoft) : (t < 0.5 ? accentSoft : other.accentSoft),
+      ok: sameTheme ? c(ok, other.ok) : (t < 0.5 ? ok : other.ok),
+      okSoft: sameTheme ? c(okSoft, other.okSoft) : (t < 0.5 ? okSoft : other.okSoft),
+      warn: sameTheme ? c(warn, other.warn) : (t < 0.5 ? warn : other.warn),
+      warnSoft: sameTheme ? c(warnSoft, other.warnSoft) : (t < 0.5 ? warnSoft : other.warnSoft),
+      errBg: sameTheme ? c(errBg, other.errBg) : (t < 0.5 ? errBg : other.errBg),
+      errBorder: sameTheme ? c(errBorder, other.errBorder) : (t < 0.5 ? errBorder : other.errBorder),
+      errText: sameTheme ? c(errText, other.errText) : (t < 0.5 ? errText : other.errText),
+      errBody: sameTheme ? c(errBody, other.errBody) : (t < 0.5 ? errBody : other.errBody),
+      btn: sameTheme ? c(btn, other.btn) : (t < 0.5 ? btn : other.btn),
+      btnText: sameTheme ? c(btnText, other.btnText) : (t < 0.5 ? btnText : other.btnText),
+      codeBg: sameTheme ? c(codeBg, other.codeBg) : (t < 0.5 ? codeBg : other.codeBg),
+      codeHead: sameTheme ? c(codeHead, other.codeHead) : (t < 0.5 ? codeHead : other.codeHead),
+      inlineCodeText:
+          sameTheme ? c(inlineCodeText, other.inlineCodeText) : (t < 0.5 ? inlineCodeText : other.inlineCodeText),
+      syntax: sameTheme ? syntax.lerp(other.syntax, t) : (t < 0.5 ? syntax : other.syntax),
+      shadow: sameTheme ? (t < 0.5 ? shadow : other.shadow) : (t < 0.5 ? shadow : other.shadow),
+      shadowStrong: t < 0.5 ? shadowStrong : other.shadowStrong,
+      btnShadow: t < 0.5 ? btnShadow : other.btnShadow,
+      inputShadow: t < 0.5 ? inputShadow : other.inputShadow,
+      radiusBubble: sameTheme
+          ? radiusBubble + (other.radiusBubble - radiusBubble) * t
+          : (t < 0.5 ? radiusBubble : other.radiusBubble),
+      radiusInput: sameTheme
+          ? radiusInput + (other.radiusInput - radiusInput) * t
+          : (t < 0.5 ? radiusInput : other.radiusInput),
     );
   }
 }
 
+/// 官方双变体覆盖（v2 的 warmDark / coolLight 值，仅官方两套使用）。
+class _Override {
+  const _Override({
+    this.canvas,
+    this.pane,
+    this.paneAlt,
+    this.card,
+    this.cardAlt,
+    this.input,
+    this.soft,
+    this.text,
+    this.text2,
+    this.text3,
+    this.accent,
+    this.accentStrong,
+    this.accentSoft,
+    this.border,
+    this.borderStrong,
+    this.ok,
+    this.warn,
+    this.errBg,
+    this.errBorder,
+    this.errText,
+    this.errBody,
+    this.btn,
+    this.codeBg,
+    this.codeHead,
+    this.inlineCode,
+    this.syntax,
+  });
+  final int? canvas, pane, paneAlt, card, cardAlt, input, soft;
+  final int? text, text2, text3;
+  final int? accent, accentStrong, accentSoft, border, borderStrong;
+  final int? ok, warn, errBg, errBorder, errText, errBody, btn;
+  final int? codeBg, codeHead, inlineCode;
+  final PiSyntaxPreset? syntax;
+}
 
+/// 21 PiPoC 深色变体（派生，v2 warmDark）。
+const _Override _pipocDark = _Override(
+  canvas: 0xFF211F1C,
+  pane: 0xFF1A1917,
+  paneAlt: 0xFF24221F,
+  card: 0xFF2A2825,
+  cardAlt: 0xFF2A2825,
+  input: 0xFF2A2825,
+  soft: 0xFF33302B,
+  text: 0xFFECEAE4,
+  text2: 0xFFA8A49B,
+  text3: 0xFF7A766D,
+  accent: 0xFFD97757,
+  accentStrong: 0xFFE08A6D,
+  accentSoft: 0x2ED97757,
+  border: 0xFF3A3733,
+  borderStrong: 0xFF4A4640,
+  ok: 0xFF7FB98A,
+  warn: 0xFFD9A45B,
+  errBg: 0xFF2E1F1A,
+  errBorder: 0xFF5A3A2E,
+  errText: 0xFFEDA48A,
+  errBody: 0xFFC98B84,
+  btn: 0xFFD97757,
+  codeBg: 0xFF1A1917,
+  codeHead: 0xFF242220,
+  inlineCode: 0xFFE8A87C,
+);
+
+/// 22 PiPoG 浅色变体（派生，v2 coolLight）。
+const _Override _pipogLight = _Override(
+  canvas: 0xFFFAFAFA,
+  pane: 0xFFF0F0F0,
+  paneAlt: 0xFFF4F4F4,
+  card: 0xFFFFFFFF,
+  cardAlt: 0xFFECECEC,
+  input: 0xFFFFFFFF,
+  soft: 0xFFE8E8E8,
+  text: 0xFF1A1A1A,
+  text2: 0xFF6B6B6B,
+  text3: 0xFF9A9A9A,
+  accent: 0xFF10A37F,
+  accentStrong: 0xFF0E7A5F,
+  accentSoft: 0xFFE3F2ED,
+  border: 0xFFE3E3E3,
+  borderStrong: 0xFFD0D0D0,
+  ok: 0xFF1F8A5F,
+  warn: 0xFFB07D18,
+  errBg: 0xFFFBEDEB,
+  errBorder: 0xFFE7C4BE,
+  errText: 0xFFA33B2E,
+  errBody: 0xFF8A554D,
+  btn: 0xFF1A1A1A,
+  codeBg: 0xFFF6F6F6,
+  codeHead: 0xFFEEEEEE,
+  inlineCode: 0xFF1A1A1A,
+  syntax: PiSyntaxPreset.vsLight,
+);
