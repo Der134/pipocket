@@ -441,13 +441,16 @@ class _ChatPageState extends State<ChatPage>
       final cu = d['contextUsage'] as Map<String, dynamic>?;
       // 实测修正（ISSUE-018 复测）：percent 已是百分数单位（如 0.15 = 0.15%），
       // 进度条需要 0~1 小数，这里换算（占位时置 null，整条不消失，ISSUE-060）。
-      final rawPct = (cu?['percent'] as num?)?.toDouble();
+      // ISSUE-079：pi 1.0.4 移除 contextUsage ⇒ 由 tokens/contextWindow 折算。
+      final rawPct = await _svc.percentFromStats(d);
+      final tokObj = d['tokens'] as Map<String, dynamic>?;
+      final tokens = (cu?['tokens'] as num?)?.toInt() ?? (tokObj?['total'] as num?)?.toInt();
       setState(() {
         _ctxPercent = rawPct == null ? null : (rawPct / 100).clamp(0.0, 1.0);
         _costText = d['cost'] == null ? '—' : '\$${(d['cost'] as num).toStringAsFixed(2)}';
         _countText = d['totalMessages'] == null ? '—' : '${d['totalMessages']} 条';
       });
-      return (cu?['tokens'] as num?)?.toInt();
+      return tokens;
     } catch (_) {
       return null;
     }
@@ -584,7 +587,11 @@ class _ChatPageState extends State<ChatPage>
     _scrollDown();
     final sw = Stopwatch()..start();
     try {
-      await _svc.rpc({'type': 'prompt', 'message': text});
+      final r = await _svc.rpc({'type': 'prompt', 'message': text});
+      if (_handledNoRun(r)) {
+        if (mounted) setState(() => _streaming = false);
+        return;
+      }
       sw.stop();
       final secs = sw.elapsedMilliseconds / 1000;
       // F3 同源：写共享 notifier 让引擎页 hero 即时刷新；赋同值不通知，本地也同步一次。
@@ -811,11 +818,18 @@ class _ChatPageState extends State<ChatPage>
     _clearPending();
     _scrollDown();
     try {
-      await _svc.rpc({
+      final r = await _svc.rpc({
         'type': 'prompt',
         'message': composed.message,
         if (images.isNotEmpty) 'images': images,
       });
+      // ISSUE-079（pi 1.0.4）：disposition=handled ⇒ 输入被扩展命令/处理器消费，**本轮不起 run**，
+      // 不能等 agent_settled（永不到来，UI 会一直转圈）。见 1.0.4 rpc-client.js 注释。
+      if (_handledNoRun(r) && mounted) {
+        setState(() => _streaming = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('该输入已由扩展处理（本轮不调用模型）')));
+      }
     } catch (e) {
       setState(() => _streaming = false);
       if (mounted) {
@@ -823,6 +837,11 @@ class _ChatPageState extends State<ChatPage>
       }
     }
   }
+
+  /// ISSUE-079：pi 1.0.4 的 `prompt`/`steer`/`follow_up` 响应带 `data.disposition`；
+  /// `handled` = 被扩展命令/处理器消费、不会起 run ⇒ 不得等 `agent_settled`。
+  static bool _handledNoRun(Map<String, dynamic> r) =>
+      (r['data'] as Map<String, dynamic>?)?['disposition'] == 'handled';
 
   // ── ISSUE-028：附件选取与清理 ─────────────────────────────────────────
 

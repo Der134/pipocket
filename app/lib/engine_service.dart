@@ -606,6 +606,28 @@ fi
     return r as Map<String, dynamic>;
   }
 
+  /// ISSUE-079（pi 1.0.4）：`get_session_stats` **不再返回 `contextUsage`**（只剩 `tokens`/`cost`）。
+  /// 这里统一折算百分数（0~100，与旧 `contextUsage.percent` 同口径）：优先旧字段，
+  /// 否则用 `tokens.total / get_state.model.contextWindow`；两者都取不到 ⇒ null（UI 显示占位，不猜）。
+  Future<double?> percentFromStats(Map<String, dynamic> stats) async {
+    try {
+      final cu = stats['contextUsage'] as Map<String, dynamic>?;
+      final raw = (cu?['percent'] as num?)?.toDouble();
+      if (raw != null) return raw;
+      final tokObj = stats['tokens'] as Map<String, dynamic>?;
+      final tokens = (cu?['tokens'] as num?)?.toInt() ?? (tokObj?['total'] as num?)?.toInt();
+      if (tokens == null) return null;
+      final st = await rpc({'type': 'get_state'});
+      final data = st['data'] as Map<String, dynamic>?;
+      final model = data?['model'] as Map<String, dynamic>?;
+      final cw = (model?['contextWindow'] as num?)?.toInt() ?? 0;
+      if (cw <= 0) return null;
+      return tokens / cw * 100;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 发出命令但**不同步等响应**：扩展命令（如带对话框的 /uidemo）的 response
   /// 要等所有对话框被用户答完才回来，同步 await 必然"超时"误报（OPPO 真机实测）。
   /// 响应到达后经 [onDone] 异步交付（含失败帧），调用方自行决定如何提示。

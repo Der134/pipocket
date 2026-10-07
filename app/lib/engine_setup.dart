@@ -247,9 +247,14 @@ class EngineSetup {
   static Future<void> _ensurePiHome() async {
     final home = await piHome();
     if (!home.existsSync()) home.createSync(recursive: true);
-    final models = await rootBundle.load('assets/engine/models-store.json');
-    await File('${home.path}/models-store.json')
-        .writeAsBytes(models.buffer.asUint8List(), flush: true);
+    // ISSUE-079（pi 1.0.4）：models-store 变成 **pi 自管的用户级商店**（首启写 `{}`，catalog 内嵌在 dist）。
+    // 旧实现每次启动都无条件覆盖 ⇒ 会把 pi 自己刷新出来的商店打回出厂快照。改为 write-if-missing：
+    // 全新装机仍有出厂种子（当前 = `{}`，与 1.0.4 首启一致），老装机不再被覆盖。
+    final models = File('${home.path}/models-store.json');
+    if (!models.existsSync()) {
+      final seed = await rootBundle.load('assets/engine/models-store.json');
+      await models.writeAsBytes(seed.buffer.asUint8List(), flush: true);
+    }
     final settings = File('${home.path}/settings.json');
     if (!settings.existsSync()) {
       final s = await rootBundle.loadString('assets/engine/settings.json');

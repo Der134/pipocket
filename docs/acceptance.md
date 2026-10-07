@@ -322,3 +322,18 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 5 | 字体资产 | ✅ | 11 族 OFL 字体入库（`app/assets/fonts/`，许可 `OFL-*.txt`）；真机抽检 04 Space Grotesk / 12 Newsreader / 13 Cinzel / 16 Righteous / 19 IBM Plex Mono 生效；中文走 Noto fallback 链 |
 | 6 | 运行时可切换与迁移 | ✅ | 选择器 22 套分组网格 + 官方双亮度；旧 `theme.style` 迁移（warm→21 / cool→22）；重启后持久化（平板实测） |
 | 7 | 未覆盖（如实） | ⚠️ | **手机侧（OPPO PMA110）按用户要求延后复验**（本轮仅平板）；逐主题**像素级还原不承诺**（按令牌级 + 签名特效验收，残余 TODO A11）；**MCP UI 未含**（阻塞 ISSUE-079，TODO A12） |
+
+## 13. v1.1.12 引擎换代与 MCP UI 验收（ISSUE-079 + ISSUE-080 / phase-88，2026-10-08）
+
+> 交付件：`releases/pipoc|pipog-v1.1.12-arm64-release.apk`（哈希/体积/资产三件套见 `releases/VERSIONS-v1.1.12.md`）。
+
+| # | 验收项 | 结果 | 证据 |
+|---|--------|------|------|
+| 1 | 引擎资产换代（0.87.1→1.0.4，assetVersion 6→7） | ✅ | `pi.tgz` 9,224,210 B sha256 `b031b801…36c8b`；解包 5,780 文件 / 45,162,991 B；`engine_manifest.json` = `{"assetVersion":7,"piVersion":"1.0.4"}` |
+| 2 | 本地 RPC 冒烟（无凭证探针） | ✅ | get_state / get_commands / get_available_models / thinking_levels / session_stats / entries / fork_messages / new_session / set_* 全返回合法 response；`switch_session.sessionPath`=成功；`set_model{provider,modelId}` 参数解析正确 |
+| 3 | App 侧适配（字段漂移 + 新语义） | ✅ | `percentFromStats()`（1.0.4 移除 `contextUsage`）；`_handledNoRun()`（`disposition=handled` 不死等 `agent_settled`）；`models-store.json` 改 write-if-missing + 种子 `{}` |
+| 4 | 真机换装链路（平板） | ✅ | 横幅「设备 6 / 内嵌 7」→「重装引擎资产」（进度「已解压 N 文件」）→ 横幅消失；**关于卡实时 `pi 1.0.4`**（内嵌 node 跑 `pi --version`） |
+| 5 | 1.0.4 真机功能回归 | ✅（部分） | prompt 往返 `ok104on104`；**bash 工具卡**（`echo hello-pocket-99` → ✓ + 输出回执）；流式渲染；会话列表/新建/切换路径可用 |
+| 6 | MCP UI 首版（ISSUE-080） | ✅（首版） | 设置「MCP 服务器」组 + 页面；`pi mcp list --json` 退出码 0；**UI 新增** `demo-ui`（卡片显示 codemode/全局/failed + 原始错误）；**UI 删除** → 空列表无残留；项目级 `.pi/mcp.json` 只读 |
+| 7 | 闸门 | ✅ | `dart analyze` 0 问题；`tools/run-logic-tests.ps1` **27/27**（新增 `mcp_config_test`）；双 flavor 构建 + 覆盖 `releases/` |
+| 8 | 未覆盖（如实） | ⚠️ | 手机侧延后；compact 回执 / 图片附件 / codemode 未在 1.0.4 复测；MCP 的 HTTP 新增与 OAuth 复制未真机验、进程级启停未接（TODO B11/B12） |

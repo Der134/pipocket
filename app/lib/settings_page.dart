@@ -15,6 +15,7 @@ import 'providers.dart';
 import 'settings_manager.dart';
 import 'shell_state.dart';
 import 'theme.dart';
+import 'ui/mcp_page.dart';
 import 'ui/primitives.dart';
 import 'ui/providers_page.dart';
 import 'ui/theme_picker.dart';
@@ -63,6 +64,7 @@ class _SettingsPageState extends State<SettingsPage> {
     (id: 'queue', title: '消息队列', section: '', cnt: '2'),
     (id: 'context', title: '上下文与信任', section: '', cnt: '3'),
     (id: 'extensions', title: '扩展与技能', section: '扩展与生态', cnt: '5'),
+    (id: 'mcp', title: 'MCP 服务器', section: '', cnt: ''),
     (id: 'ext', title: '扩展（启动）', section: '', cnt: ''),
     (id: 'providers', title: '供应商凭证', section: '', cnt: ''),
     (id: 'network', title: '网络', section: '体验与系统', cnt: '6'),
@@ -80,6 +82,7 @@ class _SettingsPageState extends State<SettingsPage> {
     '消息队列': 'queue',
     '上下文与信任': 'context',
     '扩展与技能': 'extensions',
+    'MCP 服务器': 'mcp',
     '扩展（重启引擎生效）': 'ext',
     '供应商凭证': 'providers',
     '网络': 'network',
@@ -996,6 +999,16 @@ class _SettingsPageState extends State<SettingsPage> {
           _note('上面三项按钮通过内嵌 node 执行 `pi install / remove / list`（ISSUE-023）。'
               '安装来源目前仅支持 npm 包名与本地路径（git 系列因沙盒无 git 不可用，见 ISSUE-047）；'
               '输出面板展示的是 pi 的原始 stdout/stderr，失败时原文即诊断依据。'),
+        ]),
+        _group('MCP 服务器', [
+          _valueRow('MCP 服务器（pi 1.0.4 内建）', '管理 →',
+              () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const McpPage())),
+              sub: '新增/删除 stdio 与 HTTP 服务器、暴露模式（codemode/deferred/direct/hidden）、'
+                  'OAuth 登录（复制授权 URL 兜底）；项目级 .pi/mcp.json 只读展示。'
+                  '变更写入 pihome/mcp.json，**重启引擎生效**。'),
+          _note('MCP 由内嵌 pi 1.0.4 的 `pi mcp` 命令管理（ISSUE-080，解 ISSUE-079 之后开工）；'
+              'App 走**一次性 CLI 通道**读写，不占用 RPC 帧通道（AGENTS §5.1）。'),
         ]),
         _group('上下文与信任', [
           _switch(

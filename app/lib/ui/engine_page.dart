@@ -168,8 +168,8 @@ class EngineViewModel extends ChangeNotifier {
       if (_svc.isRunning) {
         final st = await _svc.rpc({'type': 'get_session_stats'});
         final d = st['data'] as Map<String, dynamic>? ?? {};
-        final cu = d['contextUsage'] as Map<String, dynamic>?;
-        final pct = (cu?['percent'] as num?)?.toDouble();
+        // ISSUE-079：pi 1.0.4 移除 contextUsage ⇒ 统一走 percentFromStats 折算。
+        final pct = await _svc.percentFromStats(d);
         ctxPercent = pct == null ? null : (pct / 100).clamp(0.0, 1.0);
         costText = d['cost'] == null ? '—' : '\$${(d['cost'] as num).toStringAsFixed(2)}';
       }

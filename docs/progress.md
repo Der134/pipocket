@@ -2474,6 +2474,74 @@ native-assets build hook 都要 piped stdio）。
 - 交付记录：`releases/VERSIONS-v1.1.11.md`；验收：`docs/acceptance.md` §12；节点提交 `375fee63`
 - 决策：根 `DECISIONS.md` D18；进度：根 `CHANGELOG.md` 2026-10-08 条；残余：根 `TODO.md` A11（手机侧）/A12（MCP）。
 
+---
+
+## phase-88（2026-10-08）— pi 引擎换代 1.0.4（ISSUE-079）+ MCP UI 首版（ISSUE-080）
+
+### 拍板与顺序（用户 2026-10-08）
+
+- 「A12 按优先级解决」⇒ 先解硬前置 **ISSUE-079**（引擎 0.87.1→1.0.4、assetVersion 6→7），再落 **ISSUE-080**（MCP UI）。
+- MCP 首版口径：OAuth 只「复制 URL + pi 尝试拉起浏览器」；项目级 `.pi/mcp.json` **只读**；不暴露 CLI 兜底（D19）。
+- 手机侧复验由用户决定「等醒了再弄」⇒ 本轮全部结论仅平板。
+
+### ISSUE-079 实现
+
+- 取包：`npm install --prefix F:\workspace\pi-104\pkg @earendil-works/pi-coding-agent@1.0.4 --omit=dev --ignore-scripts`
+  （121 包 / 117.8 MB 原始）；`dist` 17.5 MB，bundle 可独立跑 `--version`/`--help`。
+- 裁剪装配：以 bundle 静态引用（`openai`/`@google/genai`/`@aws-sdk`/`quickjs-wasi`/`photon-node`/`pi-tui`/
+  `supports-color`…）为根算依赖闭包（99 包 / 85 MB），剔除 `@esbuild`、`@types`、`*.map`、`*.md`、docs/test →
+  **95 包 / 43.1 MB**；`tar -czf pi.tgz` → **9,224,210 B**（比 0.87.1 的 12,414,480 B 更小）。
+- 清单：`engine_manifest.json` = `{"assetVersion": 7, "piVersion": "1.0.4"}`；`models-store.json` 改 `{}`。
+- **字段漂移实测**（1.0.4 本地探针，无凭证）：
+  - `get_session_stats` **不再返回 `contextUsage`**（只有 `tokens`/`cost`）⇒ 新增 `EngineService.percentFromStats()`
+    （旧字段优先，否则 `tokens.total / get_state.model.contextWindow`，取不到则占位）——`chat_page._refreshStats`
+    与 `engine_page.refresh` 两处改用它。
+  - `prompt`/`steer`/`follow_up` 响应新增 **`data.disposition`**（1.0.4 `rpc-mode.js` 逐字 `success(id,"prompt",{disposition})`；
+    `rpc-client.js` 注释：`handled` = 不会起 run、别等 `agent_settled`）⇒ `chat_page._handledNoRun()` 落地（`_send`/`_selfTest`）。
+  - 兼容矩阵：`switch_session{sessionPath}` = true、`set_model{provider,modelId}` 参数解析正确（`model` 则解析成 undefined）；
+    `compact`（小会话）返回 `Nothing to compact`、`fork/clone/export_html` 的失败均为**参数/状态**而非「未知命令」。
+  - settings 键 `shellPath/npmCommand/httpIdleTimeoutMs/compaction.*/defaultThinkingLevel/enabledModels` 在 1.0.4 全在。
+- `_ensurePiHome`：`models-store.json` 由「每次启动无条件覆盖」改为 **write-if-missing**（1.0.4 起该文件是 pi 自管商店）。
+
+### ISSUE-080 实现（首版）
+
+- 新增 `app/lib/mcp_config.dart`（纯 Dart）：`parseMcpList`（`pi mcp list --json` → `McpServer`）、
+  `buildMcpAddArgs`（stdio/http/env/header/exposure/description）、`extractLoginUrl`、`mcpConfigNames`、`mcpExposures`。
+- 新增 `app/lib/mcp_manager.dart`：`list/add/remove/login/logout/projectConfig`，全部经 **`EngineService.runCli`**
+  （一次性 CLI 通道，AGENTS §5.1）；失败保留原始输出。
+- 新增 `app/lib/ui/mcp_page.dart`：列表卡片（名称/暴露/作用域/状态/工具/原始错误）+ 新增 stdio/HTTP 对话框 +
+  删除确认 + 登录（复制 URL）+ 退出登录 + 项目级只读 + CLI 原文；设置页新增「扩展与生态 → MCP 服务器」组与导航项。
+- 新增 `app/test/logic/mcp_config_test.dart`（纯 dart，20+ 断言）⇒ 逻辑测试 **27/27**。
+
+### 闸门与真机证据（平板 `02888C1205441540`）
+
+- `dart analyze`（app）**0 问题**；`tools/run-logic-tests.ps1` **27/27**。
+- 双 flavor 构建 + **覆盖 `releases/`**：pipoc 72,139,034 B sha256 `5923c317…c404d`；pipog 72,127,158 B sha256 `56692bf2…95909`；
+  签名同 `450abf95…10b556`；体积 −3,122,168 B。交付记录 `releases/VERSIONS-v1.1.12.md`。
+- 真机：装 v1.1.12 → 横幅「设备 assetVersion 6 / 内嵌 7」→ 点「重装引擎资产」（进度「已解压 1600 个文件…」）→ 横幅消失 →
+  强制重启 → 设置「关于」卡实时 **`pi 1.0.4`**；聊天 prompt 往返 `ok104on104`；
+  **bash 工具卡**（`{ "command": "echo hello-pocket-99" }` + ✓ + 输出回执）；MCP 页：`pi mcp list --json` 退出码 0 →
+  **UI 新增** `demo-ui`（stdio `/system/bin/sh`）→ 卡片如实显示 `codemode/全局/failed` + 原始错误（60s 连接超时）→
+  **UI 删除** → 空列表（设备无残留）。证据目录 `_scratch/engine-104-2026-10-08/`。
+
+### 未验证 / 残余（如实）
+
+- `[未验证]` **手机侧**（OPPO PMA110）：用户要求延后；本轮全部结论仅平板。
+- `[未验证]` **1.0.4 上的 compact 回执 / 图片附件 / codemode 真机脚本 / 七项会话操作全量**（TODO B12）；
+  codemode 属「App 默认工具集 8 项不含它」的降级态（ISSUE-079 风险表已预告）。
+- `[未验证]` **MCP 的 HTTP 新增、OAuth 复制、进程级启停**（TODO B11）：离线无可用 MCP/OAuth 端点；
+  首版「启停」以 `exposure=hidden` 表达。
+- **UI 自动化坑（登记）**：`adb shell input text` 会弹 IME，对话框因此上移——必须先按「键盘态坐标」定位字段；
+  且 `input keyevent 4/111` 会**直接关掉对话框**（丢输入）。MCP 页 `mcp list` 会真连服务器，
+  失败态需等 ~60s 超时（卡片与日志随后刷新）。
+
+### 关联
+
+- 交付：`releases/VERSIONS-v1.1.12.md`；验收：`docs/acceptance.md` §13；决策：根 `DECISIONS.md` D19
+- 证据：`_scratch/engine-104-2026-10-08/`（换装/关于卡/工具卡/MCP 页/新增/删除截图）
+- 资产暂存：`F:\workspace\pi-104\`（pkg 原始安装树、pi-apk 装配树、pi.tgz、probe*.mjs、assemble.js/closure.js）
+- issue：`ISSUE-079`（已修 PASS，残余 B12）、`ISSUE-080`（首版落地，残余 B11）
+
 
 
 
