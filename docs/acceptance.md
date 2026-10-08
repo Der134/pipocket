@@ -388,3 +388,17 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 6 | 多风格结构抽样（13 / 17） | ✅ | `_scratch/design-gap-2026-10-08/styles_4pane.png`：四栏结构与 bento 基准一致，差异仅在主题 chrome |
 | 7 | 闸门 | ✅ | `dart analyze` 0；逻辑测试 27/27；双 flavor 构建 + 覆盖 `releases/`（versionCode 128）；两机均安装 |
 | 8 | 未覆盖（如实） | ⚠️ | 220 张渲染图仅走查 bento 10/10 + 13/17 抽样；18 形态实测 4 种；OAuth 真实端点未验（TODO A13） |
+
+## 17. v1.1.16 补验：18 种主题签名形态逐套真机扫描（phase-92，2026-10-08）
+
+> 目的：把 `ui/theme_signature.dart` 的 18 种形态逐套真机渲染确认（此前仅 4 种）。**无代码改动**，纯验证。
+> 设备：手机 `3B1647011PA00000`（主）+ 平板 `02888C1205441540`；版本 v1.1.16 / 128。
+> 证据：`_scratch/signature-sweep/`（含 README 汇总表）+ `_scratch/design-gap-2026-10-08/sig_combo.png`。
+
+| # | 验收项 | 结果 | 证据 |
+|---|--------|------|------|
+| 1 | 18 种签名形态真机全部可见且形态正确 | ✅ **18/18** | `phone_sweep.png`（02/10/13/14/22）、`phone_sweep_1.png`（02/03/04/05/06）、`phone_sweep_2.png`（07/08/09/11/16）、`sig_combo.png`（01/17/20）、`restore_phone_crop.png`（21） |
+| 2 | 自定义绘制/非 `_tile` 的形态单独确认 | ✅ | `hero`（渐变 Hero 卡）/`kpi`（GROW 决策标签）/`dense`（等宽矩阵）/`mono`（绿点行）/`win95`（标题栏）/`vu`（表头 painter） |
+| 3 | 真机数据仍为真实运行态 | ✅ | 各截图中 `pi 1.0.4`、`工具 ×8`、`MCP ×0`、`会话 6` 与引擎页一致（无编造遥测） |
+| 4 | 装置状态恢复 | ⚠️ | 手机已恢复 21 PiPoC（`restore_phone_crop.png`）；**平板选择器仍停留在应用内**，其最终主题未确认（无副作用，登记 `_scratch/signature-sweep/README.md`） |
+| 5 | 未覆盖（如实） | ⚠️ | 220 张渲染图仍只走查 bento 全套 + 13/17 四栏抽样；OAuth 真实端点未验（TODO A13 第三期） |
