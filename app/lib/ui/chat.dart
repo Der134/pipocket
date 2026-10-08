@@ -1071,11 +1071,12 @@ class PiChatTopBar extends StatelessWidget {
               ]),
               const SizedBox(height: 7),
               Row(children: [
-                Flexible(flex: 3, child: chips),
+                // 一行化时给指标区更大份额（3/5），否则模型键会把「上下文 x%」挤成「上下…」。
+                Flexible(flex: metricsOneLine ? 2 : 3, child: chips),
                 if (chipsMetrics && metricChips.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   Flexible(
-                    flex: 2,
+                    flex: metricsOneLine ? 3 : 2,
                     child: metricsOneLine
                         // 用户要求：一行放下全部五项；超宽时**逐个省略**而不是换行。
                         ? Row(
