@@ -1101,14 +1101,21 @@ class PiChatTopBar extends StatelessWidget {
                 // 逐套比对（05 起）：稿的模型键是**完整** `● deepseek · deepseek-v4-pro ▾`（≈200dp），
                 // 3:3 等分只给 chips 组 ≈287dp，扣掉思考键 85dp 后模型键只剩 ≈202dp ⇒ 仍省略。
                 // 改为 chips 4 : 指标 3（平板 4 栏实测：chips ≈328dp，模型键 220dp 可容全文）。
-                Flexible(flex: metricsOneLine ? 4 : 3, child: chips),
+                // 两组都用 **Expanded（tight）**：只要有一组是 Flexible(loose) 且内容窄于分到的份额，
+                // 余量就会留在行**最右端**（mainAxisAlignment.start），后一组永远贴不到右框。
+                // 真机实测：Flexible(loose) 时胶囊组右缘距聊天框右框 57dp，改 tight 后 = 14dp（= 页头右内边距）。
+                Expanded(flex: metricsOneLine ? 4 : 3, child: chips),
                 if (chipsMetrics && metricChips.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  Flexible(
+                  Expanded(
                     flex: metricsOneLine ? 3 : 2,
-                    // 手机（设计稿 `pipoc_phone_portrait_chat.png`）：三项指标是**纯文本** `0% · $0 · 0 条`，
-                    // 不是胶囊；平板（`*_tablet_wide_4pane.png`）才是带标签胶囊。
-                    child: shortMetricLabels
+                    // 用户要求（2026-10-09）：三项指标**贴紧聊天框最右侧**、按序排列。
+                    // 原来直接给 Row(mainAxisSize.min)/Text/Wrap：flex 分到的余量大于内容宽度时，
+                    // 内容停在**分配盒左侧** ⇒ 真机实测胶囊组右缘距聊天框右框 **119dp**（稿仅 ≈10–25dp）。
+                    // ⇒ 统一用 Align(centerRight) 铺满分配盒并右对齐（不依赖内层组件自身的尺寸行为）。
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: shortMetricLabels
                         ? Text(
                             [contextText, costText, countText].whereType<String>().join(' · '),
                             textAlign: TextAlign.right,
@@ -1137,6 +1144,7 @@ class PiChatTopBar extends StatelessWidget {
                             runSpacing: 4,
                             children: metricChips,
                           ),
+                    ),
                   ),
                 ] else if (metricText.isNotEmpty) ...[
                   const SizedBox(width: 8),
