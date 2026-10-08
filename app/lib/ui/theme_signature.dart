@@ -276,7 +276,83 @@ class PiSignatureStrip extends StatelessWidget {
   /// ① 顶部**主色实底大卡**：标题 + 右上白徽标 + 大号值（`0.18ms 延迟`）+ 副行；
   /// ② 下排**两块等分实底卡**：绿=APP 内存、橙=MCP 生态，各含大号值 + 副行。
   /// **数值与副行全部真实**：RPC 往返实测 / 进程 RSS / MCP 数 / pi 版本 / node / 工具数 / 自检耗时。
+  /// swiss（02）遥测条：**白底 + 黑框 + 三列竖分隔**（`swiss_tablet_wide_engine.png` / `swiss_phone_portrait_engine.png`）。
+  /// 标题 `SWISS TELEMETRY`（暗红 mono）+ 右上红底徽标 `<pi版本> PASS`；三列 = 灰标签 / 黑色粗体值 / 灰副行。
+  Widget _telemetrySwiss(PiTokens t) {
+    String ms(double v) => v >= 100
+        ? '${v.round()}ms'
+        : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
+    final ink = t.text;
+    final red = t.accent;
+
+    Widget col(String label, String value, String sub) => Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: piText(t, size: 9.5, color: t.text3)),
+              const SizedBox(height: 2),
+              Text(value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 16, mono: true, weight: FontWeight.w800, color: ink)),
+              const SizedBox(height: 1),
+              Text(sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 9, mono: true, color: t.text3)),
+            ]),
+          ),
+        );
+    Widget rule() => Container(width: 1, color: t.border);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: t.bgRaised,
+        border: Border.all(color: ink, width: 1.4),
+        borderRadius: BorderRadius.circular(2),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: ink, width: 1.4)),
+          ),
+          child: Row(children: [
+            Text('SWISS TELEMETRY',
+                style: piText(t, size: 10.5, mono: true, weight: FontWeight.w800, color: red)),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              color: red,
+              child: Text(
+                  facts.selfTest == null ? facts.piVersion : '${facts.piVersion} PASS',
+                  style: piText(t,
+                      size: 9, mono: true, weight: FontWeight.w700, color: t.btnText)),
+            ),
+          ]),
+        ),
+        // 三列 + 竖分隔：IntrinsicHeight 让分隔线等高（**禁用 stretch**，见 AGENTS §5.2）。
+        IntrinsicHeight(
+          child: Row(children: [
+            col('RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!), 'pi ${facts.piVersion}'),
+            rule(),
+            col('APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB', '${facts.tools} 工具'),
+            rule(),
+            col(
+                'MCP 节点',
+                facts.mcpActive != null
+                    ? '${facts.mcpActive} 次'
+                    : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
+                '${facts.agents} 智能体'),
+          ]),
+        ),
+      ]),
+    );
+  }
+
   Widget _telemetry(PiTokens t) {
+    // 逐套形态以官方稿为准：swiss（02）是**白底黑框单卡 + 三列竖分隔**（无彩色分块）。
+    if (t.spec.id == 'swiss') return _telemetrySwiss(t);
     String ms(double v) => v >= 100
         ? '${v.round()}ms'
         : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
