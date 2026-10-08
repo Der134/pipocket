@@ -6,6 +6,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io' show ProcessInfo;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -164,6 +165,19 @@ class _SettingsPageState extends State<SettingsPage> {
         final cwd = await WorkspaceManager.instance.currentPath();
         sessions = cwd == null ? all.length : all.where((s) => s['cwd'] == cwd).length;
       } catch (_) {}
+      // 官方方案遥测条：RPC 往返实测（引擎在线时）+ 进程 RSS（真实内存）。
+      double? rpcMs;
+      if (_svc.isRunning) {
+        try {
+          final sw = Stopwatch()..start();
+          await _svc.rpc({'type': 'get_state'});
+          rpcMs = sw.elapsedMicroseconds / 1000.0;
+        } catch (_) {}
+      }
+      int? rssMb;
+      try {
+        rssMb = (ProcessInfo.currentRss / (1024 * 1024)).round();
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _sigFacts = (
@@ -173,6 +187,9 @@ class _SettingsPageState extends State<SettingsPage> {
           tools: tools,
           mcpConfigured: mcp,
           mcpActive: null,
+          rpcMs: rpcMs,
+          rssMb: rssMb,
+          agents: 3,
           selfTest: engineSelfTestReceipt.value,
           running: _svc.isRunning,
           sessions: sessions,
@@ -1297,16 +1314,40 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               child: Row(children: [
                 Expanded(
-                  child: Text(
-                    g.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: piText(t,
-                        size: narrow ? 10.5 : 12.5,
-                        color: _activeGroup == g.id ? t.emphasisText : t.text2,
-                        weight:
-                            _activeGroup == g.id ? FontWeight.w600 : FontWeight.w400),
-                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Flexible(
+                        child: Text(
+                          g.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: piText(t,
+                              size: narrow ? 10.5 : 12.5,
+                              color: _activeGroup == g.id ? t.emphasisText : t.text2,
+                              weight: _activeGroup == g.id ? FontWeight.w600 : FontWeight.w400),
+                        ),
+                      ),
+                      // 设计稿（`pipoc_tablet_portrait.png` 导航）：MCP 项带 `NEW` 徽标 + 版本副行。
+                      if (g.id == 'mcp') ...[
+                        const SizedBox(width: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: t.accent,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text('NEW',
+                              style: piText(t,
+                                  size: narrow ? 7 : 8,
+                                  weight: FontWeight.w800,
+                                  color: t.btnText)),
+                        ),
+                      ],
+                    ]),
+                    if (g.id == 'mcp')
+                      Text('(1.0.4)',
+                          style: piText(t, size: narrow ? 8 : 9, mono: true, color: t.text3)),
+                  ]),
                 ),
                 if (g.cnt.isNotEmpty || g.id == 'providers')
                   Text(

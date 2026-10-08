@@ -198,28 +198,38 @@ class _RailItem extends StatelessWidget {
     final t = PiTokens.of(context);
     final fg = selected ? t.navSelectedFg : t.text2;
     final bg = selected ? t.navSelectedBg : Colors.transparent;
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: iconOnly ? 6.0 : 9.0,
-        vertical: compact ? 1.0 : 3.0,
+    // 设计稿（`pipoc_tablet_wide_4pane.png` 最左 rail）：图标装在**圆角方块**里
+    // （选中 = 主题浅底方块 + 主题色图标与文字），不是裸图标。
+    final tile = Container(
+      width: iconOnly ? 34 : 30,
+      height: iconOnly ? 34 : 30,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(t.railRadius),
       ),
+      child: Icon(selected ? item.selectedIcon : item.icon,
+          size: iconOnly ? 21 : 17, color: fg),
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: iconOnly ? 5.0 : 7.0, vertical: compact ? 1.0 : 3.0),
       child: Tooltip(
         message: iconOnly ? item.label : '',
         child: Material(
-          color: bg,
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(t.railRadius),
           child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(t.railRadius),
             child: SizedBox(
-              height: iconOnly ? 44.0 : 52.0,
+              height: iconOnly ? 46.0 : 54.0,
               child: (iconOnly || compact)
-                  ? Icon(selected ? item.selectedIcon : item.icon, size: 20, color: fg)
+                  ? Center(child: tile)
                   : Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(selected ? item.selectedIcon : item.icon, size: 20, color: fg),
-                        const SizedBox(height: 3),
+                        tile,
+                        const SizedBox(height: 2),
                         Text(item.label, style: piText(t, size: 10.5, color: fg)),
                       ],
                     ),

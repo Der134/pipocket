@@ -1344,8 +1344,8 @@ class _ChatPageState extends State<ChatPage>
       SafeArea(
         child: Padding(
           padding: kbdLandscape
-              ? EdgeInsets.fromLTRB(metrics.msgPadH, 4, metrics.msgPadH, 6)
-              : EdgeInsets.fromLTRB(metrics.msgPadH, 8, metrics.msgPadH, 14),
+              ? EdgeInsets.fromLTRB(metrics.msgPadH, 4, metrics.msgPadH, 4)
+              : EdgeInsets.fromLTRB(metrics.msgPadH, 8, metrics.msgPadH, 4),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             // ISSUE-028：待发送附件 chip（名称 + 体积 + 可删除）
             if (_pending.isNotEmpty)
@@ -1374,6 +1374,22 @@ class _ChatPageState extends State<ChatPage>
                 onHover: (i) => setState(() => _cmdIndex = i),
                 dense: metrics.compact,
               ),
+            // ISSUE-025：手动翻上去后给一个明确的一键回底入口。
+            // 设计稿（`pipoc_tablet_wide_4pane.png`）：输入区必须**贴紧底部** ⇒ 该入口放在输入框**上方**。
+            if (!_follow && _items.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: PiTextAction(
+                  label: '回到底部（恢复自动跟随）',
+                  icon: Icons.arrow_downward,
+                  color: t.accent,
+                  fontSize: 11.5,
+                  onTap: () {
+                    setState(() => _follow = true);
+                    _startTicker();
+                  },
+                ),
+              ),
             PiComposer(
               controller: _input,
               focusNode: _inputFocus,
@@ -1388,21 +1404,6 @@ class _ChatPageState extends State<ChatPage>
                   ? null
                   : 'Enter 发送 · Shift+Enter 换行 · 「/」本地命令零费用，永不发送给模型',
             ),
-            // ISSUE-025：手动翻上去后给一个明确的一键回底入口
-            if (!_follow && _items.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: PiTextAction(
-                  label: '回到底部（恢复自动跟随）',
-                  icon: Icons.arrow_downward,
-                  color: t.accent,
-                  fontSize: 11.5,
-                  onTap: () {
-                    setState(() => _follow = true);
-                    _startTicker();
-                  },
-                ),
-              ),
           ]),
         ),
       ),

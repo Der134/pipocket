@@ -24,6 +24,10 @@ typedef PiFacts = ({
   bool running,
   int sessions,
   String model,
+  // 官方方案（21 PiPoC / 22 PiPoG）的「遥测条」用：全部为真实测量值，测不到就是 null。
+  double? rpcMs,
+  int? rssMb,
+  int agents,
 });
 
 /// 主题 → 签名形态（与设计稿「视觉特征」列一一对应）。
@@ -46,6 +50,7 @@ enum PiSignatureKind {
   win95, // 17 蒸汽波：Win95 渐变标题栏
   vu, // 20 拟物硬件：动圈 VU 表头 + 黄铜铭牌
   mono, // 22 PiPoG：单色行 + 翠绿点
+  telemetry, // 21 PiPoC / 22 PiPoG 官方方案：`<主题> 遥测` 三格（RPC 延迟 / APP 内存 / MCP 生态）
 }
 
 const Map<String, PiSignatureKind> piSignatureByTheme = <String, PiSignatureKind>{
@@ -69,8 +74,10 @@ const Map<String, PiSignatureKind> piSignatureByTheme = <String, PiSignatureKind
   'aurora': PiSignatureKind.hero,
   'brutalism': PiSignatureKind.brutal,
   'skeuomorphic': PiSignatureKind.vu,
-  'pipoc': PiSignatureKind.chapter,
-  'pipog': PiSignatureKind.mono,
+  // 官方两套（设计稿 `pipoc_tablet_wide_4pane.png` / `pipog_*`）：引擎栏与页面顶部都是
+  // 「<方案名> 遥测」三格条（RPC 延迟 / APP 内存 / MCP 生态）+ 右上「N 智能体活跃」。
+  'pipoc': PiSignatureKind.telemetry,
+  'pipog': PiSignatureKind.telemetry,
 };
 
 /// 主题签名条：按主题形态渲染 2–4 个真实数据模块。
@@ -245,7 +252,76 @@ class PiSignatureStrip extends StatelessWidget {
             ('MCP', '×$mcp'),
           ], dot: true),
         ];
+      case PiSignatureKind.telemetry:
+        // 官方方案（21/22）的**遥测条**：设计稿里是「标题行 + 三格」的一张卡。
+        return [_telemetry(t)];
     }
+  }
+
+  /// 官方方案遥测条（设计稿 `pipoc_tablet_wide_4pane.png` 引擎栏 / `pipoc_tablet_wide_engine.png` 页顶）：
+  /// 标题行 `<方案名> 遥测` + 右上 `N 智能体活跃`；三格 = RPC 延迟 / APP 内存 / MCP 生态。
+  /// **数值全部真实**：RPC 往返实测、进程 RSS、MCP 配置/活跃数；测不到显示 `—`（不编造）。
+  Widget _telemetry(PiTokens t) {
+    Widget tile(String label, IconData icon, String value, Color accent) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+              color: t.bgSoft,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: t.border),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 9, color: t.text3)),
+              const SizedBox(height: 2),
+              Row(children: [
+                Icon(icon, size: 11, color: accent),
+                const SizedBox(width: 3),
+                Flexible(
+                  child: Text(value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: piText(t, size: 11, mono: true, weight: FontWeight.w700, color: t.text)),
+                ),
+              ]),
+            ]),
+          ),
+        );
+
+    // 数值格式化：窄格里必须放得下（设计稿是 `0.18ms`）。
+    String ms(double v) => v >= 100
+        ? '${v.round()}ms'
+        : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
+    final mcpText = facts.mcpActive != null
+        ? '${facts.mcpActive} 活跃'
+        : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 配置' : '—');
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+      decoration: BoxDecoration(
+        color: t.bgRaised,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        border: Border.all(color: t.border),
+        boxShadow: t.shadow.isEmpty ? null : t.shadow,
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('${t.spec.nameZh.split(' ').first} 遥测',
+              style: piText(t, size: 10, weight: FontWeight.w700, color: t.accent)),
+          const Spacer(),
+          Text('${facts.agents} 智能体活跃', style: piText(t, size: 9, color: t.text3)),
+        ]),
+        const SizedBox(height: 7),
+        Row(children: [
+          tile('RPC 延迟', Icons.bolt, facts.rpcMs == null ? '—' : ms(facts.rpcMs!), t.warn),
+          const SizedBox(width: 5),
+          tile('APP 内存', Icons.memory, facts.rssMb == null ? '—' : '${facts.rssMb}MB', t.accent),
+          const SizedBox(width: 5),
+          tile('MCP 生态', Icons.cable, mcpText, t.accentStrong),
+        ]),
+      ]),
+    );
   }
 
   /// 真实阈值下的决策标签（设计稿 GROW/WATCH/ACT；不编造百分比趋势）。

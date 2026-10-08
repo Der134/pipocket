@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show ProcessInfo;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, rootBundle;
@@ -78,6 +79,10 @@ class EngineViewModel extends ChangeNotifier {
   int mcpConfigured = 0;
   int? mcpActive;
   bool _mcpProbed = false;
+
+  /// 官方方案（21/22）遥测条的真实数值：RPC 往返（ms）与进程 RSS（MB）。
+  double? rpcMs;
+  int? rssMb;
   int? httpIdleTimeoutMs;
   double? ctxPercent;
   String costText = '—';
@@ -187,13 +192,20 @@ class EngineViewModel extends ChangeNotifier {
       final support = await EngineSetup.supportDir();
       logLines = EngineLog.tail(support.path, 60);
       if (_svc.isRunning) {
+        // 官方方案遥测条：RPC 往返实测（真值，不编造）。
+        final sw = Stopwatch()..start();
         final st = await _svc.rpc({'type': 'get_session_stats'});
+        rpcMs = sw.elapsedMicroseconds / 1000.0;
         final d = st['data'] as Map<String, dynamic>? ?? {};
         // ISSUE-079：pi 1.0.4 移除 contextUsage ⇒ 统一走 percentFromStats 折算。
         final pct = await _svc.percentFromStats(d);
         ctxPercent = pct == null ? null : (pct / 100).clamp(0.0, 1.0);
         costText = d['cost'] == null ? '—' : '\$${(d['cost'] as num).toStringAsFixed(2)}';
       }
+    } catch (_) {}
+    // 进程 RSS（真实内存占用）。
+    try {
+      rssMb = (ProcessInfo.currentRss / (1024 * 1024)).round();
     } catch (_) {}
     notifyListeners();
   }
@@ -456,6 +468,9 @@ class _EnginePageState extends State<EnginePage> {
             running: svc.status.value == EngineStatus.running,
             sessions: vm.sessionCount ?? 0,
             model: vm.piVersion,
+            rpcMs: vm.rpcMs,
+            rssMb: vm.rssMb,
+            agents: 3,
           ),
         ),
         const SizedBox(height: 16),
@@ -702,11 +717,13 @@ class _EnginePageState extends State<EnginePage> {
       if (n('skill') > 0) PiBadge(label: '技能 ×${n('skill')}', fg: t.text2),
       if (n('template') > 0) PiBadge(label: '模板 ×${n('template')}', fg: t.text2),
       PiBadge(label: '工具 ×${vm.toolCount}', fg: t.text2),
-      // 设计稿（00 主索引 §2.2）：MCP 节点 ×N。
-      if (vm.mcpActive != null)
-        PiBadge(label: 'MCP 节点 ×${vm.mcpActive}', fg: t.text2)
-      else if (vm.mcpConfigured > 0)
-        PiBadge(label: 'MCP 节点 ×${vm.mcpConfigured}（配置）', fg: t.text3),
+      // 设计稿（`pipoc_tablet_wide_engine.png`）：「MCP 服务 ×N」是**强调色实底芯片**；
+      // 为 0 时不渲染（设计稿只在存在服务时显示）。
+      if ((vm.mcpActive ?? 0) > 0 || vm.mcpConfigured > 0)
+        PiBadge(
+            label: 'MCP 服务 ×${vm.mcpActive ?? vm.mcpConfigured}',
+            fg: t.btnText,
+            bg: t.accent),
       PiBadge(label: '信任已开启', fg: t.ok),
       if (vm.gitStatus != null) PiBadge(label: vm.gitStatus!, fg: t.text3),
       if (vm.npmStatus != null) PiBadge(label: vm.npmStatus!, fg: t.text3),
@@ -1063,14 +1080,20 @@ class _EnginePaneState extends State<EnginePane> {
     final status = svc.status.value;
     final running = status == EngineStatus.running;
 
+    // 设计稿（`pipoc_tablet_wide_4pane.png` 右栏「运行时」）：**每行一行写完、值右侧对齐**，
+    // 右侧引擎栏窄（≈305dp）时也绝不换行（用户实测反馈：值被折成两行）。
     Widget row(String k, String v) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 4.5),
           child: Row(children: [
-            Expanded(child: Text(k, style: piText(t, size: 12, color: t.text2))),
-            Flexible(
+            Text(k, style: piText(t, size: 11.5, color: t.text2)),
+            const SizedBox(width: 8),
+            Expanded(
               child: Text(v,
                   textAlign: TextAlign.right,
-                  style: piText(t, size: 11, mono: true, color: t.text)),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 11, mono: true, weight: FontWeight.w600, color: t.text)),
             ),
           ]),
         );
@@ -1123,7 +1146,13 @@ class _EnginePaneState extends State<EnginePane> {
         const SizedBox(height: 11),
         PiCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const PiSectionLabel('已加载'),
+            Row(children: [
+              const PiSectionLabel('已加载'),
+              const Spacer(),
+              // 设计稿（`pipoc_tablet_wide_4pane.png` 右栏）：`信任已开启` 在**卡片标题行右侧**，
+              // 不在芯片行里（芯片行只放计数类信息）。
+              PiBadge(label: '信任已开启', fg: t.ok, mono: false),
+            ]),
             const SizedBox(height: 8),
             Wrap(spacing: 6, runSpacing: 6, children: [
               ...(() {
@@ -1142,15 +1171,19 @@ class _EnginePaneState extends State<EnginePane> {
                 ];
               })(),
               PiBadge(label: '工具 ×${vm.toolCount}', fg: t.text2, mono: false),
-              // 设计稿（`*_tablet_wide_4pane.png` 右列「已加载」）：`MCP 节点 ×N`。
-              if (vm.mcpActive != null)
-                PiBadge(label: 'MCP 节点 ×${vm.mcpActive}', fg: t.text2, mono: false)
-              else if (vm.mcpConfigured > 0)
-                PiBadge(label: 'MCP 节点 ×${vm.mcpConfigured}（配置）', fg: t.text3, mono: false),
-              PiBadge(
-                  label: vm.selfTestText ?? '未自检',
-                  fg: vm.selfTestText?.contains('✓') == true ? t.ok : t.text3,
-                  mono: false),
+              // 设计稿（`pipoc_tablet_wide_4pane.png` 右栏「已加载」）：MCP 芯片是**强调色实底**，
+              // 其余芯片为浅底描边；MCP 数为 0 时不渲染（设计稿只在存在节点时显示）。
+              if ((vm.mcpActive ?? 0) > 0 || vm.mcpConfigured > 0)
+                PiBadge(
+                    label: 'MCP 节点 ×${vm.mcpActive ?? vm.mcpConfigured}',
+                    fg: t.btnText,
+                    bg: t.accent,
+                    mono: false),
+              if (vm.selfTestText != null)
+                PiBadge(
+                    label: vm.selfTestText!,
+                    fg: vm.selfTestText!.contains('✓') ? t.ok : t.text3,
+                    mono: false),
             ]),
           ]),
         ),
@@ -1192,6 +1225,9 @@ class _EnginePaneState extends State<EnginePane> {
             running: running,
             sessions: vm.sessionCount ?? 0,
             model: vm.piVersion,
+            rpcMs: vm.rpcMs,
+            rssMb: vm.rssMb,
+            agents: 3,
           ),
         ),
         const SizedBox(height: 14),

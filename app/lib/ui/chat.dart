@@ -878,8 +878,7 @@ class PiChatTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
-    final metrics = PiMetrics.of(context);
-    // ISSUE-063：模型 chip 弹性收缩——长模型名先省略，绝不推挤思考 chip 与右侧按钮。
+    final metrics = PiMetrics.of(context);    // ISSUE-063：模型 chip 弹性收缩——长模型名先省略，绝不推挤思考 chip 与右侧按钮。
     final chips = Row(mainAxisSize: MainAxisSize.min, children: [
       Flexible(
         child: PiChip(
@@ -934,20 +933,15 @@ class PiChatTopBar extends StatelessWidget {
       ],
     ]);
 
-    // 设计稿第 1 行右侧（从最右到左）：⋮ 更多 ← 📋 复制 ← 👥 智能体团队 (N)。
+    // 设计稿第 1 行右侧（从最右到左）：⋮ 更多 ← 📄 复制 ← 👥 智能体团队 (N)。
+    // 团队键 = 浅底描边胶囊 + 强调色方块计数徽标（设计稿 `pipoc_tablet_wide_4pane.png`）。
     final actions = Row(mainAxisSize: MainAxisSize.min, children: [
       if (onTeam != null) ...[
-        PiChip(
-          label: metrics.compact ? '团队 ${teamCount ?? 0}' : '智能体团队 ${teamCount ?? 0}',
-          height: metrics.chipHeight,
-          fontSize: metrics.chipFont,
-          onTap: onTeam,
-          leading: Icon(Icons.groups_outlined, size: metrics.compact ? 11 : 13, color: t.text2),
-        ),
+        _teamPill(t, metrics),
         const SizedBox(width: 6),
       ],
       PiIconButton(
-        icon: Icons.content_copy_outlined,
+        icon: Icons.file_copy_outlined,
         tooltip: '复制最后回复',
         onTap: onCopyLast,
         size: metrics.compact ? 28 : 32,
@@ -1036,6 +1030,45 @@ class PiChatTopBar extends StatelessWidget {
                 ],
               ]),
             ]),
+    );
+  }
+
+  /// 设计稿 `pipoc_tablet_wide_4pane.png` 第 1 行右侧：`👥 智能体团队 [3]` —— 浅底描边胶囊，
+  /// 计数是**强调色实底圆角方块**（不是纯文本）。
+  Widget _teamPill(PiTokens t, PiMetrics metrics) {
+    final compact = metrics.compact;
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTeam,
+      child: Container(
+        height: compact ? 26 : 30,
+        padding: EdgeInsets.fromLTRB(compact ? 7 : 9, 0, compact ? 3 : 4, 0),
+        decoration: BoxDecoration(
+          color: t.bgPanel,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: t.border),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.groups_outlined, size: compact ? 12 : 14, color: t.text2),
+          SizedBox(width: compact ? 4 : 5),
+          Text(compact ? '团队' : '智能体团队',
+              style: piText(t,
+                  size: compact ? 11 : 12.5, weight: FontWeight.w600, color: t.text)),
+          SizedBox(width: compact ? 4 : 5),
+          Container(
+            width: compact ? 16 : 18,
+            height: compact ? 16 : 18,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: t.accent,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text('${teamCount ?? 0}',
+                style: piText(t,
+                    size: compact ? 10 : 11, weight: FontWeight.w800, color: t.btnText)),
+          ),
+        ]),
+      ),
     );
   }
 }
