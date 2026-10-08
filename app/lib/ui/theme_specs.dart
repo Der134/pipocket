@@ -647,7 +647,10 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     canvas: 0xFF000000,
     pane: 0xFF05080A,
     paneAlt: 0xFF0F0F12,
-    card: 0xFF05080A,
+    // 稿（`oled_tablet_wide_engine.png` / `oled_tablet_wide_4pane.png`）卡片实底 = **#101014**
+    // （引擎运行中卡 / KPI 卡 / 已加载卡 / 工作区路径框 / 遥测条 / 会话卡 逐点一致）；
+    // 原值 #05080A 只在纯黑画布上留一层几乎看不见的灰 ⇒ 卡片面板消失（F-26）。
+    card: 0xFF101014,
     cardAlt: 0xFF000000,
     input: 0xFF0A0F12,
     soft: 0xFF0A100C,

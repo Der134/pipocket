@@ -196,7 +196,10 @@ class PiTokens extends ThemeExtension<PiTokens> {
   List<BoxShadow> get listActiveShadow => dark ? const <BoxShadow>[] : shadow;
 
   /// 搜索框等扁平输入容器的底色/阴影。
-  Color get fieldBg => dark ? bg : bgRaised;
+  /// 稿 10 套审计（`*_tablet_wide_4pane.png` 会话栏搜索框）：**8 套 = `card`（Δ0）**、
+  /// 09/18 = `paneAlt`（Δ2/Δ3）——**没有一套是 canvas**；原 `dark ? bg : bgRaised` 让深色主题
+  /// 把搜索框画成画布色（09 = 纯黑，框消失）⇒ 统一用 `bgRaised`（F-28）。
+  Color get fieldBg => bgRaised;
   List<BoxShadow> get fieldShadow => dark ? const <BoxShadow>[] : shadow;
 
   /// 悬浮面板（命令补全条等）。
