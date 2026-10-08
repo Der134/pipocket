@@ -1069,6 +1069,17 @@ class PiSignatureStrip extends StatelessWidget {
 
   Widget _telExaggeratedBody(PiTokens t, bool narrow) {
     final tel = _triad();
+    // 巨型值 = **数字 + 小号单位**（稿如此）。逐字形量测（`exaggerated_tablet_wide_engine.png`，
+    // 平板逻辑视口 1280×854 = 稿 canvas，1 稿像素 = 1dp）：数字高 18dp、`0.18` 宽 47dp
+    // （数字宽高比 0.61–0.72）；单位 `ms` 的 x 高只有 7dp = 数字高的 0.39。
+    // 旧写法用 `piTitle`（05 titleFont = Syne 800）整串同号：Syne 数字宽高比 1.5–1.8
+    // ⇒ 真机实测 2.5 倍宽，用户两次报「字体扁」（2026-10-08）。
+    // 改用 05 的 body 族 Inter：数字宽高比 0.66–0.70（与稿差分 ≤4%）；单位缩到 0.53 倍
+    // （Inter 的 x 高/数字高 = 0.555/0.75 ⇒ 0.53 × 0.555/0.75 = 0.39，与稿对齐）。
+    final raw = tel[0].$2; // `0.56ms` / `—`
+    final hasUnit = raw.length > 2 && raw.endsWith('ms');
+    final num = hasUnit ? raw.substring(0, raw.length - 2) : raw;
+    final numSize = narrow ? 16.0 : 26.0;
     return Container(
       padding: narrow ? const EdgeInsets.fromLTRB(10, 8, 8, 8) : const EdgeInsets.fromLTRB(16, 10, 14, 10),
       decoration: BoxDecoration(
@@ -1076,19 +1087,19 @@ class PiSignatureStrip extends StatelessWidget {
         border: Border.all(color: t.text.withValues(alpha: .85), width: .8),
       ),
       child: Row(children: [
-        // 字距必须**按字号等比**：`spec.titleLetterSpacing` 是给 72–96pt 巨排定的（05 = -2.5），
-        // 直接套到 26dp 会把字形挤成一团（用户 2026-10-08 实测：`132ms` 已看不清）。
-        Text(tel[0].$2,
+        Text.rich(
+            TextSpan(children: [
+              TextSpan(
+                  text: num,
+                  style: piText(t, size: numSize, weight: FontWeight.w800, color: t.text)),
+              if (hasUnit)
+                TextSpan(
+                    text: 'ms',
+                    style: piText(t,
+                        size: numSize * .53, weight: FontWeight.w800, color: t.text)),
+            ]),
             maxLines: 1,
-            softWrap: false,
-            style: piTitle(t,
-                    size: narrow ? 16 : 26,
-                    weight: FontWeight.w800,
-                    color: t.text,
-                    applyScale: false)
-                .copyWith(
-                    letterSpacing:
-                        (t.spec.titleLetterSpacing ?? 0) * ((narrow ? 16 : 26) / 72))),
+            softWrap: false),
         SizedBox(width: narrow ? 8 : 16),
         Expanded(
           child: Column(
