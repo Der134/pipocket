@@ -206,8 +206,10 @@ class PiTokens extends ThemeExtension<PiTokens> {
   Color get emphasisText => dark ? text : accentStrong;
 
   /// 用户气泡（官方两套沿用 v2 观感；其余按各自主题规格的例外表）。
+  /// 官方两套渲染图实测：PiPoC = 强调色实底 `#D87050` + 白字；PiPoG = 近黑实底 `#202020` + 浅字。
   Color get userBubbleBg => switch (spec.id) {
-        'pipoc' || 'pipog' => bgRaised,
+        'pipoc' => accent,
+        'pipog' => const Color(0xFF202020),
         'glass' => const Color(0x2E00F2FE),
         'oled' => Colors.transparent,
         'neubrutalism' => Color(spec.alt1 ?? 0xFFC77DFF),
@@ -221,7 +223,8 @@ class PiTokens extends ThemeExtension<PiTokens> {
       };
 
   Color get userBubbleFg => switch (spec.id) {
-        'pipoc' || 'pipog' => text,
+        'pipoc' => Color(spec.accentContrast),
+        'pipog' => const Color(0xFFEDEDED),
         'glass' || 'oled' || 'aurora' => text,
         'neubrutalism' || 'memphis' => const Color(0xFF1A1A1A),
         'organic' => Colors.white,
@@ -231,7 +234,8 @@ class PiTokens extends ThemeExtension<PiTokens> {
       };
 
   BorderSide? get userBubbleBorder => switch (spec.id) {
-        'pipoc' => BorderSide(color: border),
+        // 官方两套：实底气泡无描边（稿中气泡靠填色区分，不描边）。
+        'pipoc' || 'pipog' => null,
         'glass' => BorderSide(color: border, width: 1.5),
         'oled' => const BorderSide(color: Color(0xFF00E5FF)),
         'neubrutalism' => const BorderSide(color: Color(0xFF000000), width: 3),

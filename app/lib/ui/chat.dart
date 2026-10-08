@@ -246,6 +246,12 @@ class _PiThinkingTileState extends State<PiThinkingTile> {
   @override
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
+    // 官方两套渲染图（`pipoc_tablet_wide_4pane.png` / `pipog_*`）：**思考过程是近黑代码块**
+    // （主色 `#202020` 级别 = `codeBg`），标题用强调色，展开正文用浅灰等宽。
+    final official = t.spec.id == 'pipoc' || t.spec.id == 'pipog';
+    final blockBg = official ? t.codeBg : (t.dark ? null : t.bgSide);
+    final labelColor = official ? t.accent : t.text2;
+    final bodyColor = official ? const Color(0xFFC9C9C2) : t.text2;
     final label = '思考过程${widget.seconds == null ? '' : ' · ${widget.seconds}'}（${_expanded ? '已展开' : '已折叠'}）';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -257,17 +263,17 @@ class _PiThinkingTileState extends State<PiThinkingTile> {
             borderRadius: BorderRadius.circular(10),
             child: Container(
               padding: EdgeInsets.symmetric(horizontal: t.dark ? 0 : 12, vertical: t.dark ? 3 : 7),
-              decoration: t.dark
+              decoration: blockBg == null
                   ? null
-                  : BoxDecoration(color: t.bgSide, borderRadius: BorderRadius.circular(10)),
+                  : BoxDecoration(color: blockBg, borderRadius: BorderRadius.circular(10)),
               child: Row(
                 children: [
-                  Text('✦', style: TextStyle(fontSize: 14, color: t.dark ? t.text2 : t.accent)),
+                  Text('✦', style: TextStyle(fontSize: 14, color: official ? labelColor : (t.dark ? t.text2 : t.accent))),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       label,
-                      style: piText(t, size: 13, color: t.text2),
+                      style: piText(t, size: 13, color: official ? labelColor : t.text2),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -286,7 +292,7 @@ class _PiThinkingTileState extends State<PiThinkingTile> {
               padding: EdgeInsets.only(top: 8, left: t.dark ? 4 : 12, right: 8),
               child: Text(
                 widget.text,
-                style: piText(t, size: 12.5, height: 1.6, color: t.text2),
+                style: piText(t, size: 12.5, height: 1.6, color: bodyColor),
               ),
             ),
         ],
@@ -391,6 +397,8 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
   @override
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
+    // 官方两套（21/22）：头部只放工具名，入参独立成**近黑条**（稿中工具卡解剖）。
+    final official = t.spec.id == 'pipoc' || t.spec.id == 'pipog';
     final outLines = widget.output.isEmpty ? const <String>[] : widget.output.split('\n');
     final badge = _badge(t);
     final p = _parsed;
@@ -423,7 +431,10 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
                 ],
                 Expanded(
                   child: Text(
-                    p.mcp ? '${p.server} · ${p.tool}' : '${widget.toolName}  ·  ${widget.args}',
+                    // 官方两套：头部只放工具名（入参改由下方黑色 `入参:` 条承载，避免重复）。
+                    official
+                        ? widget.toolName
+                        : (p.mcp ? '${p.server} · ${p.tool}' : '${widget.toolName}  ·  ${widget.args}'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: piText(t, size: widget.dense ? 11.5 : 12.5, mono: true, color: t.text),
@@ -434,16 +445,23 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
               ]),
             ),
           ),
-          // 设计稿（`*_tablet_wide_4pane.png`）：MCP 工具卡正文先给「入参:」一行（等宽），
-          // 再给执行结果；手机竖屏（`*_phone_portrait_chat.png`）只有名称 + 状态徽标。
-          if (p.mcp && widget.args.isNotEmpty && widget.args != '{}') ...[
+          // 设计稿（`*_tablet_wide_4pane.png`）：工具卡正文先给「入参:」一行（等宽），
+          // 再给执行结果；官方两套的入参行是**近黑条 + 浅灰等宽**（主色 `#202020`）。
+          // 手机竖屏（`*_phone_portrait_chat.png`）只有名称 + 状态徽标。
+          if ((p.mcp || official) && widget.args.isNotEmpty && widget.args != '{}') ...[
             Container(height: 1, color: t.border),
-            Padding(
+            Container(
+              width: double.infinity,
+              color: official ? t.codeBg : null,
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
               child: Text('入参: ${widget.args}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: piText(t, size: 11, mono: true, color: t.text2, height: 1.45)),
+                  style: piText(t,
+                      size: 11,
+                      mono: true,
+                      color: official ? const Color(0xFFD9D9D2) : t.text2,
+                      height: 1.45)),
             ),
           ],
           // 折叠态结果摘要（设计稿 §2.1：工具卡正文带一行执行结果）。
