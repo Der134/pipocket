@@ -285,8 +285,7 @@ class PiSignatureStrip extends StatelessWidget {
     final ink = t.text;
     final red = t.accent;
 
-    Widget col(String label, String value, String sub) => Expanded(
-          child: Padding(
+    Widget col(String label, String value, String sub) => Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(label, style: piText(t, size: 9.5, color: t.text3)),
@@ -301,8 +300,7 @@ class PiSignatureStrip extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: piText(t, size: 9, mono: true, color: t.text3)),
             ]),
-          ),
-        );
+          );
     Widget rule() => Container(width: 1, color: t.border);
 
     return Container(
@@ -331,21 +329,36 @@ class PiSignatureStrip extends StatelessWidget {
             ),
           ]),
         ),
-        // 三列 + 竖分隔：IntrinsicHeight 让分隔线等高（**禁用 stretch**，见 AGENTS §5.2）。
-        IntrinsicHeight(
-          child: Row(children: [
+        // 宽度自适应：聊天右栏窄列（<420dp）三列改**纵向堆叠**（横线分隔），否则三列横排（竖线分隔）。
+        // 竖线用 IntrinsicHeight 等高（**禁用 stretch**，见 AGENTS §5.2）。
+        LayoutBuilder(builder: (ctx, c) {
+          final cols = <Widget>[
             col('RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!), 'pi ${facts.piVersion}'),
-            rule(),
             col('APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB', '${facts.tools} 工具'),
-            rule(),
             col(
                 'MCP 节点',
                 facts.mcpActive != null
                     ? '${facts.mcpActive} 次'
                     : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
                 '${facts.agents} 智能体'),
-          ]),
-        ),
+          ];
+          if (c.maxWidth < 420) {
+            return Column(children: [
+              for (var i = 0; i < cols.length; i++) ...[
+                if (i > 0) Container(height: 1, color: t.border),
+                cols[i],
+              ],
+            ]);
+          }
+          return IntrinsicHeight(
+            child: Row(children: [
+              for (var i = 0; i < cols.length; i++) ...[
+                if (i > 0) rule(),
+                Expanded(child: cols[i]),
+              ],
+            ]),
+          );
+        }),
       ]),
     );
   }
