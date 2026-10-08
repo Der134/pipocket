@@ -57,7 +57,7 @@ const Map<String, PiSignatureKind> piSignatureByTheme = <String, PiSignatureKind
   'bento': PiSignatureKind.telemetry,
   'swiss': PiSignatureKind.telemetry,
   'glass': PiSignatureKind.telemetry,
-  'neubrutalism': PiSignatureKind.brutal,
+  'neubrutalism': PiSignatureKind.telemetry,
   'exaggerated': PiSignatureKind.giant,
   'flat': PiSignatureKind.flat,
   'dimensional': PiSignatureKind.elev,
@@ -413,11 +413,77 @@ class PiSignatureStrip extends StatelessWidget {
     ]);
   }
 
+  /// neubrutalism（04）遥测条：**三块彩色卡 + 3px 黑边 + 硬阴影（0 模糊）**，文字居中
+  /// （`neubrutalism_tablet_wide_engine.png` 顶部：黄/青/洋红三卡）。
+  /// 配色取自本套令牌（accent 黄 = 稿一致；ok 绿 / error 红），不硬编码设计稿专有色。
+  Widget _telemetryBrutal(PiTokens t) {
+    String ms(double v) => v >= 100
+        ? '${v.round()}ms'
+        : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
+    final ink = t.text;
+
+    Widget card(Color bg, IconData icon, String label, String value, String sub) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+            decoration: BoxDecoration(
+              color: bg,
+              border: Border.all(color: ink, width: 3),
+              boxShadow: [BoxShadow(color: ink, offset: const Offset(4, 4), blurRadius: 0)],
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: piText(t, size: 10, weight: FontWeight.w800, color: ink)),
+              const SizedBox(height: 3),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icon, size: 13, color: ink),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: piText(t,
+                          size: 17, mono: true, weight: FontWeight.w800, color: ink)),
+                ),
+              ]),
+              const SizedBox(height: 1),
+              Text(sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: piText(t, size: 9, color: ink)),
+            ]),
+          ),
+        );
+
+    return Row(children: [
+      card(t.accent, Icons.bolt, 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
+          'pi ${facts.piVersion}'),
+      const SizedBox(width: 10),
+      card(t.ok, Icons.memory, 'APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB',
+          '${facts.tools} 工具'),
+      const SizedBox(width: 10),
+      card(
+          t.errText,
+          Icons.inventory_2_outlined,
+          'MCP 生态',
+          facts.mcpActive != null
+              ? '${facts.mcpActive} 次'
+              : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
+          '${facts.agents} 智能体'),
+    ]);
+  }
+
   Widget _telemetry(PiTokens t) {
     // 逐套形态以官方稿为准：swiss（02）是**白底黑框单卡 + 三列竖分隔**（无彩色分块）。
     if (t.spec.id == 'swiss') return _telemetrySwiss(t);
     // glass（03）：三块圆角玻璃卡横排（无外层标题）。
     if (t.spec.id == 'glass') return _telemetryGlass(t);
+    // neubrutalism（04）：三块彩色卡 + 3px 黑边 + 硬阴影。
+    if (t.spec.id == 'neubrutalism') return _telemetryBrutal(t);
     String ms(double v) => v >= 100
         ? '${v.round()}ms'
         : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
