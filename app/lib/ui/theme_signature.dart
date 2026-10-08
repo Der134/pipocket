@@ -357,8 +357,7 @@ class PiSignatureStrip extends StatelessWidget {
         ? '${v.round()}ms'
         : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
 
-    Widget card(IconData icon, Color tint, String label, String value, String sub) => Expanded(
-          child: Container(
+    Widget card(IconData icon, Color tint, String label, String value, String sub) => Container(
             padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
             decoration: BoxDecoration(
               color: t.bgRaised.withValues(alpha: .72), // 玻璃质感：半透明底 + 描边 + 圆角
@@ -392,25 +391,42 @@ class PiSignatureStrip extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: piText(t, size: 9, color: t.text3)),
             ]),
-          ),
-        );
+          );
 
-    return Row(children: [
-      card(Icons.bolt, t.accent, 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
-          'pi ${facts.piVersion}'),
-      const SizedBox(width: 8),
-      card(Icons.memory, t.ok, 'APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB',
-          '${facts.tools} 工具'),
-      const SizedBox(width: 8),
-      card(
-          Icons.inventory_2_outlined,
-          t.errText,
-          'MCP 生态',
-          facts.mcpActive != null
-              ? '${facts.mcpActive} 次'
-              : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
-          '${facts.agents} 智能体'),
-    ]);
+    // 宽度自适应：聊天右栏窄列（<420dp）纵向堆叠，否则三卡横排（防标签/值被省略）。
+    return LayoutBuilder(builder: (ctx, c) {
+      final items = <Widget>[
+        card(Icons.bolt, t.accent, 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
+            'pi ${facts.piVersion}'),
+        card(Icons.memory, t.ok, 'APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB',
+            '${facts.tools} 工具'),
+        card(
+            Icons.inventory_2_outlined,
+            t.errText,
+            'MCP 生态',
+            facts.mcpActive != null
+                ? '${facts.mcpActive} 次'
+                : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
+            '${facts.agents} 智能体'),
+      ];
+      if (c.maxWidth < 420) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              items[i],
+            ],
+          ],
+        );
+      }
+      return Row(children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: items[i]),
+        ],
+      ]);
+    });
   }
 
   /// neubrutalism（04）遥测条：**三块彩色卡 + 3px 黑边 + 硬阴影（0 模糊）**，文字居中
@@ -422,8 +438,7 @@ class PiSignatureStrip extends StatelessWidget {
         : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
     final ink = t.text;
 
-    Widget card(Color bg, IconData icon, String label, String value, String sub) => Expanded(
-          child: Container(
+    Widget card(Color bg, IconData icon, String label, String value, String sub) => Container(
             padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
             decoration: BoxDecoration(
               color: bg,
@@ -456,25 +471,42 @@ class PiSignatureStrip extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: piText(t, size: 9, color: ink)),
             ]),
-          ),
-        );
+          );
 
-    return Row(children: [
-      card(t.accent, Icons.bolt, 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
-          'pi ${facts.piVersion}'),
-      const SizedBox(width: 10),
-      card(t.ok, Icons.memory, 'APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB',
-          '${facts.tools} 工具'),
-      const SizedBox(width: 10),
-      card(
-          t.errText,
-          Icons.inventory_2_outlined,
-          'MCP 生态',
-          facts.mcpActive != null
-              ? '${facts.mcpActive} 次'
-              : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
-          '${facts.agents} 智能体'),
-    ]);
+    // 宽度自适应：聊天右栏窄列（<420dp）**纵向堆叠**，否则三卡横排（防标签/值被省略）。
+    return LayoutBuilder(builder: (ctx, c) {
+      final items = <Widget>[
+        card(t.accent, Icons.bolt, 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
+            'pi ${facts.piVersion}'),
+        card(t.ok, Icons.memory, 'APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB',
+            '${facts.tools} 工具'),
+        card(
+            t.errText,
+            Icons.inventory_2_outlined,
+            'MCP 生态',
+            facts.mcpActive != null
+                ? '${facts.mcpActive} 次'
+                : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
+            '${facts.agents} 智能体'),
+      ];
+      if (c.maxWidth < 420) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              items[i],
+            ],
+          ],
+        );
+      }
+      return Row(children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(child: items[i]),
+        ],
+      ]);
+    });
   }
 
   Widget _telemetry(PiTokens t) {
