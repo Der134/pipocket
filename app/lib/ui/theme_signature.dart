@@ -697,7 +697,11 @@ class PiSignatureStrip extends StatelessWidget {
           right: facts.running ? 'pi ${facts.piVersion} Ready' : 'pi ${facts.piVersion}',
           rightCompact: 'pi ${facts.piVersion}',
           rightColor: Colors.white70,
-          cellBg: Colors.white.withValues(alpha: .14),
+          // 稿（`hero_tablet_wide_engine.png` hero 卡）：三格比卡面**更深** —— 逐格反推
+          // 「卡面(格上方) vs 格内」得黑叠加 α ≈ 0.31 / 0.22 / 0.21（均值 ≈ 0.25）。
+          // 原为 `Colors.white.withValues(alpha: .14)`（白叠加 ⇒ 格比卡面**更亮**），
+          // 真机实测格色比稿亮 Δ≈50/通道（F-29）。
+          cellBg: Colors.black.withValues(alpha: .25),
           cellRadius: 6,
           cellBorderW: 0,
           labelColor: Colors.white70,
