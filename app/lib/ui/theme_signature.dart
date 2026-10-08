@@ -1175,31 +1175,25 @@ class PiSignatureStrip extends StatelessWidget {
             ],
           ),
         );
-    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        Container(width: 3, height: 30, color: t.accent),
+    // 稿（`story_tablet_wide_engine.png` / `..._portrait.png`）：章节块 = **左竖条（实测 56dp，贯穿 label+三指标）
+    // + `CHAPTER 01 · 运行遥测` + 三指标**，**没有「章节进行中」标题**（用户 2026-10-09 收口：该状态在
+    // 「引擎运行中」卡与 rail 徽章已可见 ⇒ 按稿删除；见 `VERSIONS-v1.1.72.md`）。
+    return IntrinsicHeight(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(width: 3, color: t.accent),
         const SizedBox(width: 8),
         Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('CHAPTER 01 · 运行遥测',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: piText(t, size: 10, mono: true, weight: FontWeight.w800, color: t.accent, letterSpacing: 1.2)),
-              const SizedBox(height: 2),
-              Text(facts.running ? '章节进行中' : '章节未开始',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: piTitle(t, size: 13, color: t.text, applyScale: false)),
-            ],
-          ),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('CHAPTER 01 · 运行遥测',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: piText(t, size: 10, mono: true, weight: FontWeight.w800, color: t.accent, letterSpacing: 1.2)),
+            const SizedBox(height: 10),
+            Row(children: [col(0), const SizedBox(width: 10), col(1), const SizedBox(width: 10), col(2)]),
+          ]),
         ),
       ]),
-      const SizedBox(height: 10),
-      Row(children: [col(0), const SizedBox(width: 10), col(1), const SizedBox(width: 10), col(2)]),
-    ]);
+    );
   }
 
   /// 14 数据高密：**等宽终端矩阵**（稿 `dense_tablet_wide_engine.png`：TELEMETRY / VALUE / STATUS）。

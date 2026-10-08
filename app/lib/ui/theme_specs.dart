@@ -417,6 +417,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     // 引擎日志 / 代码块底色（**逐套按稿采样**：`renders/neubrutalism_tablet_wide_engine.png`
     // y≈590–610 的实底横条）——此前的浅色兜底 #262624 是深色，与稿不符。
     codeBg: 0xFFFFDE59,
+    syntax: PiSyntaxPreset.vsLight,
     codeHead: 0xFFF5CE3F,
     border: 0xFF000000,
     borderStrong: 0xFF000000,
@@ -612,6 +613,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     // 引擎日志 / 代码块底色（**逐套按稿采样**：`renders/softui_tablet_wide_engine.png`
     // y≈590–610 的实底横条）——此前的浅色兜底 #262624 是深色，与稿不符。
     codeBg: 0xFFD7E3FC,
+    syntax: PiSyntaxPreset.vsLight,
     codeHead: 0xFFC3D3F7,
     border: 0xA6FFFFFF,
     borderStrong: 0xCCFFFFFF,
@@ -761,6 +763,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     // 引擎日志 / 代码块底色（**逐套按稿采样**：`renders/feature_tablet_wide_engine.png`
     // y≈590–610 的实底横条）——此前的浅色兜底 #262624 是深色，与稿不符。
     codeBg: 0xFFFEF3C7,
+    syntax: PiSyntaxPreset.vsLight,
     codeHead: 0xFFFCE9A8,
     border: 0x12000000,
     borderStrong: 0x1F000000,
@@ -863,6 +866,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     // 引擎日志 / 代码块底色（**逐套按稿采样**：`renders/executive_tablet_wide_engine.png`
     // y≈590–610 的实底横条）——此前的浅色兜底 #262624 是深色，与稿不符。
     codeBg: 0xFFF1F5F9,
+    syntax: PiSyntaxPreset.vsLight,
     codeHead: 0xFFE2E8F0,
     border: 0xFFE2E8F0,
     borderStrong: 0xFFCBD5E1,
@@ -1024,7 +1028,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     codeBg: 0xFFFFD166,
     codeHead: 0xFFF5C24A,
     inlineCode: 0xFFFFD166,
-    syntax: PiSyntaxPreset.vsDark,
+    syntax: PiSyntaxPreset.vsLight,
     fontLabel: 'Righteous / Futura Bold',
     sourceNote: '16 规格 §二（2.5px 黑边 + 4px 硬投影 + 波点/斑马纹）',
   ),
