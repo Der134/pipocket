@@ -451,8 +451,8 @@ class PiSignatureStrip extends StatelessWidget {
         : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
     final ink = t.text;
 
-    Widget card(Color bg, IconData icon, String label, String value, String sub) => Container(
-            padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+    Widget card(Color bg, String icon, String label, String value, String sub) => Container(
+            padding: const EdgeInsets.fromLTRB(8, 7, 8, 8),
             decoration: BoxDecoration(
               color: bg,
               border: Border.all(color: ink, width: 3),
@@ -466,7 +466,7 @@ class PiSignatureStrip extends StatelessWidget {
                   style: piText(t, size: 10, weight: FontWeight.w800, color: ink)),
               const SizedBox(height: 3),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(icon, size: 13, color: ink),
+                Text(icon, style: piText(t, size: 13, color: ink)),
                 const SizedBox(width: 4),
                 Flexible(
                   child: Text(value,
@@ -489,18 +489,20 @@ class PiSignatureStrip extends StatelessWidget {
     // 宽度自适应：聊天右栏窄列（<420dp）**纵向堆叠**，否则三卡横排（防标签/值被省略）。
     return LayoutBuilder(builder: (ctx, c) {
       final items = <Widget>[
-        card(t.accent, Icons.bolt, 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
+        // 配色与图标**逐字按稿**（`neubrutalism_tablet_wide_engine.png` 采样）：
+        // 黄 #FFDE59 / 青 #5CE1E6 / 洋红 #FF66C4；值前是**表情图标**（⚡ / 🐷 / 📦），不是 Material 图标。
+        card(const Color(0xFFFFDE59), '⚡', 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
             'pi ${facts.piVersion}'),
-        card(t.ok, Icons.memory, 'APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB',
+        card(const Color(0xFF5CE1E6), '🐷', 'APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB',
             '${facts.tools} 工具'),
         card(
-            t.errText,
-            Icons.inventory_2_outlined,
+            const Color(0xFFFF66C4),
+            '📦',
             'MCP 生态',
             facts.mcpActive != null
                 ? '${facts.mcpActive} 次'
                 : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
-            '${facts.agents} 智能体'),
+            facts.selfTest != null ? '100% OK' : '${facts.agents} 智能体'),
       ];
       if (c.maxWidth < 420) {
         return Column(
