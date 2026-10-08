@@ -5,7 +5,10 @@
 /// PRD §6 不可图形化项以灰字说明，不留空白。
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -143,11 +146,18 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 手机/竖屏顶部的**主题签名模块**用到的真实事实（见 ui/theme_signature.dart）。
   PiFacts? _sigFacts;
 
-  /// 采集签名模块数据（引擎状态 / 工具数 / MCP / 会话数 / 上次自检）——全部真实值。
+  /// 采集签名模块数据（引擎状态 / 工具数 / MCP / 会话数 / 上次自检 / 资产版本）——全部真实值。
   Future<void> _loadSignatureFacts() async {
     try {
       final tools = (await _settings.toolStates()).length;
       final mcp = await McpManager.configuredCount();
+      // 内嵌资产版本（签名模块副行 `assetVersion N`；读不到就 0，副行不显示误导值）。
+      var assetVersion = 0;
+      try {
+        final raw = await rootBundle.loadString('assets/engine/engine_manifest.json');
+        assetVersion =
+            ((jsonDecode(raw) as Map<String, dynamic>)['assetVersion'] as num?)?.toInt() ?? 0;
+      } catch (_) {}
       var sessions = 0;
       try {
         final all = await SessionManager.instance.listSessions();
@@ -158,6 +168,7 @@ class _SettingsPageState extends State<SettingsPage> {
       setState(() {
         _sigFacts = (
           piVersion: _piVersion ?? '—',
+          assetVersion: assetVersion,
           node: '26.4.0',
           tools: tools,
           mcpConfigured: mcp,

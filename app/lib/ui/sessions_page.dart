@@ -122,12 +122,13 @@ class _SessionBrowserState extends State<SessionBrowser> {
               ? Row(children: [
                   Text('会话', style: piText(t, size: 13, weight: FontWeight.w600, color: t.text)),
                   const Spacer(),
-                  PiIconButton(
+                  // 设计稿（`*_tablet_wide_4pane.png`）：会话栏右上角是「＋ 新建」文字按钮。
+                  PiPrimaryButton(
+                    label: '新建',
                     icon: Icons.add,
-                    tooltip: '新建会话',
+                    expand: false,
+                    height: 28,
                     onTap: _svc.isRunning ? _newSession : null,
-                    size: 26,
-                    iconSize: 16,
                   ),
                 ])
               : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -434,6 +434,18 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
               ]),
             ),
           ),
+          // 设计稿（`*_tablet_wide_4pane.png`）：MCP 工具卡正文先给「入参:」一行（等宽），
+          // 再给执行结果；手机竖屏（`*_phone_portrait_chat.png`）只有名称 + 状态徽标。
+          if (p.mcp && widget.args.isNotEmpty && widget.args != '{}') ...[
+            Container(height: 1, color: t.border),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              child: Text('入参: ${widget.args}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 11, mono: true, color: t.text2, height: 1.45)),
+            ),
+          ],
           // 折叠态结果摘要（设计稿 §2.1：工具卡正文带一行执行结果）。
           if (!_expanded && _resultPreview != null) ...[
             Container(height: 1, color: t.border),
@@ -525,9 +537,10 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
         mono: false,
       );
     }
-    // 设计稿 §2.1：成功徽标为「耗时 ✓」（如 `1.7s ✓`）。
+    // 设计稿 §2.1：成功徽标为「耗时 ✓」（手机竖屏 `1.7s ✓`；平板四栏 `执行成功 · 1.7s ✓`）。
     final secs = widget.seconds ?? _elapsed;
-    return PiBadge(label: '$secs ✓', fg: t.ok, bg: t.okSoft);
+    return PiBadge(
+        label: widget.dense ? '$secs ✓' : '执行成功 · $secs ✓', fg: t.ok, bg: t.okSoft);
   }
 }
 
@@ -831,6 +844,7 @@ class PiChatTopBar extends StatelessWidget {
     this.contextText,
     this.teamCount,
     this.onTeam,
+    this.chipsMetrics = false,
   });
 
   final String title;
@@ -856,6 +870,10 @@ class PiChatTopBar extends StatelessWidget {
   /// 设计稿 §2.1 第 1 行：`👥 智能体团队 (N)` 交互按键（N = 协作角色数，数据真实）。
   final int? teamCount;
   final VoidCallback? onTeam;
+
+  /// 平板四栏把第 2 行指标渲染为**带标签胶囊**（`上下文 0% · $0.00 · 0 条`）；
+  /// 手机竖屏保持纯文本（设计稿两种视口写法不同）。
+  final bool chipsMetrics;
 
   @override
   Widget build(BuildContext context) {
@@ -952,6 +970,17 @@ class PiChatTopBar extends StatelessWidget {
       ?countText,
     ].join(' · ');
 
+    // 平板四栏（设计稿 `*_tablet_wide_4pane.png`）：三个指标是**带标签的胶囊**；
+    // 手机竖屏（`*_phone_portrait_chat.png`）则是 `0% · $0 · 0 条` 纯文本。
+    final metricChips = <Widget>[
+      if (contextText != null)
+        PiChip(label: '上下文 $contextText', height: metrics.chipHeight, fontSize: metrics.chipFont),
+      if (costText != null)
+        PiChip(label: costText!, height: metrics.chipHeight, fontSize: metrics.chipFont),
+      if (countText != null)
+        PiChip(label: countText!, height: metrics.chipHeight, fontSize: metrics.chipFont),
+    ];
+
     return Container(
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.border))),
       padding: EdgeInsets.symmetric(
@@ -980,7 +1009,19 @@ class PiChatTopBar extends StatelessWidget {
               const SizedBox(height: 7),
               Row(children: [
                 Flexible(flex: 3, child: chips),
-                if (metricText.isNotEmpty) ...[
+                if (chipsMetrics && metricChips.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: metricChips,
+                    ),
+                  ),
+                ] else if (metricText.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   Expanded(
                     flex: 2,

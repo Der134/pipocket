@@ -25,7 +25,7 @@ import '../shell_state.dart';
 import '../theme.dart';
 import '../workspace_manager.dart';
 import 'primitives.dart';
-import 'theme_effects.dart';
+import 'theme_signature.dart';
 
 /// 自检回执（跨引擎页/面板共享 + 持久化）。
 final engineSelfTestReceipt = ValueNotifier<String?>(null);
@@ -442,6 +442,23 @@ class _EnginePageState extends State<EnginePage> {
     return ListView(
       padding: EdgeInsets.fromLTRB(narrow ? 14 : 24, narrow ? 10 : 18, narrow ? 14 : 24, 28),
       children: [
+        // 设计稿（`bento_tablet_portrait.png` / `bento_phone_portrait_engine.png` / `bento_tablet_wide_engine.png`）：
+        // 引擎页最顶部是**该主题的签名 KPI 条**（真实数据；Bento = 非对称模块）。
+        PiSignatureStrip(
+          facts: (
+            piVersion: vm.piVersion,
+            assetVersion: vm.assetVersion,
+            node: '26.4.0',
+            tools: vm.toolCount,
+            mcpConfigured: vm.mcpConfigured,
+            mcpActive: vm.mcpActive,
+            selfTest: vm.selfTestText,
+            running: svc.status.value == EngineStatus.running,
+            sessions: vm.sessionCount ?? 0,
+            model: vm.piVersion,
+          ),
+        ),
+        const SizedBox(height: 16),
         _header(t, svc),
         const SizedBox(height: 14),
         if (svc.assetsNeedsUpdate.value) ...[
@@ -685,11 +702,11 @@ class _EnginePageState extends State<EnginePage> {
       if (n('skill') > 0) PiBadge(label: '技能 ×${n('skill')}', fg: t.text2),
       if (n('template') > 0) PiBadge(label: '模板 ×${n('template')}', fg: t.text2),
       PiBadge(label: '工具 ×${vm.toolCount}', fg: t.text2),
-      // 设计稿（00 主索引 §2.2）：MCP 活跃节点 ×N。
+      // 设计稿（00 主索引 §2.2）：MCP 节点 ×N。
       if (vm.mcpActive != null)
-        PiBadge(label: 'MCP 活跃节点 ×${vm.mcpActive}', fg: t.text2)
+        PiBadge(label: 'MCP 节点 ×${vm.mcpActive}', fg: t.text2)
       else if (vm.mcpConfigured > 0)
-        PiBadge(label: 'MCP 配置 ×${vm.mcpConfigured}', fg: t.text3),
+        PiBadge(label: 'MCP 节点 ×${vm.mcpConfigured}（配置）', fg: t.text3),
       PiBadge(label: '信任已开启', fg: t.ok),
       if (vm.gitStatus != null) PiBadge(label: vm.gitStatus!, fg: t.text3),
       if (vm.npmStatus != null) PiBadge(label: vm.npmStatus!, fg: t.text3),
@@ -1125,11 +1142,11 @@ class _EnginePaneState extends State<EnginePane> {
                 ];
               })(),
               PiBadge(label: '工具 ×${vm.toolCount}', fg: t.text2, mono: false),
-              // 设计稿 §2.2：MCP 活跃节点（未探测完先显示配置数，标注「配置」以示区别）。
+              // 设计稿（`*_tablet_wide_4pane.png` 右列「已加载」）：`MCP 节点 ×N`。
               if (vm.mcpActive != null)
-                PiBadge(label: 'MCP 活跃节点 ×${vm.mcpActive}', fg: t.text2, mono: false)
+                PiBadge(label: 'MCP 节点 ×${vm.mcpActive}', fg: t.text2, mono: false)
               else if (vm.mcpConfigured > 0)
-                PiBadge(label: 'MCP 配置 ×${vm.mcpConfigured}', fg: t.text3, mono: false),
+                PiBadge(label: 'MCP 节点 ×${vm.mcpConfigured}（配置）', fg: t.text3, mono: false),
               PiBadge(
                   label: vm.selfTestText ?? '未自检',
                   fg: vm.selfTestText?.contains('✓') == true ? t.ok : t.text3,
@@ -1161,16 +1178,12 @@ class _EnginePaneState extends State<EnginePane> {
           ),
         ),
         const SizedBox(height: 11),
-        PiThemeBoard(
-          rows: [
-            ('pi 版本', vm.piVersion),
-            ('Node', '26.4.0 · arm64'),
-            ('工具', '×${vm.toolCount}'),
-            ('上次自检', vm.selfTestText ?? '未自检'),
-          ],
-          // 设计稿 §2.1：引擎栏空白处的「风格特色组件」——按主题渲染真实数据模块。
+        // 设计稿 §2.1 右列：工作区卡片与底部按钮之间的**风格特色组件** = 该主题的签名 KPI 条
+        // （Bento 三模块：RPC 延迟 / APP 内存 / MCP 生态；数据全部真实）。
+        PiSignatureStrip(
           facts: (
             piVersion: vm.piVersion,
+            assetVersion: vm.assetVersion,
             node: '26.4.0',
             tools: vm.toolCount,
             mcpConfigured: vm.mcpConfigured,

@@ -2598,6 +2598,56 @@ native-assets build hook 都要 piped stdio）。
 - 交付：`releases/VERSIONS-v1.1.13.md`；验收：`docs/acceptance.md` §14；决策：根 `DECISIONS.md` D20
 - 设计依据：`UI-Design-Gemini/00-MASTER-INDEX-DESIGN-SYSTEM.md` §2/§3、22 篇主题文档、`renders/`
 
+---
+
+## phase-90（2026-10-08）— 设计稿组件级对齐第二期（v1.1.15 / 127）
+
+### 方法
+
+`UI-Design-Gemini/renders/` = **10 类视口 × 22 套风格 = 220 张**。本轮以 **bento 全套 10/10** 为基准逐张比对
+（`tablet_wide_4pane` / `tablet_wide_engine` / `tablet_portrait` / `phone_landscape` /
+`phone_portrait_{chat,engine,settings,mcp_hub,mcp_drawer,mcp_oauth}`），抽出可实施差异后整改；
+其余 21 套为「同结构 + 各自签名形态」，未逐张比对（残余登记 TODO A13）。
+
+### 结构补齐（代码）
+
+1. **引擎页首屏 = 主题签名 KPI 条**（`PiSignatureStrip` 提到引擎页 children 首位）——设计稿三个视口都有。
+2. **会话右栏的「风格特色组件」改为签名条**（原先 `PiThemeBoard` 主题身份板与运行时卡信息重复）；
+   `PiThemeBoard` 变为孤儿类 ⇒ 已删除（`theme_effects.dart` 只留背景/纹理层）。
+3. **签名模块支持「标题 / 大值 / 副行」三行结构**（`_tile(sub:)`）：`assetVersion 7`、`内置工具集`、
+   `当前工作区`、`已连接` 等副行全部取真实值；`PiFacts` 增加 `assetVersion`。
+4. **平板四栏第 2 行指标改带标签胶囊**（`PiChatTopBar.chipsMetrics`）：`上下文 0%` / `$0.00` / `0 条`；
+   手机竖屏保持 `0% · $0 · 0 条` 纯文本（两种视口写法不同，按稿区分）。
+5. **工具卡**：平板徽标 `执行成功 · 0.0s ✓`（手机 `1.7s ✓`）；MCP 卡正文加 `入参: {…}` 行。
+6. **会话栏右上角**由纯图标改为「＋ 新建」文字按钮（`PiPrimaryButton`）。
+
+### 真机缺陷（两个，均已修并复验）
+
+1. **release 整页空白**：`PiSignatureStrip` 用 `Row(crossAxisAlignment: stretch)`，而它挂在 `ListView`
+   （高度无界）⇒ build 期抛 unbounded height；**release 不画红屏**，引擎页内容区全白。
+   去掉 stretch 后正常。已写 `LESSONS.md` **L24** + `TROUBLESHOOTING.md` Runbook「release 版整页空白」。
+2. **手机 MCP 页按钮置灰**：根因不是代码超时，而是**手机资产仍是 assetVersion 5**（v1.1.9 时代残留）
+   ⇒ `pi mcp list` 永不返回。手机侧重装资产（设备 5 → 内嵌 7）后页面恢复，「添加 Server」菜单可弹出；
+   `McpManager._run` 的双层超时护栏保留为防御（防再次出现「点了没反应」）。
+
+### 交付与版本
+
+- 先出 v1.1.14/126，构建后即发现缺陷 1 ⇒ **升版重建 v1.1.15/127**，并删除被取代的 v1.1.14 产物
+  （同一版本两个哈希会破坏「逐字节哈希」对账纪律）。
+- pipoc 72,176,402 B sha256 `30904b04…0c3c`；pipog 72,164,530 B sha256 `9020f75e…39fc`；两机均已覆盖安装。
+
+### 未验证 / 残余
+
+- 其余 21 套风格 × 10 视口 = 210 张渲染图未逐张比对。
+- 18 种签名形态实测 4 种（便当 / Win95 / VU / 章节）。
+- OAuth 真实端点未验。
+- 手机端未跑完整工具调用回归（本轮只验到 MCP 页可操作 + 引擎页渲染）。
+
+### 关联
+
+- 交付：`releases/VERSIONS-v1.1.15.md`；验收：`docs/acceptance.md` §15；规则：[LESSONS.md](../../LESSONS.md) L24、
+  [TROUBLESHOOTING.md](../../TROUBLESHOOTING.md)「release 版整页空白」；待办：根 `TODO.md` A13
+
 
 
 

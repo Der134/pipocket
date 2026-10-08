@@ -1278,6 +1278,7 @@ class _ChatPageState extends State<ChatPage>
           contextText: _ctxPercent == null ? '—' : '${(_ctxPercent! * 100).round()}%',
           teamCount: _teamRoleCount,
           onTeam: _showTeamSheet,
+          chipsMetrics: !isPhone,
           onModelTap: _pickModel,
           onThinkingTap: _pickThinking,
           onCopyLast: () => _onMenu('copyLast'),

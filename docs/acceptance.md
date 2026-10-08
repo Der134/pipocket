@@ -354,3 +354,21 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 6 | 主题签名组件层：18 形态 × 22 主题（Win95 标题栏 / VU 表头 / 便当模块 / 巨型排印 / 硬投影 / 磷光 / Hero / 章节 / KPI / 矩阵 / 贴纸…） | ✅（3 形态实测） | 平板真机 01 便当 / 17 Win95 / 20 VU（`sig_combo.png`）；其余同一代码路径 |
 | 7 | 闸门 | ✅ | `dart analyze` 0；逻辑测试 27/27；双 flavor 构建 + 覆盖 `releases/`（versionCode 125） |
 | 8 | 未覆盖（如实） | ⚠️ | `00-MASTER-INDEX` §3 的 **220 张渲染图未逐张比对**；其余 15 形态未逐套截图；OAuth 真实端点；手机端 MCP 页「CLI 未返回置灰」已加双层超时护栏待复验（TODO A13） |
+
+## 15. v1.1.15 设计稿组件级对齐第二期（phase-90，2026-10-08）
+
+> 交付件：`releases/pipoc|pipog-v1.1.15-arm64-release.apk`（见 `releases/VERSIONS-v1.1.15.md`）。
+> 方法：`UI-Design-Gemini/renders/` 共 **10 类视口 × 22 套 = 220 张**，本轮以 **bento 全套 10/10** 为基准逐张比对后整改。
+
+| # | 验收项（对照渲染图） | 结果 | 证据 |
+|---|--------|------|------|
+| 1 | 引擎页首屏 = 该主题签名 KPI 条（三个视口都有：`tablet_wide_engine` / `tablet_portrait` / `phone_portrait_engine`） | ✅ | 平板 `10_crop.png`（pi 1.0.4/assetVersion 7、工具 ×8、会话 4、MCP ×0）；手机 `11_crop.png`（PiPoC CHAPTER 01） |
+| 2 | 会话右栏「风格特色组件」= 签名条（替代与运行时卡重复的主题身份板） | ✅ | 平板 `11_pane.png`（签名条位于工作区卡与「连通性自检」按钮之间） |
+| 3 | 平板四栏第 2 行指标 = 带标签胶囊 `上下文 0% / $0.00 / 0 条`（手机竖屏保持纯文本） | ✅ | 平板 `v114_combo.png` 中段；手机 `04_header.png` |
+| 4 | 工具卡徽标 `执行成功 · 0.0s ✓`（平板）/ `1.7s ✓`（手机）；MCP 卡加 `入参:` 行 | ✅ | 平板 `11_card.png` |
+| 5 | 会话栏右上角「＋ 新建」文字按钮 + `工作区 · <cwd>` 分组 | ✅ | 平板 `v114_combo.png` 上段 |
+| 6 | 签名模块支持「标题 / 大值 / 副行」三行结构（`assetVersion 7`、`内置工具集`） | ✅ | 同上（副行可见） |
+| 7 | 缺陷修复：签名条 `stretch` 撞无界高度 ⇒ release 整页空白 | ✅ | 修复前 `09_engine_page.png`（空白）→ 修复后 `10_crop.png`（正常）；已写 `LESSONS.md` L24 + TROUBLESHOOTING Runbook |
+| 8 | 缺陷修复：手机 MCP 页按钮置灰（根因=手机资产仍 assetVersion 5） | ✅ | 手机重装资产（5 → 内嵌 7，`17_crop.png`）后「添加 Server」菜单可弹出（`21_crop.png`） |
+| 9 | 闸门 | ✅ | `dart analyze` 0；逻辑测试 27/27；双 flavor 构建 + 覆盖 `releases/`（versionCode 127；v1.1.14 产物已删除） |
+| 10 | 未覆盖（如实） | ⚠️ | 其余 21 套风格的 210 张渲染图未逐张比对（同结构 + 各自签名形态）；18 形态实测 4 种；OAuth 真实端点未验（TODO A13） |

@@ -15,6 +15,7 @@ import '../theme.dart';
 /// 签名组件用到的**真实事实**（由页面采集后传入，组件本身不查任何服务）。
 typedef PiFacts = ({
   String piVersion,
+  int assetVersion,
   String node,
   int tools,
   int mcpConfigured,
@@ -110,12 +111,14 @@ class PiSignatureStrip extends StatelessWidget {
       }
       if (twoRow) {
         return Column(children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: _spaced(modules.take(2).toList(), 7)),
+          Row(children: _spaced(modules.take(2).toList(), 7)),
           const SizedBox(height: 7),
-          Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: _spaced(modules.skip(2).toList(), 7)),
+          Row(children: _spaced(modules.skip(2).toList(), 7)),
         ]);
       }
-      return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: _spaced(modules, 7));
+      // 注意：**不能用 CrossAxisAlignment.stretch** —— 本组件常挂在 ListView/滚动列里（高度无界），
+      // 拉伸交叉轴会抛「infinite height」并让整页在 release 下渲染成空白（v1.1.14 真机踩到）。
+      return Row(children: _spaced(modules, 7));
     });
   }
 
@@ -134,10 +137,12 @@ class PiSignatureStrip extends StatelessWidget {
     switch (kind) {
       case PiSignatureKind.bento:
         return [
-          _tile(t, 'pi 版本', facts.piVersion, accent: t.accent, scale: 1.15),
-          _tile(t, '工具', '×${facts.tools}', accent: t.ok),
-          _tile(t, '会话', '${facts.sessions}', accent: t.warn),
-          _tile(t, mcpLabel, '×$mcp', accent: t.accentStrong),
+          _tile(t, 'pi 版本', facts.piVersion,
+              accent: t.accent, scale: 1.15, sub: 'assetVersion ${facts.assetVersion}'),
+          _tile(t, '工具', '×${facts.tools}', accent: t.ok, sub: '内置工具集'),
+          _tile(t, '会话', '${facts.sessions}', accent: t.warn, sub: '当前工作区'),
+          _tile(t, mcpLabel, '×$mcp', accent: t.accentStrong,
+              sub: facts.mcpActive != null ? '已连接' : '已配置'),
         ];
       case PiSignatureKind.swiss:
         return [
@@ -271,6 +276,7 @@ class PiSignatureStrip extends StatelessWidget {
     bool serifTitle = false,
     bool giant = false,
     int? elevation,
+    String? sub,
   }) {
     final r = radius ?? t.cardRadius;
     final bg = translucent ? t.bgPanel.withValues(alpha: .55) : (sticker ? t.bgRaised : t.bgRaised);
@@ -314,6 +320,14 @@ class PiSignatureStrip extends StatelessWidget {
                           mono: mono || !serifTitle,
                           weight: FontWeight.w700,
                           color: accent ?? t.text))),
+          // 设计稿的 KPI 模块是「标题 / 大值 / 副行」三行结构（如 `assetVersion 6`、`arm64-v8a`）。
+          if (sub != null) ...[
+            const SizedBox(height: 2),
+            Text(sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: piText(t, size: 8.5, mono: true, color: t.text3)),
+          ],
         ],
       ),
     );

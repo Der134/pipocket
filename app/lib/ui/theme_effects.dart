@@ -1,7 +1,7 @@
-/// 主题视觉层：画布渐变/签名纹理背景 + 引擎栏主题签名板。
+/// 主题视觉层：画布渐变 + 签名纹理背景。
 ///
 /// 只消费 [PiTokens] 的纯数据槽位（motif / canvasGradient / glowColor / 色板），
-/// 不在业务页面里散落 22 套风格的 if-else。
+/// 不在业务页面里散落 22 套风格的 if-else。**组件级签名**见 `ui/theme_signature.dart`。
 library;
 
 import 'dart:ui' as ui;
@@ -9,8 +9,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
-import 'primitives.dart';
-import 'theme_signature.dart';
 
 /// 包住 App body：按主题画渐变画布与签名纹理（无渐变无纹理时零开销直通）。
 class PiThemeBackground extends StatelessWidget {
@@ -258,134 +256,4 @@ class PiPaneSurface extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 引擎栏「主题签名板」：主题身份 + 真实运行数据（不伪造遥测数字）。
-class PiThemeBoard extends StatelessWidget {
-  const PiThemeBoard({
-    super.key,
-    required this.rows,
-    this.title = '主题签名',
-    this.facts,
-  });
-
-  /// 真实数据行（如 pi 版本 / Node / 工具数 / 上次自检）。
-  final List<(String, String)> rows;
-  final String title;
-
-  /// 真实事实（传入后渲染该主题的**组件级签名模块**，见 theme_signature.dart）。
-  final PiFacts? facts;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = PiTokens.of(context);
-    Color c(int v) => Color(v);
-    final spec = t.spec;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: t.bgRaised,
-        borderRadius: BorderRadius.circular(t.cardRadius),
-        border: Border.all(color: t.border, width: t.cardBorderWidth),
-        boxShadow: t.shadow.isEmpty ? null : t.shadow,
-        gradient: t.heroGradient == null
-            ? null
-            : LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: t.heroGradient!,
-              ),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text(
-            spec.num.toString().padLeft(2, '0'),
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w900,
-              color: t.heroGradient == null ? t.accent : Colors.white,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              spec.nameZh,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: piTitle(t,
-                  size: 12.5,
-                  weight: FontWeight.w700,
-                  color: t.heroGradient == null ? t.text : Colors.white,
-                  applyScale: false),
-            ),
-          ),
-          PiBadge(
-            label: t.dark ? 'DARK' : 'LIGHT',
-            fg: t.heroGradient == null ? t.text2 : Colors.white70,
-            mono: false,
-          ),
-        ]),
-        const SizedBox(height: 8),
-        Row(children: [
-          _swatch(c(spec.canvas)),
-          _swatch(c(spec.accent)),
-          _swatch(c(spec.cardAlt)),
-          _swatch(c(spec.soft)),
-          const Spacer(),
-          Text(
-            spec.nameEn,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: piText(t,
-                size: 9,
-                color: t.heroGradient == null ? t.text3 : Colors.white70),
-          ),
-        ]),
-        if (facts != null) ...[
-          const SizedBox(height: 10),
-          PiSignatureStrip(facts: facts!, dense: true),
-        ],
-        if (rows.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Divider(height: 1, color: t.heroGradient == null ? t.border : Colors.white24),
-          const SizedBox(height: 4),
-          for (final (String k, String v) in rows)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2.5),
-              child: Row(children: [
-                Expanded(
-                  child: Text(k,
-                      style: piText(t,
-                          size: 10.5,
-                          color: t.heroGradient == null ? t.text3 : Colors.white70)),
-                ),
-                Flexible(
-                  child: Text(
-                    v,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: piText(t,
-                        size: 10.5,
-                        mono: true,
-                        color: t.heroGradient == null ? t.text : Colors.white),
-                  ),
-                ),
-              ]),
-            ),
-        ],
-      ]),
-    );
-  }
-
-  Widget _swatch(Color color) => Container(
-        width: 14,
-        height: 14,
-        margin: const EdgeInsets.only(right: 4),
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: const Color(0x33000000)),
-        ),
-      );
 }
