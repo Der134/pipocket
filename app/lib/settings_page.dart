@@ -1257,10 +1257,10 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         ),
     ];
-    // 设计稿（`bento_phone_portrait_settings.png`）：**手机竖屏同样是两级树**（左导航 + 右卡片）。
-    // 宽度决定导航列宽：平板 248 / 中屏 200 / 手机 128。
-    final navW = size.width >= 1000 ? 248.0 : (size.width >= 600 ? 200.0 : 128.0);
-    final narrowNav = navW < 200;
+    // 用户要求（2026-10-08）：**手机竖屏去掉左侧导航栏，只留右侧内容**。
+    // 平板（≥600dp）保持两级树（左导航 + 右卡片）——设计稿 `*_tablet_*` 是两列。
+    final navW = size.width >= 1000 ? 248.0 : (size.width >= 600 ? 200.0 : 0.0);
+    final narrowNav = navW == 0;
     // SingleChildScrollView（而非 ListView）：分组锚点需要全部构建，
     // ensureVisible 才能定位到视口外的分组（ListView 懒构建会让 context 为 null）。
     final list = SingleChildScrollView(
@@ -1271,16 +1271,17 @@ class _SettingsPageState extends State<SettingsPage> {
         children: children,
       ),
     );
+    if (narrowNav) return list;
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Container(
         width: navW,
-        margin: EdgeInsets.only(left: narrowNav ? 8 : 14, top: narrowNav ? 10 : 14, bottom: 14),
+        margin: const EdgeInsets.only(left: 14, top: 14, bottom: 14),
         decoration: BoxDecoration(
           color: t.bgSide,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: t.border),
         ),
-        child: _navColumn(t, narrow: narrowNav),
+        child: _navColumn(t),
       ),
       Expanded(child: list),
     ]);

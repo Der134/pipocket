@@ -617,13 +617,15 @@ class _EnginePageState extends State<EnginePage> {
         onTap: vm.busy ? null : vm.forceRestart,
       );
       if (narrow) {
+        // 设计稿手机版（`pipoc_phone_portrait_engine.png`）：**一行三键**
+        // （连通性自检实底 / 停止引擎 / 强制重启），不是「自检独占一行 + 下面两键」。
         return [
-          selfTest,
-          const SizedBox(height: 8),
           Row(children: [
-            Expanded(child: startStop),
-            const SizedBox(width: 8),
-            Expanded(child: restart),
+            Expanded(flex: 4, child: selfTest),
+            const SizedBox(width: 6),
+            Expanded(flex: 3, child: startStop),
+            const SizedBox(width: 6),
+            Expanded(flex: 3, child: restart),
           ]),
         ];
       }
@@ -679,20 +681,14 @@ class _EnginePageState extends State<EnginePage> {
       cell('本会话花费', vm.costText, '与聊天统计条同源'),
     ];
     return LayoutBuilder(builder: (ctx, c) {
-      // 手机竖屏：2×2 网格（4 列会把「0.87.1」截成「0.8…」）。
+      // 设计稿手机版（`pipoc_phone_portrait_engine.png`）：KPI 是**单列纵向** 4 卡
+      // （pi版本 / Node / 上下文 / 本会话花费）；2×2 网格与稿不符。
       if (c.maxWidth < 620) {
         return Column(children: [
-          Row(children: [
-            Expanded(child: cells[0]),
-            const SizedBox(width: 10),
-            Expanded(child: cells[1]),
-          ]),
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(child: cells[2]),
-            const SizedBox(width: 10),
-            Expanded(child: cells[3]),
-          ]),
+          for (var i = 0; i < cells.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            cells[i],
+          ],
         ]);
       }
       return Row(children: [

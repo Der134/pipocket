@@ -1086,7 +1086,17 @@ class PiChatTopBar extends StatelessWidget {
                   const SizedBox(width: 8),
                   Flexible(
                     flex: metricsOneLine ? 3 : 2,
-                    child: metricsOneLine
+                    // 手机（设计稿 `pipoc_phone_portrait_chat.png`）：三项指标是**纯文本** `0% · $0 · 0 条`，
+                    // 不是胶囊；平板（`*_tablet_wide_4pane.png`）才是带标签胶囊。
+                    child: shortMetricLabels
+                        ? Text(
+                            [contextText, costText, countText].whereType<String>().join(' · '),
+                            textAlign: TextAlign.right,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: piText(t, size: 11, mono: true, color: t.text2),
+                          )
+                        : metricsOneLine
                         // 用户要求：一行放下全部五项；超宽时**逐个省略**而不是换行。
                         ? Row(
                             mainAxisAlignment: MainAxisAlignment.end,
@@ -1144,7 +1154,7 @@ class PiChatTopBar extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.groups_outlined, size: compact ? 12 : 14, color: t.text2),
           SizedBox(width: compact ? 4 : 5),
-          Text(compact ? '团队' : '智能体团队',
+          Text(shortMetricLabels ? '团队' : '智能体团队',
               style: piText(t,
                   size: compact ? 11 : 12.5, weight: FontWeight.w600, color: t.text)),
           SizedBox(width: compact ? 4 : 5),

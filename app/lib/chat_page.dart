@@ -197,9 +197,10 @@ class _ChatPageState extends State<ChatPage>
     return '未配置模型';
   }
 
-  /// 手机窄屏（360dp）用**短模型名**：`deepseek/deepseek-v4-pro` → `v4-pro`。
-  /// 用户硬要求五项同行且都要看得见 ⇒ 窄屏必须短写（设计稿手机版同样是 short form）。
-  String get _modelChipLabelShort {
+  /// 手机窄屏（360dp）用**短模型名**：设计稿手机版显示的是 provider 短名（如 `deepseek`）。
+  /// 用户硬要求五项同行且都要看得见 ⇒ 窄屏必须短写。
+  String get _modelChipLabelProvider {
+    if (!_modelUnknown && _modelProvider.isNotEmpty) return _modelProvider;
     final src = _modelUnknown
         ? (_modelFallback.isNotEmpty ? _modelFallback : '未配置模型')
         : _modelId;
@@ -1368,7 +1369,7 @@ class _ChatPageState extends State<ChatPage>
           title: _sessionTitle,
           // 设计稿 §2.1 第 1 行：工作区路径在手机窄屏同样保留（仅缩字号/限宽）。
           cwd: _cwdLabel,
-          modelLabel: isPhone ? _modelChipLabelShort : _modelChipLabel,
+          modelLabel: isPhone ? _modelChipLabelProvider : _modelChipLabel,
           modelOnline: !_modelUnknown && _svc.isRunning,
           thinkingLabel: '思考 $_thinkingLabel',
           busy: _streaming,
@@ -1513,8 +1514,9 @@ class _ChatPageState extends State<ChatPage>
               onAttach: _picking ? () {} : _pickAndAttach,
               dense: metrics.compact,
               canSend: _canSend,
-              hint: _streaming ? '引擎输出中…可直接再发（将询问介入/排队）' : '输入消息，或继续输入命令名…',
-              hintLine: (metrics.compact || isPhone)
+              hint: _streaming ? '引擎输出中…可直接再发（将询问介入/排队）' : (isPhone ? '输入消息或 / 命令…' : '输入消息，或继续输入命令名…'),
+              // 设计稿手机竖屏（`pipoc_phone_portrait_chat.png`）**保留**提示行；只有横屏 compact 才隐藏。
+              hintLine: metrics.compact
                   ? null
                   : 'Enter 发送 · Shift+Enter 换行 · 「/」本地命令零费用，永不发送给模型',
             ),
