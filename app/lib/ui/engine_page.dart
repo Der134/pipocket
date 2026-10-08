@@ -619,7 +619,6 @@ class _EnginePageState extends State<EnginePage> {
         label: '强制重启',
         expand: narrow,
         height: 34,
-        danger: true,
         onTap: vm.busy ? null : vm.forceRestart,
       );
       if (narrow) {
@@ -1040,7 +1039,11 @@ class _EnginePageState extends State<EnginePage> {
               probe.log.isEmpty
                   ? '点击「运行」在 App 沙盒内测试 node 执行链路。'
                   : probe.log.join('\n'),
-              style: piText(t, size: 10.5, mono: true, height: 1.6, color: t.text2),
+              style: piText(t,
+                  size: 10.5,
+                  mono: true,
+                  height: 1.6,
+                  color: t.codeBg.computeLuminance() < 0.5 ? Colors.white : t.text2),
             ),
           ),
         ),
@@ -1278,6 +1281,9 @@ class _EnginePaneState extends State<EnginePane> {
         const SizedBox(height: 7),
         PiGhostButton(
           label: running ? '停止引擎' : '启动引擎',
+          // 稿（`*_tablet_wide_4pane.png` 右栏按钮栈最后一键）在**停止**态是危险色（红字红边）；
+          // 引擎页运行卡里的三个键（含强制重启）都是中性色 ⇒ 危险色只挂「停止引擎」。
+          danger: running,
           onTap: vm.busy ? null : vm.toggleEngine,
         ),
         if (svc.assetsNeedsUpdate.value) ...[

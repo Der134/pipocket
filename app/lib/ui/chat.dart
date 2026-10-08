@@ -147,6 +147,10 @@ class PiCodeBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
+    // codeBg 可能是**彩色实底**（如 06 强调蓝 / 04·16 黄）：文字按 codeBg 亮度自适应，
+    // 否则深底 + 深字不可读（与引擎日志 `_logSpan` 同一条规则）。
+    final onDark = t.codeBg.computeLuminance() < 0.5;
+    final codeInk = onDark ? Colors.white : t.text;
     final lang = normalizeLang(info);
     final lines = code.split('\n');
     final showLines = lines.length > 400 ? lines.sublist(0, 400) : lines;
@@ -192,7 +196,7 @@ class PiCodeBlock extends StatelessWidget {
                         for (final span in highlightLine(line, lang))
                           TextSpan(
                             text: span.text,
-                            style: TextStyle(color: synColor(t.syntax, span.kind, t.text)),
+                            style: TextStyle(color: synColor(t.syntax, span.kind, codeInk)),
                           ),
                       ],
                     ),
@@ -201,7 +205,7 @@ class PiCodeBlock extends StatelessWidget {
                       size: dense ? 10.5 : 12,
                       mono: true,
                       height: dense ? 1.65 : 1.75,
-                      color: t.text,
+                      color: codeInk,
                     ),
                   ),
               ],
@@ -522,7 +526,11 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
   }
 
   Widget _toolLine(PiTokens t, String line) {
-    final style = piText(t, size: widget.dense ? 10.5 : 11.5, mono: true, height: 1.75, color: t.text2);
+    // 展开态输出块用 codeBg 实底（可能是 06 的强调蓝）⇒ 文字按亮度自适应。
+    final onDark = t.codeBg.computeLuminance() < 0.5;
+    final base = onDark ? Colors.white : t.text2;
+    final dim = onDark ? Colors.white70 : t.text3;
+    final style = piText(t, size: widget.dense ? 10.5 : 11.5, mono: true, height: 1.75, color: base);
     final re = RegExp(r'^\$|\b(ok|OK)\b|\b(error|Error|ERROR|failed|Failed)\b');
     final spans = <TextSpan>[];
     var cursor = 0;
@@ -535,7 +543,7 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
       spans.add(TextSpan(
         text: txt,
         style: style.copyWith(
-          color: txt == r'$' ? t.text3 : (isOk ? t.ok : t.errText),
+          color: txt == r'$' ? dim : (isOk ? t.ok : t.errText),
           fontWeight: FontWeight.w600,
         ),
       ));
