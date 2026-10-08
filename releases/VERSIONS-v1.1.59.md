@@ -11,7 +11,8 @@
 | versionName / versionCode | **1.1.59 / 171** |
 | pipoc | 72,218,418 B · sha256 `152CB95C1DAEA4152236F100DB3FEE1127DD4F19EF047DB095303EC99D562F71` |
 | pipog | 72,206,546 B · sha256 `2269B87B268EA1D67ACDA16FB9E336079B8E35C72EDC4F6B75E64888822C7C1F` |
-| 装机 | 平板 `02888C1205441540`：pipoc 已装，`dumpsys package` 复核 `versionName=1.1.59 / versionCode=171`；`font_scale` 已钉 **1.0**；应用内 rail 版本位显示 `v1.1.59` |
+| 装机 | 平板 `02888C1205441540`：**双 flavor 均已装** —— pipoc / pipog `dumpsys package` 均为 `versionName=1.1.59 / versionCode=171`；pipoc rail 版本位显示 `v1.1.59`；`font_scale` 已钉 **1.0** |
+| 实机复验范围 | 05 字形比对在 **pipoc** 上完成（设置页宽卡 26dp + 引擎栏窄槽 16dp 两条分支各一张）；pipog 仅复核「已装 + 版本位」，**05 皮肤未在 pipog 上重跑**（Dart 代码同一冻结源，见 §3 冻结校验） |
 | 上一版对照 | pipoc v1.1.58 = 72,218,310 B / `E5EAC323…`；pipog 上一个是 **v1.1.54**（v1.1.58 遗留欠账，本批还清） |
 
 ## 2. 本轮修掉的缺陷（F-17，台账 §F-17）
@@ -51,9 +52,12 @@ dart analyze   → "No issues found!"                                  ✅
 构建输出       → "√ Built build\...\app-pipoc-release.apk (68.9MB)"   ✅（101.6s）
                  "√ Built build\...\app-pipog-release.apk (68.9MB)"   ✅（36.9s）
 产物哈希       → 双 flavor sha256 与上一版**均不同**（防误标包）       ✅
-装机复核       → versionName=1.1.59 / versionCode=171                  ✅
+装机复核       → pipoc / pipog 均 versionName=1.1.59 / versionCode=171  ✅
+源码冻结校验   → 工作区 vs 构建镜像：pubspec / app_version / theme_signature
+                 三文件 sha256 **逐一相同**（drift = 0）                   ✅
 实机复验       → 设置页（宽卡 26dp）`302ms` 与引擎栏（窄槽 16dp）`826ms`
-                 均为「窄高数字 + 小号 ms」；定量见 §2 表             ✅
+                 均为「窄高数字 + 小号 ms」；定量见 §2 表             ✅（pipoc）
+                 pipog：已装 + 版本位 `v1.1.59`；05 皮肤未重跑          ⚠️ 如实标注
 ```
 
 ## 4. 逐套过进度（用户指令：05 起逐套）
