@@ -493,11 +493,17 @@ class _EnginePageState extends State<EnginePage> {
           final left = _extCard(t);
           final right = _keepAliveCard(t, svc);
           return two
-              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: left),
-                  const SizedBox(width: 12),
-                  Expanded(child: right),
-                ])
+              // 稿（`glass_tablet_wide_engine.png`）：两卡**等高、顶底对齐**。
+              // 用 IntrinsicHeight 先定高再 stretch（AGENTS §5.2：无界高度内不得直接 stretch）。
+              ? IntrinsicHeight(
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: left),
+                        const SizedBox(width: 12),
+                        Expanded(child: right),
+                      ]),
+                )
               : Column(children: [left, const SizedBox(height: 12), right]);
         }),
         const SizedBox(height: 12),
