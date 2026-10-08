@@ -20,6 +20,10 @@ import '../theme.dart';
 /// ⚠️ 帧率 = **相邻两帧 vsync 时间戳之差的倒数**。不能用 `FrameTiming.totalSpan` 取倒数：
 /// totalSpan 是「单帧的构建+光栅工作量」，倒数是**吞吐能力**而不是帧率 —— 真机实测显示过
 /// `1299.4 帧/秒`（= 0.77ms/帧的工作量），是语义错误而非显示错误（2026-10-08 逐套扫描发现）。
+/// 三格指标前缀图标（稿：`story_tablet_wide_engine.png` / `..._portrait.png` = ⚡ / 🧠 / 📦）。
+/// 12 的章节块与 `_TelSkin` 默认值共用这一组（F-31）。
+const List<String> _kTriadIcons = <String>['⚡', '🧠', '📦'];
+
 class PiFps {
   PiFps._();
 
@@ -1140,38 +1144,36 @@ class PiSignatureStrip extends StatelessWidget {
   }
 
   /// 12 叙事驱动：**章节标头 + 三列内联**（稿 `story_tablet_wide_engine.png`）。
+  /// 指标前缀是**表情图标**（稿竖屏/引擎稿均为 `⚡0.18ms` / `🧠68MB` / `📦28次`）——
+  /// 原实现硬编码 `t.accent` 7px 圆点（真机显示 `●601ms`），与稿不符（F-31）。
   Widget _telStory(PiTokens t) {
     final tel = _triad();
     Widget col(int i) => Expanded(
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(
-                margin: const EdgeInsets.only(top: 4),
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle)),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(tel[i].$2,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Text(_kTriadIcons[i], style: piText(t, size: 11, color: t.accent)),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(tel[i].$2,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: piText(t, size: 15, mono: true, weight: FontWeight.w800, color: t.text)),
-                  Text(tel[i].$1,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: piText(t, size: 9, color: t.text3)),
-                  if (tel[i].$3 != '—')
-                    Text(tel[i].$3,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: piText(t, size: 8.5, color: t.text3)),
-                ],
-              ),
-            ),
-          ]),
+                ),
+              ]),
+              Text(tel[i].$1,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 9, color: t.text3)),
+              if (tel[i].$3 != '—')
+                Text(tel[i].$3,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: piText(t, size: 8.5, color: t.text3)),
+            ],
+          ),
         );
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
@@ -1975,7 +1977,7 @@ class _TelSkin {
     this.rule = false,
     this.icons = false,
     this.tight = false,
-    this.iconChars = const ['⚡', '🧠', '📦'],
+    this.iconChars = _kTriadIcons,
   });
 
   /// true = 三个**独立块**（无外层容器）；false = 一张容器卡 + 内部三格。

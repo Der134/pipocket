@@ -8,7 +8,7 @@
 // `adb shell dumpsys package`）。设置页「关于」卡是手机侧唯一的版本可见位。
 
 /// 形如 `v1.1.6`，与 pubspec.yaml 的 `version:` 主段一致。
-const String kAppVersion = 'v1.1.69';
+const String kAppVersion = 'v1.1.70';
 
 /// 与 pubspec.yaml 的 `+N`（versionCode）一致。
-const int kAppVersionCode = 181;
+const int kAppVersionCode = 182;
