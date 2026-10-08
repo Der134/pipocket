@@ -266,71 +266,117 @@ class PiSignatureStrip extends StatelessWidget {
   /// - pipoc / pipog（21/22）：稿为 `PiPoC 遥测` / `PiPoG 遥测`
   String _telemetryTitle(PiTokens t) {
     final id = t.spec.id;
-    if (id == 'bento') return 'RPC 通道遥测';
+    if (id == 'bento') return 'RPC 管道遥测';
     return '${t.spec.nameZh.split(' ').first} 遥测';
   }
 
+  /// 官方遥测块（**按目标效果图实现**）：
+  /// ① 顶部**主色实底大卡**：标题 + 右上白徽标 + 大号值（`0.18ms 延迟`）+ 副行；
+  /// ② 下排**两块等分实底卡**：绿=APP 内存、橙=MCP 生态，各含大号值 + 副行。
+  /// **数值与副行全部真实**：RPC 往返实测 / 进程 RSS / MCP 数 / pi 版本 / node / 工具数 / 自检耗时。
   Widget _telemetry(PiTokens t) {
-    Widget tile(String label, IconData icon, String value, Color accent) => Expanded(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              color: t.bgSoft,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: t.border),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: piText(t, size: 9, color: t.text3)),
-              const SizedBox(height: 2),
-              Row(children: [
-                Icon(icon, size: 11, color: accent),
-                const SizedBox(width: 3),
-                Flexible(
-                  child: Text(value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: piText(t, size: 11, mono: true, weight: FontWeight.w700, color: t.text)),
-                ),
-              ]),
-            ]),
-          ),
-        );
-
-    // 数值格式化：窄格里必须放得下（设计稿是 `0.18ms`）。
     String ms(double v) => v >= 100
         ? '${v.round()}ms'
         : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
-    final mcpText = facts.mcpActive != null
-        ? '${facts.mcpActive} 活跃'
-        : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 配置' : '—');
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-      decoration: BoxDecoration(
-        color: t.bgRaised,
-        borderRadius: BorderRadius.circular(t.cardRadius),
-        border: Border.all(color: t.border),
-        boxShadow: t.shadow.isEmpty ? null : t.shadow,
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text(_telemetryTitle(t),
-              style: piText(t, size: 10, weight: FontWeight.w700, color: t.accent)),
-          const Spacer(),
-          Text('${facts.agents} 智能体活跃', style: piText(t, size: 9, color: t.text3)),
-        ]),
-        const SizedBox(height: 7),
-        Row(children: [
-          tile('RPC 延迟', Icons.bolt, facts.rpcMs == null ? '—' : ms(facts.rpcMs!), t.warn),
-          const SizedBox(width: 5),
-          tile('APP 内存', Icons.memory, facts.rssMb == null ? '—' : '${facts.rssMb}MB', t.accent),
-          const SizedBox(width: 5),
-          tile('MCP 生态', Icons.cable, mcpText, t.accentStrong),
-        ]),
+
+    final rpcVal = facts.rpcMs == null ? '—' : ms(facts.rpcMs!);
+    final memVal = facts.rssMb == null ? '—' : '${facts.rssMb}MB';
+    final mcpVal = facts.mcpActive != null
+        ? '${facts.mcpActive} 次'
+        : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—');
+
+    Widget hero() => Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+          decoration: BoxDecoration(
+            color: t.accent,
+            borderRadius: BorderRadius.circular(t.cardRadius),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text(_telemetryTitle(t),
+                  style: piText(t,
+                      size: 10, weight: FontWeight.w700, color: t.btnText)),
+              const Spacer(),
+              if (facts.selfTest != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: t.btnText.withValues(alpha: .22),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(facts.selfTest!,
+                      style: piText(t, size: 8.5, mono: true, color: t.btnText)),
+                ),
+            ]),
+            const SizedBox(height: 4),
+            Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+              Icon(Icons.bolt, size: 15, color: t.btnText),
+              const SizedBox(width: 4),
+              Text(rpcVal,
+                  style: piText(t,
+                      size: 21, mono: true, weight: FontWeight.w700, color: t.btnText)),
+              const SizedBox(width: 4),
+              Text('延迟',
+                  style: piText(t, size: 12, weight: FontWeight.w600, color: t.btnText)),
+            ]),
+            const SizedBox(height: 2),
+            Text('pi ${facts.piVersion} · node ${facts.node}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: piText(t,
+                    size: 9.5, color: t.btnText.withValues(alpha: .85))),
+          ]),
+        );
+
+    Widget block(Color bg, String label, IconData icon, String value, String sub) => Container(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(t.cardRadius),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: piText(t, size: 9.5, weight: FontWeight.w700, color: t.btnText)),
+            const SizedBox(height: 3),
+            Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+              Icon(icon, size: 13, color: t.btnText),
+              const SizedBox(width: 3),
+              Flexible(
+                child: Text(value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: piText(t,
+                        size: 17, mono: true, weight: FontWeight.w700, color: t.btnText)),
+              ),
+            ]),
+            const SizedBox(height: 1),
+            Text(sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: piText(t,
+                    size: 9, color: t.btnText.withValues(alpha: .85))),
+          ]),
+        );
+
+    // 色：主色（bento=蓝）+ 主题的 ok（绿）/ warn（橙）——官方稿正是这三色语义。
+    final green = t.ok;
+    final orange = t.warn;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      hero(),
+      const SizedBox(height: 6),
+      Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+            child: block(green, 'APP 内存', Icons.memory, memVal,
+                '${facts.tools} 工具 · assetVersion ${facts.assetVersion}')),
+        const SizedBox(width: 6),
+        Expanded(
+            child: block(orange, 'MCP 生态', Icons.inventory_2_outlined, mcpVal,
+                '${facts.agents} 智能体 · ${facts.sessions} 会话')),
       ]),
-    );
+    ]);
   }
 
   /// 真实阈值下的决策标签（设计稿 GROW/WATCH/ACT；不编造百分比趋势）。
