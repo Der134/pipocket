@@ -367,7 +367,9 @@ class PiSignatureStrip extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       hero(),
       const SizedBox(height: 6),
-      Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      // ⚠️ 禁止 `crossAxisAlignment: stretch`：本组件位于高度无界的 ListView 内，
+      // stretch 会触发布局异常并导致**整页空白**（v1.1.39 实测事故，同 LESSONS L24）。
+      Row(children: [
         Expanded(
             child: block(green, 'APP 内存', Icons.memory, memVal,
                 '${facts.tools} 工具 · assetVersion ${facts.assetVersion}')),
