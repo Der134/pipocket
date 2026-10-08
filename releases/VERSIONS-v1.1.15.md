@@ -19,7 +19,7 @@
 
 | 文件 | 字节数 | SHA-256 |
 |---|---|---|
-| `releases/pipoc-v1.1.15-arm64-release.apk` | 72,176,402 | `30904B048BA8AA0FE6AEEA6076F7714CC6C0E7326CCCCBC6FC23EB9BF39AF0C3C` |
+| `releases/pipoc-v1.1.15-arm64-release.apk` | 72,176,402 | `30904B048BA8AA0FE6AEEA6076F7714CC6C0E7326CCCBC6FC23EB9BF39AF0C3C` |
 | `releases/pipog-v1.1.15-arm64-release.apk` | 72,164,530 | `9020F75E561B417183DF5C6331278B58A8095BCEA72B4FAAB02D2D7413AB39FC` |
 
 **签名**：`450abf95a807d7e4d39fe6dc8dec8f37c60b7fe5402c2891c0df6c6f4310b556`（与 v1.1.0~v1.1.13 同证书，覆盖安装保留数据）。
@@ -46,6 +46,10 @@
      「infinite height」⇒ **release 版整页渲染空白**（引擎页首当其冲）。已去掉 stretch，真机复验正常。
    - 手机端 `pi mcp list` 长期不返回导致 MCP 页按钮置灰：**根因是手机资产仍是 assetVersion 5（旧版残留）**；
      重装资产后页面恢复可操作，「添加 Server」菜单正常弹出。`McpManager._run` 的**双层超时**护栏保留为防御。
+
+> **勘误（2026-10-08）**：本文件初版登记的 pipoc 哈希**多打了一个 C**（65 位），
+> 由「台账 ↔ 产物逐字节对账」发现并已修正为下方 64 位真值（30904B04…AF0C3C）。
+> 教训：哈希必须**从产物复算后粘贴**，不可手抄（见 LESSONS.md L23 同族纪律）。
 
 ## 4. 验证状态
 
