@@ -1026,27 +1026,33 @@ class _EnginePageState extends State<EnginePage> {
           ),
         ]),
         const SizedBox(height: 8),
-        Container(
-          width: double.infinity,
-          constraints: const BoxConstraints(maxHeight: 160),
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: t.codeBg,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: SingleChildScrollView(
-            child: Text(
-              probe.log.isEmpty
-                  ? '点击「运行」在 App 沙盒内测试 node 执行链路。'
-                  : probe.log.join('\n'),
-              style: piText(t,
-                  size: 10.5,
-                  mono: true,
-                  height: 1.6,
-                  color: t.codeBg.computeLuminance() < 0.5 ? Colors.white : t.text2),
+        // 空态**不画实底块**：稿（`*_tablet_portrait.png`；06/07/21 三套逐行采样 = 卡面纯白、
+        // 无填充无边框，ink ≈ `text2`）此处只有一行提示文字；只有跑出自检输出时才需要 output 容器。
+        // 旧写法无条件用 `codeBg` ⇒ 06/07 等「彩色 codeBg」主题下渲染成一整条蓝块（F-22）。
+        if (probe.log.isEmpty)
+          Text('点击「运行」在 App 沙盒内测试 node 执行链路。',
+              style: piText(t, size: 10.5, mono: true, height: 1.6, color: t.text2))
+        else
+          Container(
+            width: double.infinity,
+            constraints: const BoxConstraints(maxHeight: 160),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: t.codeBg,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: SingleChildScrollView(
+              child: Text(
+                probe.log.join('\n'),
+                // 彩色实底（06/07 强调蓝、04/16 黄）⇒ 文字按 codeBg 亮度自适应（与引擎日志同规则）。
+                style: piText(t,
+                    size: 10.5,
+                    mono: true,
+                    height: 1.6,
+                    color: t.codeBg.computeLuminance() < 0.5 ? Colors.white : t.text2),
+              ),
             ),
           ),
-        ),
       ]),
     );
   }
