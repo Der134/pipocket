@@ -56,7 +56,7 @@ enum PiSignatureKind {
 const Map<String, PiSignatureKind> piSignatureByTheme = <String, PiSignatureKind>{
   'bento': PiSignatureKind.telemetry,
   'swiss': PiSignatureKind.telemetry,
-  'glass': PiSignatureKind.glass,
+  'glass': PiSignatureKind.telemetry,
   'neubrutalism': PiSignatureKind.brutal,
   'exaggerated': PiSignatureKind.giant,
   'flat': PiSignatureKind.flat,
@@ -350,9 +350,70 @@ class PiSignatureStrip extends StatelessWidget {
     );
   }
 
+  /// glass（03）遥测条：**三块圆角玻璃卡横排**（`glass_tablet_wide_engine.png` 顶部）。
+  /// 每卡 = 图标 + 彩色标题（蓝/绿/红）+ 大号值 + 灰副行；**无外层标题框**（与 swiss 的整卡黑框不同）。
+  Widget _telemetryGlass(PiTokens t) {
+    String ms(double v) => v >= 100
+        ? '${v.round()}ms'
+        : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
+
+    Widget card(IconData icon, Color tint, String label, String value, String sub) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+            decoration: BoxDecoration(
+              color: t.bgRaised.withValues(alpha: .72), // 玻璃质感：半透明底 + 描边 + 圆角
+              borderRadius: BorderRadius.circular(t.cardRadius + 4),
+              border: Border.all(color: t.border),
+              boxShadow: t.shadow.isEmpty ? null : t.shadow,
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(icon, size: 12, color: tint),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: piText(t, size: 10, weight: FontWeight.w700, color: tint)),
+                ),
+              ]),
+              const SizedBox(height: 3),
+              Text(value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 17, mono: true, weight: FontWeight.w800, color: t.text)),
+              const SizedBox(height: 1),
+              Text(sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 9, color: t.text3)),
+            ]),
+          ),
+        );
+
+    return Row(children: [
+      card(Icons.bolt, t.accent, 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
+          'pi ${facts.piVersion}'),
+      const SizedBox(width: 8),
+      card(Icons.memory, t.ok, 'APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB',
+          '${facts.tools} 工具'),
+      const SizedBox(width: 8),
+      card(
+          Icons.inventory_2_outlined,
+          t.errText,
+          'MCP 生态',
+          facts.mcpActive != null
+              ? '${facts.mcpActive} 次'
+              : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
+          '${facts.agents} 智能体'),
+    ]);
+  }
+
   Widget _telemetry(PiTokens t) {
     // 逐套形态以官方稿为准：swiss（02）是**白底黑框单卡 + 三列竖分隔**（无彩色分块）。
     if (t.spec.id == 'swiss') return _telemetrySwiss(t);
+    // glass（03）：三块圆角玻璃卡横排（无外层标题）。
+    if (t.spec.id == 'glass') return _telemetryGlass(t);
     String ms(double v) => v >= 100
         ? '${v.round()}ms'
         : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
