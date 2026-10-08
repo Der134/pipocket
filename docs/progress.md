@@ -2793,3 +2793,19 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 
 - 交付：`releases/VERSIONS-v1.1.20.md`；验收：`docs/acceptance.md` §19；决策：根 `DECISIONS.md` D20
 - 证据：`_scratch/pixel-2026-10-08/`（`compare_chat.png`、`cmp_engine.png`、`03_top.png`）
+
+
+---
+
+## phase-95（2026-10-08）— 修「聊天输入框未贴底」（v1.1.21 / 133）
+
+- 用户实测：聊天页输入框没有贴底。对照 pipoc_tablet_wide_4pane.png 确认属实：
+  真机输入框下方多出 ≈ 一个系统导航条高度的空白。
+- 根因：**底部让位被算了两遍**。v1.1.18 为修「最后一排按钮被导航条盖住」，在 main.dart body 外层
+  加了 Padding(bottom: MediaQuery.viewPaddingOf(context).bottom)；而聊天页输入区自身还有一层
+  SafeArea（默认再消费一次 MediaQuery.padding.bottom）⇒ 输入框被上推 2× 导航条高度。
+- 修复：chat_page.dart 输入区那层改为 SafeArea(top: false, bottom: false, child: …)；
+  底部让位只保留全局一处（引擎页/设置页无嵌套 SafeArea，不受影响）。
+- 验证：_scratch/pixel-2026-10-08/composer_gap_fixed.png（上=渲染图 / 下=真机）——
+  输入框与提示行之下只剩系统导航条；引擎页/设置页底部仍可点（v1.1.18 修复未回退）。
+- 交付：pipoc 72,180,578 B sha256 4d9980ff…1388；pipog 72,168,706 B sha256 2c549e05…b5a0。

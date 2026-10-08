@@ -1341,7 +1341,12 @@ class _ChatPageState extends State<ChatPage>
         padding: EdgeInsets.only(
             bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+      // 底部让位只做一次：`main.dart` 已按 `viewPadding.bottom` 给整个页面让出系统导航条，
+      // 这里再套一层 `SafeArea` 会把导航条高度**算两遍**（用户实测：输入框下方多出一条空白，
+      // 与设计稿「输入框贴底」不符）⇒ 明确关掉本层 bottom。
       SafeArea(
+        top: false,
+        bottom: false,
         child: Padding(
           padding: kbdLandscape
               ? EdgeInsets.fromLTRB(metrics.msgPadH, 4, metrics.msgPadH, 4)
