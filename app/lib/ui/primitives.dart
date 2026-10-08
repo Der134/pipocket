@@ -118,6 +118,8 @@ class PiChip extends StatelessWidget {
     this.fontSize = 11.5,
     this.maxWidth,
     this.accentText = false,
+    this.bg,
+    this.fg,
   });
 
   final String label;
@@ -130,6 +132,11 @@ class PiChip extends StatelessWidget {
   final double? maxWidth;
   final bool accentText;
 
+  /// 显式底色/字色（设计稿里同一行的键有不同填充：模型键=强调色实底白字，
+  /// 思考/指标键=主题暖色实底深字）。为 null 时保持原语义（默认浅底 + 次级字色）。
+  final Color? bg;
+  final Color? fg;
+
   @override
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
@@ -139,7 +146,7 @@ class PiChip extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth ?? double.infinity),
         child: Material(
-          color: selected ? t.bgSoft : Colors.transparent,
+          color: bg ?? (selected ? t.bgSoft : Colors.transparent),
           borderRadius: BorderRadius.circular(t.chipRadius),
           child: InkWell(
             onTap: onTap,
@@ -150,7 +157,9 @@ class PiChip extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(t.chipRadius),
                 border: Border.all(
-                  color: selected ? t.borderStrong : t.border,
+                  color: bg != null
+                      ? Colors.transparent
+                      : (selected ? t.borderStrong : t.border),
                   width: 1,
                 ),
               ),
@@ -167,10 +176,11 @@ class PiChip extends StatelessWidget {
                         t,
                         size: fontSize,
                         mono: mono,
-                        color: accentText
-                            ? t.accentStrong
-                            : (selected ? t.text : t.text2),
-                        weight: accentText ? FontWeight.w600 : FontWeight.w400,
+                        color: fg ??
+                            (accentText
+                                ? t.accentStrong
+                                : (selected ? t.text : t.text2)),
+                        weight: (fg != null || accentText) ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
                   ),

@@ -887,11 +887,16 @@ class PiChatTopBar extends StatelessWidget {
           fontSize: metrics.chipFont,
           maxWidth: 240,
           onTap: onModelTap,
+          // 设计稿 `pipoc_tablet_wide_4pane.png` 第 2 行：模型键 = **强调色实底 + 白字**
+          // （用户实测指正：模型键底色应为当前主题的深色）。
+          bg: t.accent,
+          fg: t.btnText,
           leading: PiStatusDot(
-            color: modelOnline ? t.ok : t.text3,
+            color: modelOnline ? t.btnText : t.text3,
             size: 6,
             pulse: busy && modelOnline,
           ),
+          trailing: Icon(Icons.expand_more, size: 13, color: t.btnText),
         ),
       ),
       const SizedBox(width: 7),
@@ -900,6 +905,10 @@ class PiChatTopBar extends StatelessWidget {
         height: metrics.chipHeight,
         fontSize: metrics.chipFont,
         onTap: onThinkingTap,
+        // 思考档位键 = 主题暖色实底 + 深色字（稿中 `思考关` 即 accentSoft 底 + 深字）。
+        bg: t.accentSoft,
+        fg: t.emphasisText,
+        trailing: Icon(Icons.expand_more, size: 13, color: t.emphasisText),
       ),
     ]);
 
@@ -946,6 +955,8 @@ class PiChatTopBar extends StatelessWidget {
         onTap: onCopyLast,
         size: metrics.compact ? 28 : 32,
         iconSize: 16,
+        // 稿中复制图标是**强调色**（不是灰色）。
+        color: t.accent,
       ),
       PiIconButton(
         key: menuAnchorKey,
@@ -968,11 +979,27 @@ class PiChatTopBar extends StatelessWidget {
     // 手机竖屏（`*_phone_portrait_chat.png`）则是 `0% · $0 · 0 条` 纯文本。
     final metricChips = <Widget>[
       if (contextText != null)
-        PiChip(label: '上下文 $contextText', height: metrics.chipHeight, fontSize: metrics.chipFont),
+        PiChip(
+            label: '上下文 $contextText',
+            height: metrics.chipHeight,
+            fontSize: metrics.chipFont,
+            bg: t.accentSoft,
+            fg: t.emphasisText),
       if (costText != null)
-        PiChip(label: costText!, height: metrics.chipHeight, fontSize: metrics.chipFont),
+        PiChip(
+            label: costText!,
+            height: metrics.chipHeight,
+            fontSize: metrics.chipFont,
+            mono: true,
+            bg: t.accentSoft,
+            fg: t.emphasisText),
       if (countText != null)
-        PiChip(label: countText!, height: metrics.chipHeight, fontSize: metrics.chipFont),
+        PiChip(
+            label: countText!,
+            height: metrics.chipHeight,
+            fontSize: metrics.chipFont,
+            bg: t.accentSoft,
+            fg: t.emphasisText),
     ];
 
     return Container(
