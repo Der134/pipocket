@@ -135,6 +135,13 @@ class _ChatPageState extends State<ChatPage>
   String _costText = '—';
   String _countText = '—';
 
+  /// `get_session_stats` 原文（上下文/金额气泡展示完整统计用；真实数据，缺字段显示 `—`）。
+  Map<String, dynamic> _statsDetail = const {};
+
+  /// 上下文/金额胶囊的锚点（悬浮气泡贴着胶囊弹）。
+  final GlobalKey _ctxChipKey = GlobalKey();
+  final GlobalKey _costChipKey = GlobalKey();
+
   /// 连通性自检回执（显示在统计条右侧）。来源 = 跨页共享的 engineSelfTestReceipt
   /// （与引擎页 hero 同源）；冷启动那一帧由 SP 的 `engine.lastSelfTestSec` 初始化。
   String? _selfTestText;
@@ -432,6 +439,86 @@ class _ChatPageState extends State<ChatPage>
     } catch (_) {}
   }
 
+  /// 上下文/金额胶囊 → **贴键悬浮气泡**，内容取 `get_session_stats` 原文（真实值，缺字段 `—`）。
+  /// 上下文额外按需取 `get_state.model.contextWindow`（只在打开气泡时取一次，不做轮询）。
+  Future<void> _showStatsBubble(String title, GlobalKey anchorKey) async {
+    final t = PiTokens.of(context);
+    final box = anchorKey.currentContext?.findRenderObject() as RenderBox?;
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final d = _statsDetail;
+    final tok = (d['tokens'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
+    final rows = <(String, String)>[];
+    if (title.startsWith('上下文')) {
+      var window = '—';
+      try {
+        final st = await _svc.rpc({'type': 'get_state'});
+        final sd = st['data'] as Map<String, dynamic>? ?? const {};
+        final model = sd['model'] as Map<String, dynamic>?;
+        final cw = (model?['contextWindow'] as num?)?.toInt();
+        if (cw != null && cw > 0) window = '$cw tokens';
+      } catch (_) {}
+      rows.addAll([
+        ('上下文占用', _ctxPercent == null ? '—' : '${(_ctxPercent! * 100).toStringAsFixed(2)}%'),
+        ('上下文窗口', window),
+        ('已用 tokens', tok['total']?.toString() ?? '—'),
+        if (tok['input'] != null) ('输入 tokens', '${tok['input']}'),
+        if (tok['output'] != null) ('输出 tokens', '${tok['output']}'),
+        if (tok['cached'] != null) ('缓存 tokens', '${tok['cached']}'),
+        ('消息条数', d['totalMessages']?.toString() ?? '—'),
+      ]);
+    } else {
+      rows.addAll([
+        ('本会话花费', d['cost'] == null ? '—' : '\$${(d['cost'] as num).toStringAsFixed(4)}'),
+        ('消息条数', d['totalMessages']?.toString() ?? '—'),
+        ('累计 tokens', tok['total']?.toString() ?? '—'),
+        if (tok['input'] != null) ('输入 tokens', '${tok['input']}'),
+        if (tok['output'] != null) ('输出 tokens', '${tok['output']}'),
+        if (tok['cached'] != null) ('缓存 tokens', '${tok['cached']}'),
+      ]);
+    }
+    if (!mounted) return;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final pos = RelativeRect.fromLTRB(
+      topLeft.dx,
+      topLeft.dy + box.size.height + 4,
+      overlay.size.width - topLeft.dx - box.size.width,
+      0,
+    );
+    await showMenu<void>(
+      context: context,
+      position: pos,
+      color: t.floatBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: t.borderStrong),
+      ),
+      items: [
+        PopupMenuItem<void>(
+          enabled: false,
+          padding: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: piText(t, size: 12, weight: FontWeight.w700, color: t.text)),
+              const SizedBox(height: 8),
+              for (final r in rows)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(children: [
+                    Text(r.$1, style: piText(t, size: 11, color: t.text2)),
+                    const Spacer(),
+                    Text(r.$2,
+                        style: piText(t, size: 11, mono: true, weight: FontWeight.w600, color: t.text)),
+                  ]),
+                ),
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// 拉取会话统计并刷新用量条；返回本次 `contextUsage.tokens`（拿不到返回 null）。
   /// ISSUE-060：compact 回执要用它算压缩前后差值。
   Future<int?> _refreshStats() async {
@@ -446,6 +533,7 @@ class _ChatPageState extends State<ChatPage>
       final tokObj = d['tokens'] as Map<String, dynamic>?;
       final tokens = (cu?['tokens'] as num?)?.toInt() ?? (tokObj?['total'] as num?)?.toInt();
       setState(() {
+        _statsDetail = d;
         _ctxPercent = rawPct == null ? null : (rawPct / 100).clamp(0.0, 1.0);
         _costText = d['cost'] == null ? '—' : '\$${(d['cost'] as num).toStringAsFixed(2)}';
         _countText = d['totalMessages'] == null ? '—' : '${d['totalMessages']} 条';
@@ -1278,7 +1366,15 @@ class _ChatPageState extends State<ChatPage>
           contextText: _ctxPercent == null ? '—' : '${(_ctxPercent! * 100).round()}%',
           teamCount: _teamRoleCount,
           onTeam: _showTeamSheet,
-          chipsMetrics: !isPhone,
+          // 用户要求（2026-10-08）：模型键 / 思考档位 / 上下文 / 金额 / 条数**同一行**；
+          // 模型键限宽（手机 104 / 平板 150），三个指标一律紧凑胶囊。
+          chipsMetrics: true,
+          metricsOneLine: true,
+          modelMaxWidth: isPhone ? 104 : 150,
+          contextChipKey: _ctxChipKey,
+          costChipKey: _costChipKey,
+          onContextTap: () => _showStatsBubble('上下文统计', _ctxChipKey),
+          onCostTap: () => _showStatsBubble('金额统计', _costChipKey),
           onModelTap: _pickModel,
           onThinkingTap: _pickThinking,
           onCopyLast: () => _onMenu('copyLast'),

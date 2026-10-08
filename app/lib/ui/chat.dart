@@ -863,6 +863,12 @@ class PiChatTopBar extends StatelessWidget {
     this.teamCount,
     this.onTeam,
     this.chipsMetrics = false,
+    this.metricsOneLine = false,
+    this.modelMaxWidth,
+    this.onContextTap,
+    this.onCostTap,
+    this.contextChipKey,
+    this.costChipKey,
   });
 
   final String title;
@@ -893,6 +899,19 @@ class PiChatTopBar extends StatelessWidget {
   /// 手机竖屏保持纯文本（设计稿两种视口写法不同）。
   final bool chipsMetrics;
 
+  /// 用户要求（2026-10-08）：**模型键 / 思考档位 / 上下文 / 金额 / 条数必须在同一行**——
+  /// 为 true 时三个指标一律渲染为紧凑胶囊（短标签），且绝不换行（超宽逐个省略）。
+  final bool metricsOneLine;
+
+  /// 模型键最大宽度（用户要求「限制 AI 模型更换按钮长度」，避免把同行其余四项挤下去）。
+  final double? modelMaxWidth;
+
+  /// 点上下文/金额胶囊 → 弹出完整统计气泡（真实数据，见 chat_page `_showStatsBubble`）。
+  final VoidCallback? onContextTap;
+  final VoidCallback? onCostTap;
+  final Key? contextChipKey;
+  final Key? costChipKey;
+
   @override
   Widget build(BuildContext context) {
     final t = PiTokens.of(context);
@@ -903,7 +922,7 @@ class PiChatTopBar extends StatelessWidget {
           label: modelLabel,
           height: metrics.chipHeight,
           fontSize: metrics.chipFont,
-          maxWidth: 240,
+          maxWidth: modelMaxWidth ?? 240,
           onTap: onModelTap,
           // 设计稿 `pipoc_tablet_wide_4pane.png` 第 2 行：模型键 = **强调色实底 + 白字**
           // （用户实测指正：模型键底色应为当前主题的深色）。
@@ -998,24 +1017,29 @@ class PiChatTopBar extends StatelessWidget {
     final metricChips = <Widget>[
       if (contextText != null)
         PiChip(
+            key: contextChipKey,
             label: '上下文 $contextText',
-            height: metrics.chipHeight,
-            fontSize: metrics.chipFont,
+            height: metricsOneLine ? 22 : metrics.chipHeight,
+            fontSize: metricsOneLine ? 10.5 : metrics.chipFont,
+            mono: metricsOneLine,
+            onTap: onContextTap,
             bg: t.accentSoft,
             fg: t.emphasisText),
       if (costText != null)
         PiChip(
+            key: costChipKey,
             label: costText!,
-            height: metrics.chipHeight,
-            fontSize: metrics.chipFont,
+            height: metricsOneLine ? 22 : metrics.chipHeight,
+            fontSize: metricsOneLine ? 10.5 : metrics.chipFont,
             mono: true,
+            onTap: onCostTap,
             bg: t.accentSoft,
             fg: t.emphasisText),
       if (countText != null)
         PiChip(
             label: countText!,
-            height: metrics.chipHeight,
-            fontSize: metrics.chipFont,
+            height: metricsOneLine ? 22 : metrics.chipHeight,
+            fontSize: metricsOneLine ? 10.5 : metrics.chipFont,
             bg: t.accentSoft,
             fg: t.emphasisText),
     ];
@@ -1050,15 +1074,26 @@ class PiChatTopBar extends StatelessWidget {
                 Flexible(flex: 3, child: chips),
                 if (chipsMetrics && metricChips.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  Expanded(
+                  Flexible(
                     flex: 2,
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: metricChips,
-                    ),
+                    child: metricsOneLine
+                        // 用户要求：一行放下全部五项；超宽时**逐个省略**而不是换行。
+                        ? Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              for (final c in metricChips) ...[
+                                Flexible(child: c),
+                                const SizedBox(width: 5),
+                              ],
+                            ],
+                          )
+                        : Wrap(
+                            alignment: WrapAlignment.end,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: metricChips,
+                          ),
                   ),
                 ] else if (metricText.isNotEmpty) ...[
                   const SizedBox(width: 8),
