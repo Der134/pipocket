@@ -684,15 +684,21 @@ class _EnginePageState extends State<EnginePage> {
       // 设计稿手机版（`pipoc_phone_portrait_engine.png`）：KPI 是**单列纵向** 4 卡
       // （pi版本 / Node / 上下文 / 本会话花费）；2×2 网格与稿不符。
       if (c.maxWidth < 620) {
-        // 必须 stretch：否则 Column 默认 center，PiCard 只占固有宽度 ⇒ 卡片居中变窄、
-        // 与上方「引擎运行中」卡左右不对齐（用户实测：此处排版有误）。
+        // 用户要求（2026-10-08）：**pi版本 + Node 一行，上下文 + 本会话花费 一行**（2×2 等分、满宽）。
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (var i = 0; i < cells.length; i++) ...[
-              if (i > 0) const SizedBox(height: 10),
-              cells[i],
-            ],
+            Row(children: [
+              Expanded(child: cells[0]),
+              const SizedBox(width: 10),
+              Expanded(child: cells[1]),
+            ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: cells[2]),
+              const SizedBox(width: 10),
+              Expanded(child: cells[3]),
+            ]),
           ],
         );
       }

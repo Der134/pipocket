@@ -54,7 +54,7 @@ enum PiSignatureKind {
 }
 
 const Map<String, PiSignatureKind> piSignatureByTheme = <String, PiSignatureKind>{
-  'bento': PiSignatureKind.bento,
+  'bento': PiSignatureKind.telemetry,
   'swiss': PiSignatureKind.swiss,
   'glass': PiSignatureKind.glass,
   'neubrutalism': PiSignatureKind.brutal,
@@ -261,6 +261,15 @@ class PiSignatureStrip extends StatelessWidget {
   /// 官方方案遥测条（设计稿 `pipoc_tablet_wide_4pane.png` 引擎栏 / `pipoc_tablet_wide_engine.png` 页顶）：
   /// 标题行 `<方案名> 遥测` + 右上 `N 智能体活跃`；三格 = RPC 延迟 / APP 内存 / MCP 生态。
   /// **数值全部真实**：RPC 往返实测、进程 RSS、MCP 配置/活跃数；测不到显示 `—`（不编造）。
+  /// 遥测条标题（**逐套以官方渲染图为准**，不自拟）：
+  /// - bento（01）：稿为 `RPC 通道遥测`（`bento_tablet_wide_engine.png` 顶部）
+  /// - pipoc / pipog（21/22）：稿为 `PiPoC 遥测` / `PiPoG 遥测`
+  String _telemetryTitle(PiTokens t) {
+    final id = t.spec.id;
+    if (id == 'bento') return 'RPC 通道遥测';
+    return '${t.spec.nameZh.split(' ').first} 遥测';
+  }
+
   Widget _telemetry(PiTokens t) {
     Widget tile(String label, IconData icon, String value, Color accent) => Expanded(
           child: Container(
@@ -307,7 +316,7 @@ class PiSignatureStrip extends StatelessWidget {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text('${t.spec.nameZh.split(' ').first} 遥测',
+          Text(_telemetryTitle(t),
               style: piText(t, size: 10, weight: FontWeight.w700, color: t.accent)),
           const Spacer(),
           Text('${facts.agents} 智能体活跃', style: piText(t, size: 9, color: t.text3)),
