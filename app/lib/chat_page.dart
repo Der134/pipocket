@@ -1380,11 +1380,14 @@ class _ChatPageState extends State<ChatPage>
           onTeam: _showTeamSheet,
           // 用户要求（2026-10-08）：模型键 / 思考档位 / 上下文 / 金额 / 条数**同一行**；
           // 模型键限宽（手机 104 / 平板 150），三个指标一律紧凑胶囊。
+          // 逐套比对（2026-10-08 第三轮）：稿 `*_tablet_wide_4pane.png` 第 2 行是**完整**
+          // `● deepseek · deepseek-v4-pro ▾`（实测稿内该键宽 ≈168dp），平板 150 会把模型名截成
+          // `● deepseek · …` ⇒ 平板放宽到 200（手机仍 128，保五项同行）。
           chipsMetrics: true,
           metricsOneLine: true,
           // 手机窄屏：模型键短名 + 指标键短标签（`0%` / `$0.00` / `0 条`），保证五项同行且都看得见。
           shortMetricLabels: isPhone,
-          modelMaxWidth: isPhone ? 128 : 150,
+          modelMaxWidth: isPhone ? 128 : 200,
           contextChipKey: _ctxChipKey,
           costChipKey: _costChipKey,
           onContextTap: () => _showStatsBubble('上下文统计', _ctxChipKey),

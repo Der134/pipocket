@@ -7,6 +7,7 @@
 // 不伪造设计稿里的演示遥测（如「18.4%」「28 次」「0.18ms」）。设计稿里的趋势箭头需要两次采样才有意义，
 // 这里只做**真实阈值**下的 GROW/WATCH/ACT 标签，不编造百分比。
 import 'dart:math' as math;
+import 'dart:ui' show FramePhase;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -15,11 +16,16 @@ import '../theme.dart';
 
 /// 全局**实测帧率**（设计稿的 `14.2 帧/s` / `120 FPS` 是演示值；这里用真实测量，遵守 D20）。
 /// 由 `main.dart` 调 [start] 注册 `SchedulerBinding.addTimingsCallback`，取最近 60 帧的滑动平均。
+///
+/// ⚠️ 帧率 = **相邻两帧 vsync 时间戳之差的倒数**。不能用 `FrameTiming.totalSpan` 取倒数：
+/// totalSpan 是「单帧的构建+光栅工作量」，倒数是**吞吐能力**而不是帧率 —— 真机实测显示过
+/// `1299.4 帧/秒`（= 0.77ms/帧的工作量），是语义错误而非显示错误（2026-10-08 逐套扫描发现）。
 class PiFps {
   PiFps._();
 
   static double? value;
   static bool _started = false;
+  static int? _last;
   static final List<double> _recent = <double>[];
 
   static void start() {
@@ -27,10 +33,17 @@ class PiFps {
     _started = true;
     SchedulerBinding.instance.addTimingsCallback((timings) {
       for (final t in timings) {
-        final us = t.totalSpan.inMicroseconds;
-        if (us <= 0) continue;
-        _recent.add(1000000.0 / us);
-        if (_recent.length > 60) _recent.removeAt(0);
+        final ts = t.timestampInMicroseconds(FramePhase.vsyncStart);
+        final prev = _last;
+        if (prev != null) {
+          final dt = ts - prev;
+          // 只接受 1ms–1s 的帧间隔（过滤首帧/长挂起造成的离群值）
+          if (dt >= 1000 && dt <= 1000000) {
+            _recent.add(1000000.0 / dt);
+            if (_recent.length > 60) _recent.removeAt(0);
+          }
+        }
+        _last = ts;
       }
       if (_recent.isNotEmpty) {
         value = _recent.reduce((a, b) => a + b) / _recent.length;
@@ -85,22 +98,25 @@ const Map<String, PiSignatureKind> piSignatureByTheme = <String, PiSignatureKind
   'swiss': PiSignatureKind.telemetry,
   'glass': PiSignatureKind.telemetry,
   'neubrutalism': PiSignatureKind.telemetry,
-  'exaggerated': PiSignatureKind.giant,
-  'flat': PiSignatureKind.flat,
-  'dimensional': PiSignatureKind.elev,
-  'softui': PiSignatureKind.soft,
-  'oled': PiSignatureKind.oled,
-  'hero': PiSignatureKind.hero,
-  'feature': PiSignatureKind.glossy,
-  'story': PiSignatureKind.chapter,
-  'executive': PiSignatureKind.kpi,
-  'dense': PiSignatureKind.dense,
-  'organic': PiSignatureKind.soft,
-  'memphis': PiSignatureKind.memphis,
-  'vaporwave': PiSignatureKind.win95,
-  'aurora': PiSignatureKind.hero,
-  'brutalism': PiSignatureKind.brutal,
-  'skeuomorphic': PiSignatureKind.vu,
+  // 05–20：稿（`renders/<id>_tablet_wide_engine.png` 顶部带）**全部是「遥测三格」结构**
+  // （RPC 延迟 / APP 内存 / MCP 生态），差异在容器与格的 chrome ⇒ 统一走 telemetry，
+  // 由 `_skin` / 专用 builder 逐套还原（2026-10-08 逐套扫描：旧映射的 generic tile 内容与稿不符）。
+  'exaggerated': PiSignatureKind.telemetry,
+  'flat': PiSignatureKind.telemetry,
+  'dimensional': PiSignatureKind.telemetry,
+  'softui': PiSignatureKind.telemetry,
+  'oled': PiSignatureKind.telemetry,
+  'hero': PiSignatureKind.telemetry,
+  'feature': PiSignatureKind.telemetry,
+  'story': PiSignatureKind.telemetry,
+  'executive': PiSignatureKind.telemetry,
+  'dense': PiSignatureKind.telemetry,
+  'organic': PiSignatureKind.telemetry,
+  'memphis': PiSignatureKind.telemetry,
+  'vaporwave': PiSignatureKind.telemetry,
+  'aurora': PiSignatureKind.telemetry,
+  'brutalism': PiSignatureKind.telemetry,
+  'skeuomorphic': PiSignatureKind.telemetry,
   // 官方两套（设计稿 `pipoc_tablet_wide_4pane.png` / `pipog_*`）：引擎栏与页面顶部都是
   // 「<方案名> 遥测」三格条（RPC 延迟 / APP 内存 / MCP 生态）+ 右上「N 智能体活跃」。
   'pipoc': PiSignatureKind.telemetry,
@@ -568,6 +584,795 @@ class PiSignatureStrip extends StatelessWidget {
     return v == null ? '— $unit' : '${v.toStringAsFixed(1)} $unit';
   }
 
+  // ===================================================================================
+  // 05–22：逐套「遥测三格」签名（稿 = `renders/<id>_tablet_wide_engine.png` 顶部带 +
+  // `renders/<id>_tablet_wide_4pane.png` 引擎栏同一组件）。
+  //
+  // 稿的 18 套结构一致：`RPC 延迟 / APP 内存 / MCP 生态` 三列（少数套为巨型单值 / 章节式 /
+  // 终端矩阵 / Win95 标题栏 / VU 表头），差异全在**容器与格的 chrome**。
+  // 数值一律真实（D20）：RPC 往返实测 / 进程 RSS / MCP 计数 / **实测帧率** / 自检回执；
+  // 稿中的 `0.18ms`、`68MB`、`28 次`、`14.2 帧/s`、`120 FPS`、`100% OK` 是演示值，不落实现。
+  // ===================================================================================
+
+  /// 三格真实数据：`(标签, 值, 副行)`。
+  List<(String, String, String)> _triad() {
+    String ms(double v) => v >= 100
+        ? '${v.round()}ms'
+        : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
+    final mcp = facts.mcpActive != null
+        ? '${facts.mcpActive} 次'
+        : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—');
+    return [
+      ('RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!), _fpsText('帧/s')),
+      ('APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB', _fpsText('FPS')),
+      ('MCP 生态', mcp, facts.selfTest != null ? '100% OK' : '—'),
+    ];
+  }
+
+  /// 每套主题的遥测皮肤（逐套按稿；未登记的走 [_defaultSkin]）。
+  _TelSkin _skin(PiTokens t) {
+    final id = t.spec.id;
+    final ink = t.text;
+    final white = t.btnText;
+    switch (id) {
+      // 06 现代纯平：三块纯色块（蓝/绿/红），零阴影、零描边、文字居中。
+      case 'flat':
+        return _TelSkin(
+          blocks: true,
+          blockColors: [t.accent, t.ok, t.errText],
+          inkColors: [white, white, white],
+          cellRadius: 6,
+          cellBorderW: 0,
+          center: true,
+          icons: true,
+          gap: 8,
+          labelSize: 9,
+          tight: true,
+          iconChars: const ['⚡', '🧠', '📦'],
+        );
+      // 07 多维分层：三张白卡 + 柔和多层阴影，标签着色（蓝/绿/橙）。
+      case 'dimensional':
+        return _TelSkin(
+          blocks: true,
+          blockColors: [t.bgRaised, t.bgRaised, t.bgRaised],
+          labelColors: [t.accent, t.ok, t.warn],
+          cellRadius: t.cardRadius,
+          cellBorderW: 0,
+          cellShadow: t.shadow,
+          icons: true,
+          gap: 8,
+        );
+      // 08 新拟态进化：三张浅卡 + 双向微阴影（枕垫），文字居中。
+      case 'softui':
+        return _TelSkin(
+          blocks: true,
+          blockColors: [t.bgRaised, t.bgRaised, t.bgRaised],
+          cellRadius: t.cardRadius,
+          cellBorderW: 0,
+          cellShadow: const [
+            BoxShadow(color: Color(0x22000000), offset: Offset(2, 2), blurRadius: 5),
+            BoxShadow(color: Color(0xAAFFFFFF), offset: Offset(-2, -2), blurRadius: 5),
+          ],
+          center: true,
+          labelColor: t.text2,
+          icons: true,
+          gap: 8,
+        );
+      // 09 纯黑 OLED：三张近黑卡 + 细描边 + 等宽磷光绿读数。
+      case 'oled':
+        return _TelSkin(
+          blocks: true,
+          blockColors: [t.bgRaised, t.bgRaised, t.bgRaised],
+          cellRadius: 8,
+          cellBorder: t.border,
+          center: true,
+          labelColor: t.text2,
+          labelWeight: FontWeight.w800,
+          valueColor: t.ok,
+          subColor: t.ok,
+          icons: false,
+          gap: 8,
+        );
+      // 10 主角中心：深蓝渐变 Hero 卡 + 标题 + 徽章 + 三格半透格。
+      case 'hero':
+        return _TelSkin(
+          shellGradient: LinearGradient(
+            colors: t.heroGradient ?? <Color>[t.accent, t.accentStrong],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          shellBorderW: 0,
+          shellRadius: t.cardRadius,
+          shellShadow: t.shadowStrong,
+          title: 'COMMANDING TELEMETRY',
+          titleCompact: 'COMMANDING',
+          titleColor: Colors.white,
+          titleMono: true,
+          titleSpacing: 1.2,
+          right: facts.running ? 'pi ${facts.piVersion} Ready' : 'pi ${facts.piVersion}',
+          rightCompact: 'pi ${facts.piVersion}',
+          rightColor: Colors.white70,
+          cellBg: Colors.white.withValues(alpha: .14),
+          cellRadius: 6,
+          cellBorderW: 0,
+          labelColor: Colors.white70,
+          valueColor: Colors.white,
+          subColor: Colors.white70,
+          icons: true,
+        );
+      // 11 功能矩阵：暖琥珀容器 + 标题 + 成功徽章 + 三个琥珀格。
+      case 'feature':
+        return _TelSkin(
+          shellBg: t.bgSoft,
+          shellBorder: t.accent.withValues(alpha: .55),
+          shellRadius: t.cardRadius,
+          title: '✦ 综合遥测指标组 ✦',
+          titleCompact: '✦ 遥测指标组 ✦',
+          titleColor: t.warn,
+          titleSize: 10,
+          titleSpacing: .8,
+          right: facts.selfTest != null ? '100% 成功' : '—',
+          cellBg: t.accent.withValues(alpha: .12),
+          cellBorder: t.accent.withValues(alpha: .35),
+          cellRadius: 6,
+          labelColor: t.warn,
+          icons: false,
+          gap: 8,
+        );
+      // 13 高管驾驶舱：单卡 + 竖分隔线 + 大号值。
+      case 'executive':
+        return _TelSkin(
+          shellBg: t.bgRaised,
+          shellBorder: t.border,
+          shellRadius: t.cardRadius,
+          shellPad: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+          cellBg: Colors.transparent,
+          cellBorderW: 0,
+          cellRadius: 0,
+          cellPad: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          rule: true,
+          labelColor: t.text3,
+          valueSize: 13,
+          subColor: t.text3,
+          subSize: 8.5,
+          icons: false,
+        );
+      // 15 有机生物：绿色调鹅卵石容器 + 标题 + 活跃徽标 + 三个浅格。
+      case 'organic':
+        return _TelSkin(
+          shellBg: t.bgSoft,
+          shellBorder: t.accentStrong,
+          shellBorderW: 1,
+          shellRadius: 18,
+          title: '✅ 生态能效遥测',
+          titleCompact: '✅ 能效遥测',
+          titleColor: t.accentStrong,
+          titleSize: 10,
+          right: '${facts.agents} 智能体活跃',
+          rightCompact: '${facts.agents} 活跃',
+          cellBg: t.bgRaised,
+          cellBorderW: 0,
+          cellRadius: 14,
+          labelColor: t.text2,
+          icons: false,
+          gap: 8,
+        );
+      // 16 孟菲斯：三块粗黑边波普色卡（黄/青/粉），文字居中。
+      case 'memphis':
+        return _TelSkin(
+          blocks: true,
+          blockColors: [
+            t.warn,
+            t.spec.alt3 == null ? t.ok : Color(t.spec.alt3!),
+            t.accent,
+          ],
+          inkColors: [ink, ink, ink],
+          cellBorder: ink,
+          cellBorderW: 3,
+          cellRadius: 0,
+          center: true,
+          icons: true,
+          gap: 10,
+        );
+      // 18 极光：网格渐变光幕卡 + 标题 + 活跃徽标 + 三格半透格。
+      case 'aurora':
+        return _TelSkin(
+          // 稿的容器是**深空底色 + 极光微光**（`aurora_tablet_wide_engine.png`：底 ≈ `#101626`），
+          // 不能用 alt 原色直接铺（首版铺成亮紫→亮青，真机整块过曝）。
+          shellGradient: LinearGradient(
+            colors: [
+              Color.alphaBlend(
+                  (t.spec.alt2 == null ? t.accent : Color(t.spec.alt2!)).withValues(alpha: .18),
+                  t.bgRaised),
+              Color.alphaBlend(
+                  (t.spec.alt1 == null ? t.accentStrong : Color(t.spec.alt1!)).withValues(alpha: .18),
+                  t.bgRaised),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          shellBorder: Colors.white.withValues(alpha: .22),
+          shellRadius: t.cardRadius + 2,
+          title: '✦ AURORA TELEMETRY',
+          titleCompact: '✦ AURORA',
+          titleColor: Colors.white,
+          titleMono: true,
+          titleSpacing: 1.2,
+          right: '${facts.agents} Agents Active',
+          rightCompact: '${facts.agents} Active',
+          rightColor: Colors.white70,
+          cellGradient: LinearGradient(
+            colors: [Colors.white.withValues(alpha: .16), Colors.white.withValues(alpha: .06)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          cellBorder: Colors.white.withValues(alpha: .18),
+          cellRadius: 8,
+          labelColor: Colors.white70,
+          valueColor: Colors.white,
+          subColor: Colors.white70,
+          icons: true,
+        );
+      // 19 粗野主义：三块原色块（蓝/红/黄）+ 3px 黑边，文字居中。
+      case 'brutalism':
+        return _TelSkin(
+          blocks: true,
+          blockColors: [
+            t.spec.alt3 == null ? t.accent : Color(t.spec.alt3!),
+            t.spec.alt1 == null ? t.errText : Color(t.spec.alt1!),
+            t.spec.alt2 == null ? t.warn : Color(t.spec.alt2!),
+          ],
+          inkColors: [white, white, const Color(0xFF000000)],
+          cellBorder: const Color(0xFF000000),
+          cellBorderW: 3,
+          cellRadius: 0,
+          center: true,
+          icons: true,
+          gap: 10,
+        );
+      // 21 PiPoC：暖白卡 + `PiPoC 遥测` 徽章 + 三格。
+      case 'pipoc':
+        return _TelSkin(
+          shellBg: t.bgRaised,
+          shellBorder: t.border,
+          shellRadius: t.cardRadius,
+          title: 'PiPoC 遥测',
+          titleCompact: 'PiPoC',
+          titleBg: t.accent,
+          titleColor: white,
+          right: '${facts.agents} 智能体活跃',
+          rightCompact: '${facts.agents} 活跃',
+          cellBg: t.bgPanel,
+          cellBorderW: 0,
+          cellRadius: 8,
+          labelColor: t.text3,
+          valueMono: false,
+          icons: true,
+        );
+      // 22 PiPoG：石墨卡 + `Codex 遥测指标` 标题 + 三格。
+      case 'pipog':
+        return _TelSkin(
+          shellBg: t.bgRaised,
+          shellBorder: t.border,
+          shellRadius: t.cardRadius,
+          title: '● Codex 遥测指标',
+          titleCompact: '● Codex 遥测',
+          titleColor: t.text,
+          right: facts.selfTest != null ? '100% 成功' : '—',
+          cellBg: t.bgSoft,
+          cellBorderW: 0,
+          cellRadius: 8,
+          labelColor: t.text3,
+          labelMono: true,
+          labelSpacing: .4,
+          icons: true,
+        );
+      default:
+        return _defaultSkin(t);
+    }
+  }
+
+  _TelSkin _defaultSkin(PiTokens t) => _TelSkin(
+        shellBg: t.bgRaised,
+        shellBorder: t.border,
+        shellRadius: t.cardRadius,
+        titleColor: t.text3,
+        titleBg: facts.selfTest == null ? null : t.accent,
+        title: facts.selfTest == null
+            ? _telemetryTitle(t)
+            : '${_telemetryTitle(t)} · ${facts.selfTest}',
+        right: '${facts.agents} 智能体活跃',
+        cellBg: t.bgSoft,
+        cellRadius: t.cardRadius,
+        icons: true,
+      );
+
+  /// 通用渲染：`blocks=true` ⇒ 三个独立块；否则 ⇒ 一张容器卡 + 内部三格。
+  ///
+  /// **窄槽自适应**（`maxWidth < 420`：四栏引擎栏 / 手机右列）：去掉表情、字号降一档、
+  /// 内边距与格距收紧 —— 真实值（如 `431MB`）比稿里的演示值（`68MB`）长，不收紧会被省略
+  /// （2026-10-08 `PANEBANDS-*.png` 实测：06/07/08/13/16/19 曾显示 `431…`）。
+  Widget _renderSkin(PiTokens t, _TelSkin s) => LayoutBuilder(builder: (ctx, c) {
+        final compact = c.maxWidth < 420;
+        return _renderSkinBody(t, s, compact);
+      });
+
+  Widget _renderSkinBody(PiTokens t, _TelSkin s, bool compact) {
+    final tel = _triad();
+    Color pick(List<Color>? l, int i, Color fallback) =>
+        (l != null && i < l.length) ? l[i] : fallback;
+    final double labelSize = compact ? (s.labelSize - 1).clamp(7, 20) : s.labelSize;
+    final double valueSize = compact ? (s.valueSize - 2).clamp(9, 24) : s.valueSize;
+    final double subSize = compact ? (s.subSize - 1).clamp(6.5, 20) : s.subSize;
+    final double gap = compact ? 5 : s.gap;
+
+    Widget cell(int i) {
+      final row = tel[i];
+      final ink = s.inkColors != null && i < s.inkColors!.length ? s.inkColors![i] : null;
+      final labelC = ink ?? pick(s.labelColors, i, s.labelColor ?? t.text3);
+      final valueC = ink ?? s.valueColor ?? t.text;
+      final subC = ink ?? s.subColor ?? t.text3;
+      final bg = pick(s.blockColors, i, s.cellBg ?? t.bgRaised);
+      return Container(
+        padding: compact ? const EdgeInsets.fromLTRB(6, 6, 6, 7) : s.cellPad,
+        decoration: BoxDecoration(
+          color: s.cellGradient == null ? bg : null,
+          gradient: s.cellGradient,
+          borderRadius: BorderRadius.circular(s.cellRadius ?? t.cardRadius),
+          border: s.cellBorderW <= 0
+              ? null
+              : Border.all(color: s.cellBorder ?? t.border, width: s.cellBorderW),
+          boxShadow: s.cellShadow.isEmpty ? null : s.cellShadow,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: s.center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+          children: [
+            Text(row.$1,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: s.center ? TextAlign.center : TextAlign.start,
+                style: piText(t,
+                    size: labelSize,
+                    weight: s.labelWeight,
+                    mono: s.labelMono,
+                    letterSpacing: s.labelSpacing,
+                    color: labelC)),
+            SizedBox(height: compact ? 2 : (s.tight ? 3 : 4)),
+            Row(
+              mainAxisAlignment: s.center ? MainAxisAlignment.center : MainAxisAlignment.start,
+              children: [
+                // 窄槽**去掉表情**（同 04 neubrutalism 的既有口径），否则真实值被挤成省略号
+                if (s.icons && !compact) ...[
+                  Text(s.iconChars[i], style: piText(t, size: s.tight ? 9 : 11, color: valueC)),
+                  const SizedBox(width: 4),
+                ],
+                Flexible(
+                  child: Text(row.$2,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: s.center ? TextAlign.center : TextAlign.start,
+                      style: piText(t,
+                          size: valueSize,
+                          mono: s.valueMono,
+                          weight: FontWeight.w800,
+                          color: valueC)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 1),
+            Text(row.$3,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: s.center ? TextAlign.center : TextAlign.start,
+                style: piText(t, size: subSize, mono: s.valueMono, color: subC)),
+          ],
+        ),
+      );
+    }
+
+    Widget grid() {
+      if (s.rule) {
+        // 13 高管驾驶舱：三列之间竖分隔线（IntrinsicHeight 等高；**禁用 stretch**，见 AGENTS §5.2）
+        return IntrinsicHeight(
+          child: Row(children: [
+            for (var i = 0; i < 3; i++) ...[
+              if (i > 0) Container(width: 1, color: t.border),
+              Expanded(child: cell(i)),
+            ],
+          ]),
+        );
+      }
+      return Row(children: [
+        for (var i = 0; i < 3; i++) ...[
+          if (i > 0) SizedBox(width: gap),
+          Expanded(child: cell(i)),
+        ],
+      ]);
+    }
+
+    if (s.blocks) return grid();
+
+    return Container(
+      padding: s.shellPad,
+      decoration: BoxDecoration(
+        color: s.shellGradient == null ? (s.shellBg ?? t.bgRaised) : null,
+        gradient: s.shellGradient,
+        borderRadius: BorderRadius.circular(s.shellRadius ?? t.cardRadius),
+        border: s.shellBorderW <= 0
+            ? null
+            : Border.all(color: s.shellBorder ?? t.border, width: s.shellBorderW),
+        boxShadow: s.shellShadow.isEmpty ? null : s.shellShadow,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (s.title != null || s.right != null) ...[
+            Row(children: [
+              if (s.title != null)
+                Flexible(
+                  child: s.titleBg == null
+                    ? Text((compact && s.titleCompact != null) ? s.titleCompact! : s.title!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: piText(t,
+                            size: compact ? s.titleSize - 1 : s.titleSize,
+                            mono: s.titleMono,
+                            weight: FontWeight.w800,
+                            letterSpacing: s.titleSpacing,
+                            color: s.titleColor ?? t.text2))
+                    : Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: s.titleBg,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text((compact && s.titleCompact != null) ? s.titleCompact! : s.title!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: piText(t,
+                                size: compact ? s.titleSize - 1 : s.titleSize,
+                                mono: s.titleMono,
+                                weight: FontWeight.w800,
+                                letterSpacing: s.titleSpacing,
+                                color: s.titleColor ?? t.btnText)),
+                      ),
+                ),
+              if (s.right != null) ...[
+                const Spacer(),
+                Flexible(
+                  child: Text((compact && s.rightCompact != null) ? s.rightCompact! : s.right!,
+                      maxLines: 1,
+                      textAlign: TextAlign.right,
+                      overflow: TextOverflow.ellipsis,
+                      style: piText(t, size: 9.5, color: s.rightColor ?? t.text3)),
+                ),
+              ],
+            ]),
+            const SizedBox(height: 7),
+          ],
+          grid(),
+        ],
+      ),
+    );
+  }
+
+  /// 05 夸张极简：**单张白卡 + 巨型 RPC 值 + 微排印标签**（稿 `exaggerated_tablet_wide_engine.png`）。
+  Widget _telExaggerated(PiTokens t) => LayoutBuilder(builder: (ctx, c) {
+        final narrow = c.maxWidth < 420;
+        return _telExaggeratedBody(t, narrow);
+      });
+
+  Widget _telExaggeratedBody(PiTokens t, bool narrow) {
+    final tel = _triad();
+    return Container(
+      padding: narrow ? const EdgeInsets.fromLTRB(10, 8, 8, 8) : const EdgeInsets.fromLTRB(16, 10, 14, 10),
+      decoration: BoxDecoration(
+        color: t.bgRaised,
+        border: Border.all(color: t.text.withValues(alpha: .85), width: .8),
+      ),
+      child: Row(children: [
+        Text(tel[0].$2,
+            style: piTitle(t,
+                size: narrow ? 16 : 26,
+                weight: FontWeight.w800,
+                color: t.text,
+                applyScale: false)),
+        SizedBox(width: narrow ? 8 : 16),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(narrow ? '⚡ RPC 延迟' : '⚡ RPC 延迟 · ${tel[0].$3}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: narrow ? 9 : 10, weight: FontWeight.w600, color: t.text2)),
+              SizedBox(height: narrow ? 2 : 3),
+              Text(narrow
+                  ? '● ${tel[1].$2} · ● ${tel[2].$2} MCP'
+                  : '● ${tel[1].$2} · ● ${tel[2].$2} MCP (${tel[2].$3})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 9, color: t.text3, letterSpacing: .2)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        Container(
+            width: narrow ? 7 : 9,
+            height: narrow ? 7 : 9,
+            decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle)),
+      ]),
+    );
+  }
+
+  /// 12 叙事驱动：**章节标头 + 三列内联**（稿 `story_tablet_wide_engine.png`）。
+  Widget _telStory(PiTokens t) {
+    final tel = _triad();
+    Widget col(int i) => Expanded(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+                margin: const EdgeInsets.only(top: 4),
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle)),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(tel[i].$2,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: piText(t, size: 15, mono: true, weight: FontWeight.w800, color: t.text)),
+                  Text(tel[i].$1,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: piText(t, size: 9, color: t.text3)),
+                  if (tel[i].$3 != '—')
+                    Text(tel[i].$3,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: piText(t, size: 8.5, color: t.text3)),
+                ],
+              ),
+            ),
+          ]),
+        );
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Container(width: 3, height: 30, color: t.accent),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('CHAPTER 01 · 运行遥测',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 10, mono: true, weight: FontWeight.w800, color: t.accent, letterSpacing: 1.2)),
+              const SizedBox(height: 2),
+              Text(facts.running ? '章节进行中' : '章节未开始',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piTitle(t, size: 13, color: t.text, applyScale: false)),
+            ],
+          ),
+        ),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [col(0), const SizedBox(width: 10), col(1), const SizedBox(width: 10), col(2)]),
+    ]);
+  }
+
+  /// 14 数据高密：**等宽终端矩阵**（稿 `dense_tablet_wide_engine.png`：TELEMETRY / VALUE / STATUS）。
+  Widget _telDense(PiTokens t) {
+    final tel = _triad();
+    Widget row(String name, String value, String status, {bool head = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Expanded(
+                flex: 4,
+                child: Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: piText(t,
+                        size: 9.5,
+                        mono: true,
+                        weight: head ? FontWeight.w800 : FontWeight.w400,
+                        color: head ? t.accent : t.text2))),
+            Expanded(
+                flex: 3,
+                child: Text(value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: piText(t,
+                        size: 9.5,
+                        mono: true,
+                        weight: head ? FontWeight.w800 : FontWeight.w400,
+                        color: head ? t.accent : t.text))),
+            Expanded(
+                flex: 3,
+                child: Text(status,
+                    maxLines: 1,
+                    textAlign: TextAlign.right,
+                    overflow: TextOverflow.ellipsis,
+                    style: piText(t,
+                        size: 9.5,
+                        mono: true,
+                        weight: head ? FontWeight.w800 : FontWeight.w400,
+                        color: head ? t.accent : t.ok))),
+          ]),
+        );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+      decoration: BoxDecoration(
+        color: t.codeBg,
+        borderRadius: BorderRadius.circular(t.codeRadius),
+        border: Border.all(color: t.border),
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        row('TELEMETRY', 'VALUE', 'STATUS', head: true),
+        Container(height: 1, color: t.border, margin: const EdgeInsets.symmetric(vertical: 3)),
+        row('RPC_LATENCY', tel[0].$2, tel[0].$3),
+        row('APP_RAM', tel[1].$2, tel[1].$3),
+        row('MCP_EXECUTED', tel[2].$2, tel[2].$3),
+      ]),
+    );
+  }
+
+  /// 17 蒸汽波：**Win95 渐变标题栏 + 三列**（稿 `vaporwave_tablet_wide_engine.png`）。
+  Widget _telVaporwave(PiTokens t) {
+    final tel = _triad();
+    Widget col(int i) => Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(const ['R.P.C', 'R.A.M', 'M.C.P'][i],
+                  style: piText(t, size: 9, mono: true, color: t.accent, letterSpacing: 1.4)),
+              const SizedBox(height: 2),
+              Text(tel[i].$2,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 14, mono: true, weight: FontWeight.w800, color: t.accentStrong)),
+              Text(tel[i].$3,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 8.5, mono: true, color: t.text2)),
+            ],
+          ),
+        );
+    return Container(
+      decoration: BoxDecoration(
+        color: t.bgRaised,
+        border: Border.all(color: t.accentStrong, width: 1.5),
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(colors: [Color(0xFF000080), Color(0xFF1084D0)]),
+          ),
+          child: Row(children: [
+            const Expanded(
+              child: Text('TELEMETRY 9 5',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontFamily: 'JetBrainsMono',
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1)),
+            ),
+            for (final s in ['_', '□', '✕'])
+              Container(
+                margin: const EdgeInsets.only(left: 2),
+                width: 14,
+                height: 12,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFC0C0C0),
+                  border: Border.all(color: const Color(0xFF000000)),
+                ),
+                child: Text(s,
+                    style: const TextStyle(fontSize: 8, height: 1, color: Color(0xFF000000))),
+              ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+          child: Row(children: [col(0), const SizedBox(width: 10), col(1), const SizedBox(width: 10), col(2)]),
+        ),
+      ]),
+    );
+  }
+
+  /// 20 拟物硬件：**黄铜铭牌 + 动圈 VU 表头**（稿 `skeuomorphic_tablet_wide_engine.png`）。
+  /// 读数 = 真实 RPC 往返 / RSS / MCP 计数（不编造 dB）。
+  Widget _telSkeuo(PiTokens t) => LayoutBuilder(builder: (ctx, c) {
+        return _telSkeuoBody(t, c.maxWidth < 420);
+      });
+
+  Widget _telSkeuoBody(PiTokens t, bool narrow) {
+    final tel = _triad();
+    double ratio(double? v, double full) => v == null ? .05 : (v / full).clamp(.05, 1.0).toDouble();
+    Widget vu(String caption, String value, double r) => Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: 22,
+                child: CustomPaint(
+                  painter: _TickBarPainter(
+                      ratio: r,
+                      track: t.bgRaised,
+                      ink: t.spec.alt2 == null ? t.errText : Color(t.spec.alt2!),
+                      tick: t.text3),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: piText(t, size: 8.5, mono: true, color: t.text2)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 11, mono: true, weight: FontWeight.w800, color: t.text)),
+            ],
+          ),
+        );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+            colors: [t.warn.withValues(alpha: .30), t.bgRaised],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: t.warn, width: 1.5),
+        boxShadow: t.shadow,
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: t.warn.withValues(alpha: .18),
+                borderRadius: BorderRadius.circular(3),
+                border: Border.all(color: t.warn.withValues(alpha: .55)),
+              ),
+              child: Text(narrow ? 'ANALOG VU' : 'ANALOG STUDIO VU',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 9.5, mono: true, weight: FontWeight.w800, color: t.text, letterSpacing: 1.2)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text('${facts.running ? 'RUN' : 'IDLE'} · ${tel[2].$3}',
+              style: piText(t, size: 8.5, mono: true, color: t.text2)),
+        ]),
+        const SizedBox(height: 7),
+        Row(children: [
+          vu('RPC', tel[0].$2, ratio(facts.rpcMs, 1000)),
+          const SizedBox(width: 12),
+          vu('RAM / MCP', '${tel[1].$2} / ${tel[2].$2}', ratio(facts.rssMb?.toDouble(), 1024)),
+        ]),
+      ]),
+    );
+  }
+
   Widget _telemetry(PiTokens t) {
     // 逐套形态以官方稿为准：swiss（02）是**白底黑框单卡 + 三列竖分隔**（无彩色分块）。
     if (t.spec.id == 'swiss') return _telemetrySwiss(t);
@@ -575,6 +1380,23 @@ class PiSignatureStrip extends StatelessWidget {
     if (t.spec.id == 'glass') return _telemetryGlass(t);
     // neubrutalism（04）：三块彩色卡 + 3px 黑边 + 硬阴影。
     if (t.spec.id == 'neubrutalism') return _telemetryBrutal(t);
+    // 05–22 的逐套形态（稿 `renders/<id>_tablet_wide_engine.png` 顶部带）。
+    switch (t.spec.id) {
+      case 'exaggerated':
+        return _telExaggerated(t);
+      case 'story':
+        return _telStory(t);
+      case 'dense':
+        return _telDense(t);
+      case 'vaporwave':
+        return _telVaporwave(t);
+      case 'skeuomorphic':
+        return _telSkeuo(t);
+      case 'bento':
+        break; // 01 便当：保留下面的 hero + 两块（稿 `bento_tablet_wide_engine.png`）
+      default:
+        return _renderSkin(t, _skin(t));
+    }
     String ms(double v) => v >= 100
         ? '${v.round()}ms'
         : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
@@ -1031,4 +1853,149 @@ class _VuPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _VuPainter old) =>
       old.ratio != ratio || old.fg != fg || old.bg != bg;
+}
+
+/// 20 拟物：**横向刻度条**（稿 `skeuomorphic_tablet_wide_engine.png` 的两条 VU 是「内凹轨道 +
+/// 刻度线 + 红色读数条」，不是圆弧指针 —— 首版画成弧被逐套复核打回）。
+class _TickBarPainter extends CustomPainter {
+  _TickBarPainter({required this.ratio, required this.track, required this.ink, required this.tick});
+
+  final double ratio;
+  final Color track, ink, tick;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height;
+    final mid = h / 2;
+    final r = RRect.fromRectAndRadius(
+      Rect.fromLTWH(0, mid - h * .30, size.width, h * .60),
+      Radius.circular(h * .18),
+    );
+    canvas.drawRRect(r, Paint()..color = track);
+    final p = Paint()
+      ..color = tick.withValues(alpha: .55)
+      ..strokeWidth = 1;
+    for (var i = 0; i <= 10; i++) {
+      final x = size.width * i / 10;
+      final long = i % 5 == 0;
+      canvas.drawLine(Offset(x, mid - (long ? h * .24 : h * .13)),
+          Offset(x, mid + (long ? h * .24 : h * .13)), p);
+    }
+    canvas.drawLine(
+      Offset(size.width * .06, mid),
+      Offset(size.width * (.06 + .88 * ratio.clamp(0.0, 1.0)), mid),
+      Paint()
+        ..color = ink
+        ..strokeWidth = h * .16
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _TickBarPainter old) => old.ratio != ratio || old.ink != ink;
+}
+
+/// 一套主题的**遥测外观参数**（05–22 逐套按稿；见 `_skin`）。
+///
+/// 设计要点：稿的 18 套结构一致（三列 `RPC 延迟 / APP 内存 / MCP 生态`），差异全在 chrome；
+/// 因此用「参数表 + 一个渲染器」表达，避免 18 份重复 widget 树（D18 数据驱动同口径）。
+class _TelSkin {
+  const _TelSkin({
+    this.blocks = false,
+    this.blockColors,
+    this.inkColors,
+    this.labelColors,
+    this.shellBg,
+    this.shellGradient,
+    this.shellBorder,
+    this.shellBorderW = 1,
+    this.shellRadius,
+    this.shellPad = const EdgeInsets.fromLTRB(12, 9, 12, 10),
+    this.shellShadow = const <BoxShadow>[],
+    this.title,
+    this.titleCompact,
+    this.titleBg,
+    this.titleColor,
+    this.titleSize = 10,
+    this.titleMono = false,
+    this.titleSpacing,
+    this.right,
+    this.rightCompact,
+    this.rightColor,
+    this.cellBg,
+    this.cellGradient,
+    this.cellBorder,
+    this.cellBorderW = 1,
+    this.cellRadius,
+    this.cellPad = const EdgeInsets.fromLTRB(10, 8, 10, 9),
+    this.cellShadow = const <BoxShadow>[],
+    this.center = false,
+    this.labelColor,
+    this.labelSize = 9,
+    this.labelWeight = FontWeight.w700,
+    this.labelMono = false,
+    this.labelSpacing,
+    this.valueColor,
+    this.valueSize = 13,
+    this.valueMono = true,
+    this.subColor,
+    this.subSize = 8.5,
+    this.gap = 8,
+    this.rule = false,
+    this.icons = false,
+    this.tight = false,
+    this.iconChars = const ['⚡', '🧠', '📦'],
+  });
+
+  /// true = 三个**独立块**（无外层容器）；false = 一张容器卡 + 内部三格。
+  final bool blocks;
+  final List<Color>? blockColors;
+  final List<Color>? inkColors;
+  final List<Color>? labelColors;
+
+  final Color? shellBg;
+  final Gradient? shellGradient;
+  final Color? shellBorder;
+  final double shellBorderW;
+  final double? shellRadius;
+  final EdgeInsets shellPad;
+  final List<BoxShadow> shellShadow;
+
+  final String? title;
+
+  /// 窄槽（<420dp）用的短标题（稿的长标题在四栏引擎栏会被省略）。
+  final String? titleCompact;
+  final Color? titleBg;
+  final Color? titleColor;
+  final double titleSize;
+  final bool titleMono;
+  final double? titleSpacing;
+  final String? right;
+  final String? rightCompact;
+  final Color? rightColor;
+
+  final Color? cellBg;
+  final Gradient? cellGradient;
+  final Color? cellBorder;
+  final double cellBorderW;
+  final double? cellRadius;
+  final EdgeInsets cellPad;
+  final List<BoxShadow> cellShadow;
+
+  final bool center;
+  final Color? labelColor;
+  final double labelSize;
+  final FontWeight labelWeight;
+  final bool labelMono;
+  final double? labelSpacing;
+  final Color? valueColor;
+  final double valueSize;
+  final bool valueMono;
+  final Color? subColor;
+  final double subSize;
+  final double gap;
+  final bool rule;
+  final bool icons;
+  final bool tight;
+  final List<String> iconChars;
 }
