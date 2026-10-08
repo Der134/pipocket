@@ -1244,7 +1244,9 @@ class PiSignatureStrip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
       decoration: BoxDecoration(
-        color: t.codeBg,
+        // 稿（`dense_tablet_wide_engine.png` 矩阵 y 20..84、x 40..1240 逐点采样）= **卡片色 `#161B22`**
+        // + `#30363D` 边框（本套 `codeBg` 是 `#0D1117` = 画布色 ⇒ 原实现让面板与画布同色，Δ12；F-33）。
+        color: t.bgRaised,
         borderRadius: BorderRadius.circular(t.codeRadius),
         border: Border.all(color: t.border),
       ),
