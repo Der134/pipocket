@@ -18,6 +18,7 @@ import '../engine_log.dart';
 import '../engine_service.dart';
 import '../engine_setup.dart';
 import '../engine_test.dart';
+import '../mcp_manager.dart';
 import '../session_manager.dart';
 import '../settings_manager.dart';
 import '../shell_state.dart';
@@ -70,6 +71,13 @@ class EngineViewModel extends ChangeNotifier {
   String? npmStatus;
   List<String> extensions = const [];
   int toolCount = 0;
+
+  /// 设计稿（`00-MASTER-INDEX` §2.2）：已加载卡片要显示「MCP 活跃节点 ×N」。
+  /// `mcpConfigured` = pihome/mcp.json 里的服务器数（快读）；
+  /// `mcpActive` = `pi mcp list --json` 中 state 正常的数量（惰性慢探测，null = 尚未探测）。
+  int mcpConfigured = 0;
+  int? mcpActive;
+  bool _mcpProbed = false;
   int? httpIdleTimeoutMs;
   double? ctxPercent;
   String costText = '—';
@@ -161,6 +169,19 @@ class EngineViewModel extends ChangeNotifier {
       httpIdleTimeoutMs = (s['httpIdleTimeoutMs'] as num?)?.toInt();
       extensions = await SettingsManager.instance.engineExtensions();
       toolCount = (await SettingsManager.instance.toolStates()).length;
+    } catch (_) {}
+    // 设计稿 §2.2 已加载卡片：MCP 活跃节点。配置数是快读；活跃数只在首次刷新时惰性探测
+    // （`pi mcp list` 会真连服务器，失败态要等超时——不能每次刷新都等它）。
+    try {
+      mcpConfigured = await McpManager.configuredCount();
+      if (!_mcpProbed && _svc.isRunning) {
+        _mcpProbed = true;
+        unawaited(McpManager.activeCount().then((n) {
+          if (n == null) return;
+          mcpActive = n;
+          notifyListeners();
+        }));
+      }
     } catch (_) {}
     try {
       final support = await EngineSetup.supportDir();
@@ -664,6 +685,11 @@ class _EnginePageState extends State<EnginePage> {
       if (n('skill') > 0) PiBadge(label: '技能 ×${n('skill')}', fg: t.text2),
       if (n('template') > 0) PiBadge(label: '模板 ×${n('template')}', fg: t.text2),
       PiBadge(label: '工具 ×${vm.toolCount}', fg: t.text2),
+      // 设计稿（00 主索引 §2.2）：MCP 活跃节点 ×N。
+      if (vm.mcpActive != null)
+        PiBadge(label: 'MCP 活跃节点 ×${vm.mcpActive}', fg: t.text2)
+      else if (vm.mcpConfigured > 0)
+        PiBadge(label: 'MCP 配置 ×${vm.mcpConfigured}', fg: t.text3),
       PiBadge(label: '信任已开启', fg: t.ok),
       if (vm.gitStatus != null) PiBadge(label: vm.gitStatus!, fg: t.text3),
       if (vm.npmStatus != null) PiBadge(label: vm.npmStatus!, fg: t.text3),
@@ -1099,6 +1125,11 @@ class _EnginePaneState extends State<EnginePane> {
                 ];
               })(),
               PiBadge(label: '工具 ×${vm.toolCount}', fg: t.text2, mono: false),
+              // 设计稿 §2.2：MCP 活跃节点（未探测完先显示配置数，标注「配置」以示区别）。
+              if (vm.mcpActive != null)
+                PiBadge(label: 'MCP 活跃节点 ×${vm.mcpActive}', fg: t.text2, mono: false)
+              else if (vm.mcpConfigured > 0)
+                PiBadge(label: 'MCP 配置 ×${vm.mcpConfigured}', fg: t.text3, mono: false),
               PiBadge(
                   label: vm.selfTestText ?? '未自检',
                   fg: vm.selfTestText?.contains('✓') == true ? t.ok : t.text3,
@@ -1130,12 +1161,26 @@ class _EnginePaneState extends State<EnginePane> {
           ),
         ),
         const SizedBox(height: 11),
-        PiThemeBoard(rows: [
-          ('pi 版本', vm.piVersion),
-          ('Node', '26.4.0 · arm64'),
-          ('工具', '×${vm.toolCount}'),
-          ('上次自检', vm.selfTestText ?? '未自检'),
-        ]),
+        PiThemeBoard(
+          rows: [
+            ('pi 版本', vm.piVersion),
+            ('Node', '26.4.0 · arm64'),
+            ('工具', '×${vm.toolCount}'),
+            ('上次自检', vm.selfTestText ?? '未自检'),
+          ],
+          // 设计稿 §2.1：引擎栏空白处的「风格特色组件」——按主题渲染真实数据模块。
+          facts: (
+            piVersion: vm.piVersion,
+            node: '26.4.0',
+            tools: vm.toolCount,
+            mcpConfigured: vm.mcpConfigured,
+            mcpActive: vm.mcpActive,
+            selfTest: vm.selfTestText,
+            running: running,
+            sessions: vm.sessionCount ?? 0,
+            model: vm.piVersion,
+          ),
+        ),
         const SizedBox(height: 14),
         if (svc.assetsReady.value == false) ...[
           PiPrimaryButton(

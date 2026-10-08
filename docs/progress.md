@@ -2542,6 +2542,62 @@ native-assets build hook 都要 piped stdio）。
 - 资产暂存：`F:\workspace\pi-104\`（pkg 原始安装树、pi-apk 装配树、pi.tgz、probe*.mjs、assemble.js/closure.js）
 - issue：`ISSUE-079`（已修 PASS，残余 B12）、`ISSUE-080`（首版落地，残余 B11）
 
+---
+
+## phase-89（2026-10-08）— 设计稿组件级对齐第一期（v1.1.13 / 125）
+
+### 起因（如实）
+
+用户验收后指出「**当前 UI 与设计方案对比存在大量错误问题**」。复核确认：此前 phase-87 只做到
+「令牌 + 背景/纹理特效 + 部分结构」，把 `00-MASTER-INDEX` §2 明写的**组件级形态**（团队按键 / MCP 工具卡 /
+引擎栏动作组 / MCP 三页 / 14 组设置树 / 每套主题的显著组件）以「像素级还原不承诺」为由排除
+⇒ **是本方的范围收缩疏漏**，不是用户误解。本轮按设计稿与 22×10 渲染图逐项整改。
+
+### 实现（代码）
+
+1. **顶栏**（`ui/chat.dart` + `chat_page.dart`）：第 1 行新增 `👥 智能体团队 (N)`（`_showTeamSheet`，
+   三角色 = 主调度/工具执行/自检探针，状态取真实运行态）；路径在手机窄屏也显示；第 2 行指标改为设计顺序
+   `上下文 x% · $y · n 条`；移除顶栏里的自检回执（设计里它在引擎栏）。
+2. **工具卡**（`PiToolCallCard`）：`mcp__<server>__<tool>` 拆为 `[MCP] server · tool`；徽标改「耗时 ✓」；
+   折叠态加一行结果摘要。
+3. **引擎栏**（`ui/engine_page.dart` + `mcp_manager.dart`）：`mcpConfigured`（pihome/mcp.json 快读）+
+   `mcpActive`（`pi mcp list --json` 惰性探测，state 正常数）；已加载卡片显示 `MCP 活跃节点 ×N`。
+4. **主题签名组件层**（新增 `ui/theme_signature.dart`，`PiSignatureStrip` + `PiFacts`）：18 种形态枚举
+   （bento/swiss/glass/brutal/giant/flat/elev/soft/oled/hero/glossy/chapter/kpi/dense/memphis/win95/vu/mono）
+   映射 22 套主题；接入引擎栏签名板（`PiThemeBoard.facts`）与手机设置页顶部。**数据全部真实**，
+   设计稿里的「18.4% / 28 次 / 0.18ms」等演示遥测一律不落实现（趋势改为真实阈值下的 GROW/WATCH/ACT）。
+5. **MCP 三页重做**（`ui/mcp_page.dart`）：hub（标题「MCP 服务器管理」+「＋ 添加 Server」+ 卡片形态
+   名称/`命令:`或`URL:`/`暴露策略:`/状态徽标 + http 徽标；项目级只读与 CLI 原文收进「诊断信息」折叠区）；
+   drawer（`showModalBottomSheet`，字段逐字对齐：服务器标识 / 执行命令（Command）/ 命令行参数（Args）/ 工具暴露等级；
+   主按钮「保存并重启引擎生效」→ 真实 `stop()+start()`）；oauth（`_OAuthDialog`：🔑 + 设备码大号展示 +
+   复制验证码 + 打开浏览器）。
+6. **原生能力**（`MainActivity.kt`）：新增 `pipocket/storage.openUrl` → `ACTION_VIEW` 拉起浏览器；
+   Dart 侧 `McpManager.openInBrowser`，失败降级为「链接已复制」。
+7. **设置页两级树**（`settings_page.dart`）：取消「仅 ≥1000dp 才双栏」的限制 ⇒ 手机竖屏也渲染左导航
+   （128 / 200 / 248 三档宽度 + 窄档小字号）；分组标题改「MCP 协议生态」；手机/竖屏顶部插入签名模块条。
+8. **稳定性**：`McpManager._run` 加**双层超时**（`runCli` 自身 kill + `Future.timeout`）——
+   真机出现「CLI 未返回 ⇒ 页面 `_busy` 永久置灰、按钮点不动」。
+
+### 真机证据
+
+- 平板：顶栏两行（团队 3/路径/指标）✅；工具卡 `bash · {…} · 0.0s ✓` + 摘要 ✅；
+  引擎栏签名板 **01 便当 / 17 Win95 标题栏 / 20 VU 表头** 三形态 ✅；MCP hub + 添加菜单 + drawer ✅。
+- 手机（新装 v1.1.12 → v1.1.13）：顶栏两行 ✅；**设置两级树** ✅；顶部签名模块（PiPoC CHAPTER 01）✅；MCP hub ✅。
+- 证据目录：`_scratch/design-gap-2026-10-08/`、`_scratch/phone-2026-10-08/`。
+
+### 未验证 / 残余（登记 TODO A13）
+
+- `00-MASTER-INDEX` §3 的 **220 张渲染图未逐张比对**（本轮按 §2 + 各主题签名列整改）。
+- 其余 15 种签名形态未逐套真机截图（同一代码路径，已验 3 种）。
+- OAuth 真实端点未验（离线无 OAuth MCP）。
+- 手机端 MCP 页置灰问题已加护栏，**待复验**。
+- `*_tablet_portrait` / `*_phone_landscape` 两类视口未逐屏核对。
+
+### 关联
+
+- 交付：`releases/VERSIONS-v1.1.13.md`；验收：`docs/acceptance.md` §14；决策：根 `DECISIONS.md` D20
+- 设计依据：`UI-Design-Gemini/00-MASTER-INDEX-DESIGN-SYSTEM.md` §2/§3、22 篇主题文档、`renders/`
+
 
 
 

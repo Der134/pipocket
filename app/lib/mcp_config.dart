@@ -13,11 +13,11 @@ import 'dart:convert';
 /// 暴露模式（与 `pi mcp add --exposure` 取值一致；default = codemode）。
 const List<String> mcpExposures = <String>['codemode', 'deferred', 'direct', 'hidden'];
 
-/// 暴露模式的中文短标（UI 用；未知值原样返回）。
+/// 暴露模式的中文短标（UI 用；文案对齐设计稿 `mcp_drawer` 的下拉项）。
 String mcpExposureLabel(String mode) => switch (mode) {
-      'codemode' => 'codemode（默认，脚本内可调）',
+      'codemode' => 'codemode（脚本内可调）',
       'deferred' => 'deferred（按需加载）',
-      'direct' => 'direct（直接暴露工具）',
+      'direct' => 'direct（直接作为模型工具可用）',
       'hidden' => 'hidden（不暴露 = 停用）',
       _ => mode,
     };
@@ -145,6 +145,17 @@ List<String> buildMcpAddArgs({
 String? extractLoginUrl(String output) {
   final m = RegExp(r'https?://[^\s"<>()]+').firstMatch(output);
   return m?.group(0);
+}
+
+/// 从 `pi mcp login` 输出里提取**设备授权码**（设计稿 `mcp_oauth` 弹窗的大号验证码）。
+///
+/// pi 的 OAuth 走设备码/回调混合：有验证码时形如 `WDJB-72KP`（两组 4 位大写字母数字）。
+/// 找不到返回 null（UI 只显示 URL，不编造验证码）。
+String? extractDeviceCode(String output) {
+  final dash = RegExp(r'\b([A-Z0-9]{4}-[A-Z0-9]{4})\b').firstMatch(output);
+  if (dash != null) return dash.group(1);
+  final plain = RegExp(r'[Cc]ode[:\s]+([A-Z0-9]{6,10})\b').firstMatch(output);
+  return plain?.group(1);
 }
 
 /// 项目级 `.pi/mcp.json` 里的服务器名（只读展示用；解析失败返回空列表）。

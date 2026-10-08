@@ -108,6 +108,12 @@ class MainActivity : FlutterActivity() {
                         result.success(Environment.getExternalStorageDirectory().absolutePath)
                     "appExternalFilesDir" ->
                         result.success(getExternalFilesDir(null)?.absolutePath ?: "")
+                    // ISSUE-080：MCP OAuth「打开浏览器」——系统 ACTION_VIEW 拉起默认浏览器。
+                    // 失败返回 false（Dart 侧降级为「已复制链接」提示），不抛异常。
+                    "openUrl" -> {
+                        val url = call.argument<String>("url")
+                        result.success(if (url.isNullOrBlank()) false else openInBrowser(url))
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -213,6 +219,19 @@ class MainActivity : FlutterActivity() {
             } catch (e2: Exception) {
                 false
             }
+        }
+    }
+
+    /** ISSUE-080：MCP OAuth「打开浏览器」——系统 ACTION_VIEW；拉不起返回 false（Dart 侧降级为复制链接）。 */
+    private fun openInBrowser(url: String): Boolean {
+        return try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        } catch (e: Exception) {
+            false
         }
     }
 

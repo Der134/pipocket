@@ -1,0 +1,587 @@
+// 22 套主题的**组件级签名**（设计稿：每套主题要有自己的显著组件形态，而不是只换色）。
+//
+// 依据：`UI-Design-Gemini/00-MASTER-INDEX-DESIGN-SYSTEM.md` §一「视觉特征（Visual Signature）」列 +
+// 各主题文档的组件条目（Win95 渐变标题栏 / 动圈 VU 表头 / KPI 升降箭头 / 斑马警示条 / 巨型排印 …）。
+//
+// 纪律：**所有数字都来自真实运行态**（pi 版本 / 工具数 / MCP 节点 / 上次自检 / 会话数 / 引擎状态），
+// 不伪造设计稿里的演示遥测（如「18.4%」「28 次」「0.18ms」）。设计稿里的趋势箭头需要两次采样才有意义，
+// 这里只做**真实阈值**下的 GROW/WATCH/ACT 标签，不编造百分比。
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../theme.dart';
+
+/// 签名组件用到的**真实事实**（由页面采集后传入，组件本身不查任何服务）。
+typedef PiFacts = ({
+  String piVersion,
+  String node,
+  int tools,
+  int mcpConfigured,
+  int? mcpActive,
+  String? selfTest,
+  bool running,
+  int sessions,
+  String model,
+});
+
+/// 主题 → 签名形态（与设计稿「视觉特征」列一一对应）。
+enum PiSignatureKind {
+  bento, // 01 便当盒网格：非对称模块
+  swiss, // 02 瑞士极简：数学网格 + 巨型排印
+  glass, // 03 毛玻璃拟态：交错重叠半透卡
+  brutal, // 04 新野兽派 / 19 粗野主义：粗描边 + 硬投影（19 加斑马警示）
+  giant, // 05 夸张极简：超大字号 + 单点强调
+  flat, // 06 现代纯平：零投影色块
+  elev, // 07 多维分层：多层环境光阴影
+  soft, // 08 新拟态 / 15 有机：双向微阴影 + 鹅卵石曲率
+  oled, // 09 纯黑 OLED：磷光等宽读数
+  hero, // 10 主角中心 / 18 极光：渐变 Hero 卡
+  glossy, // 11 功能矩阵：高光泽药丸键
+  chapter, // 12 叙事驱动 / 21 PiPoC：章节标头 / 编辑排版
+  kpi, // 13 高管驾驶舱：KPI + 决策标签
+  dense, // 14 数据高密：等宽性能矩阵
+  memphis, // 16 孟菲斯：波普贴纸
+  win95, // 17 蒸汽波：Win95 渐变标题栏
+  vu, // 20 拟物硬件：动圈 VU 表头 + 黄铜铭牌
+  mono, // 22 PiPoG：单色行 + 翠绿点
+}
+
+const Map<String, PiSignatureKind> piSignatureByTheme = <String, PiSignatureKind>{
+  'bento': PiSignatureKind.bento,
+  'swiss': PiSignatureKind.swiss,
+  'glass': PiSignatureKind.glass,
+  'neubrutalism': PiSignatureKind.brutal,
+  'exaggerated': PiSignatureKind.giant,
+  'flat': PiSignatureKind.flat,
+  'dimensional': PiSignatureKind.elev,
+  'softui': PiSignatureKind.soft,
+  'oled': PiSignatureKind.oled,
+  'hero': PiSignatureKind.hero,
+  'feature': PiSignatureKind.glossy,
+  'story': PiSignatureKind.chapter,
+  'executive': PiSignatureKind.kpi,
+  'dense': PiSignatureKind.dense,
+  'organic': PiSignatureKind.soft,
+  'memphis': PiSignatureKind.memphis,
+  'vaporwave': PiSignatureKind.win95,
+  'aurora': PiSignatureKind.hero,
+  'brutalism': PiSignatureKind.brutal,
+  'skeuomorphic': PiSignatureKind.vu,
+  'pipoc': PiSignatureKind.chapter,
+  'pipog': PiSignatureKind.mono,
+};
+
+/// 主题签名条：按主题形态渲染 2–4 个真实数据模块。
+class PiSignatureStrip extends StatelessWidget {
+  const PiSignatureStrip({super.key, required this.facts, this.dense = false});
+
+  final PiFacts facts;
+
+  /// 紧凑模式（引擎栏窄空间）：单行滚动模块，尺寸减半。
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    final kind = piSignatureByTheme[t.themeId] ?? PiSignatureKind.flat;
+    final modules = _modules(kind, t);
+    return LayoutBuilder(builder: (context, box) {
+      // 便当/孟菲斯这类「非对称」形态走两行网格，其余走等宽一行。
+      final twoRow = kind == PiSignatureKind.bento || kind == PiSignatureKind.memphis;
+      // 引擎栏那种极窄槽位：横向可滚动一行（dense=true 时由调用方决定）。
+      if (dense) {
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: _spaced(modules, 6)),
+        );
+      }
+      // 窄屏（手机设置右列）：纵向堆叠，避免横向裁切。
+      if (box.maxWidth < 260) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < modules.length; i++) ...[
+              modules[i],
+              if (i != modules.length - 1) const SizedBox(height: 7),
+            ],
+          ],
+        );
+      }
+      if (twoRow) {
+        return Column(children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: _spaced(modules.take(2).toList(), 7)),
+          const SizedBox(height: 7),
+          Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: _spaced(modules.skip(2).toList(), 7)),
+        ]);
+      }
+      return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: _spaced(modules, 7));
+    });
+  }
+
+  static List<Widget> _spaced(List<Widget> kids, double gap) {
+    final out = <Widget>[];
+    for (var i = 0; i < kids.length; i++) {
+      out.add(Expanded(child: kids[i]));
+      if (i != kids.length - 1) out.add(SizedBox(width: gap));
+    }
+    return out;
+  }
+
+  List<Widget> _modules(PiSignatureKind kind, PiTokens t) {
+    final mcp = facts.mcpActive != null ? '${facts.mcpActive}' : '${facts.mcpConfigured}';
+    final mcpLabel = facts.mcpActive != null ? 'MCP 活跃' : 'MCP 配置';
+    switch (kind) {
+      case PiSignatureKind.bento:
+        return [
+          _tile(t, 'pi 版本', facts.piVersion, accent: t.accent, scale: 1.15),
+          _tile(t, '工具', '×${facts.tools}', accent: t.ok),
+          _tile(t, '会话', '${facts.sessions}', accent: t.warn),
+          _tile(t, mcpLabel, '×$mcp', accent: t.accentStrong),
+        ];
+      case PiSignatureKind.swiss:
+        return [
+          _tile(t, 'TOOLS', '${facts.tools}', giant: true, radius: 0),
+          _tile(t, 'NODE', facts.node, radius: 0),
+          _tile(t, 'SESSIONS', '${facts.sessions}', radius: 0),
+        ];
+      case PiSignatureKind.glass:
+        return [
+          _tile(t, 'pi', facts.piVersion, translucent: true),
+          _tile(t, '工具', '×${facts.tools}', translucent: true),
+          _tile(t, mcpLabel, '×$mcp', translucent: true),
+        ];
+      case PiSignatureKind.brutal:
+        return [
+          _tile(t, 'pi 版本', facts.piVersion, border: 2.5, hard: true, radius: 0),
+          _tile(t, '工具', '×${facts.tools}', border: 2.5, hard: true, radius: 0),
+          _tile(t, mcpLabel, '×$mcp', border: 2.5, hard: true, radius: 0),
+        ];
+      case PiSignatureKind.giant:
+        return [
+          _tile(t, '工具总数', '${facts.tools}', giant: true, accent: t.accentStrong),
+          _tile(t, '引擎', facts.running ? 'RUN' : 'STOP', accent: t.accentStrong),
+        ];
+      case PiSignatureKind.flat:
+        return [
+          _tile(t, 'pi 版本', facts.piVersion, accent: t.accent, noShadow: true),
+          _tile(t, '工具', '×${facts.tools}', accent: t.ok, noShadow: true),
+          _tile(t, mcpLabel, '×$mcp', accent: t.warn, noShadow: true),
+        ];
+      case PiSignatureKind.elev:
+        return [
+          _tile(t, 'pi 版本', facts.piVersion, elevation: 3),
+          _tile(t, '工具', '×${facts.tools}', elevation: 2),
+          _tile(t, mcpLabel, '×$mcp', elevation: 1),
+        ];
+      case PiSignatureKind.soft:
+        return [
+          _tile(t, 'pi 版本', facts.piVersion, pillow: true, radius: 20),
+          _tile(t, '工具', '×${facts.tools}', pillow: true, radius: 20),
+          _tile(t, mcpLabel, '×$mcp', pillow: true, radius: 20),
+        ];
+      case PiSignatureKind.oled:
+        return [
+          _tile(t, 'PI', facts.piVersion, mono: true, accent: t.ok, radius: 4),
+          _tile(t, 'TOOLS', '×${facts.tools}', mono: true, accent: t.ok, radius: 4),
+          _tile(t, 'MCP', '×$mcp', mono: true, accent: t.ok, radius: 4),
+        ];
+      case PiSignatureKind.hero:
+        return [
+          _hero(t, kind: t.themeId),
+          _tile(t, '工具', '×${facts.tools}', translucent: true),
+        ];
+      case PiSignatureKind.glossy:
+        return [
+          _tile(t, 'pi 版本', facts.piVersion, pill: true),
+          _tile(t, '工具', '×${facts.tools}', pill: true),
+          _tile(t, '自检', facts.selfTest ?? '未自检', pill: true),
+        ];
+      case PiSignatureKind.chapter:
+        return [
+          _chapter(t),
+          _tile(t, '会话', '${facts.sessions}', serifTitle: true),
+        ];
+      case PiSignatureKind.kpi:
+        return [
+          _kpi(t, '工具', '${facts.tools}', _decision()),
+          _tile(t, 'pi 版本', facts.piVersion, mono: true),
+        ];
+      case PiSignatureKind.dense:
+        return [
+          _matrix(t, [
+            ('PI', facts.piVersion),
+            ('NODE', facts.node),
+            ('TOOLS', '×${facts.tools}'),
+            ('MCP', '×$mcp'),
+          ]),
+        ];
+      case PiSignatureKind.memphis:
+        return [
+          _tile(t, 'pi 版本', facts.piVersion, sticker: true, radius: 6),
+          _tile(t, '工具', '×${facts.tools}', sticker: true, radius: 6),
+          _tile(t, mcpLabel, '×$mcp', sticker: true, radius: 6),
+          _tile(t, '会话', '${facts.sessions}', sticker: true, radius: 6),
+        ];
+      case PiSignatureKind.win95:
+        return [
+          _win95(t, facts),
+        ];
+      case PiSignatureKind.vu:
+        return [
+          _vu(t, facts),
+          _tile(t, '工具', '×${facts.tools}', brass: true, radius: 4),
+        ];
+      case PiSignatureKind.mono:
+        return [
+          _matrix(t, [
+            ('PI', facts.piVersion),
+            ('TOOLS', '×${facts.tools}'),
+            ('MCP', '×$mcp'),
+          ], dot: true),
+        ];
+    }
+  }
+
+  /// 真实阈值下的决策标签（设计稿 GROW/WATCH/ACT；不编造百分比趋势）。
+  String _decision() {
+    if (!facts.running) return 'ACT';
+    if (facts.selfTest == null) return 'WATCH';
+    if (facts.mcpConfigured > 0 && (facts.mcpActive ?? 0) == 0) return 'WATCH';
+    return 'GROW';
+  }
+
+  /// 01/04/…通用的数据块（形态由参数决定：圆角/描边/硬投影/玻璃/枕垫/药丸/贴纸/黄铜）。
+  Widget _tile(
+    PiTokens t,
+    String label,
+    String value, {
+    Color? accent,
+    double scale = 1,
+    double? radius,
+    double border = 1,
+    bool hard = false,
+    bool translucent = false,
+    bool noShadow = false,
+    bool pillow = false,
+    bool pill = false,
+    bool sticker = false,
+    bool brass = false,
+    bool mono = false,
+    bool serifTitle = false,
+    bool giant = false,
+    int? elevation,
+  }) {
+    final r = radius ?? t.cardRadius;
+    final bg = translucent ? t.bgPanel.withValues(alpha: .55) : (sticker ? t.bgRaised : t.bgRaised);
+    final shadows = <BoxShadow>[
+      if (hard) const BoxShadow(color: Color(0xFF000000), offset: Offset(4, 4), blurRadius: 0),
+      if (!hard && !noShadow && !pill && !pillow) ...t.shadow,
+      if (pillow) ...[
+        BoxShadow(color: t.border.withValues(alpha: .7), offset: const Offset(2, 2), blurRadius: 4),
+        BoxShadow(color: Colors.white.withValues(alpha: .5), offset: const Offset(-2, -2), blurRadius: 4),
+      ],
+    ];
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: giant ? 12 : 10, vertical: giant ? 12 : 9),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(pill ? 999 : r),
+        border: Border.all(color: brass ? t.warn : t.border, width: border),
+        boxShadow: shadows.isEmpty ? null : shadows,
+        gradient: brass
+            ? LinearGradient(colors: [t.warn.withValues(alpha: .35), t.bgRaised])
+            : null,
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: piText(t, size: 9.5, mono: true, color: t.text3, letterSpacing: .6)),
+          const SizedBox(height: 3),
+          Text(value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: giant
+                  ? piTitle(t, size: 26 * scale, weight: FontWeight.w800, color: accent ?? t.text, applyScale: false)
+                  : (serifTitle
+                      ? piTitle(t, size: 15 * scale, color: accent ?? t.text, applyScale: false)
+                      : piText(t,
+                          size: 14 * scale,
+                          mono: mono || !serifTitle,
+                          weight: FontWeight.w700,
+                          color: accent ?? t.text))),
+        ],
+      ),
+    );
+  }
+
+  Widget _hero(PiTokens t, {required String kind}) {
+    // `heroGradient` 是色标列表（List<Color>?），这里组装成真正的 Gradient。
+    final g = LinearGradient(
+      colors: t.heroGradient ?? <Color>[t.accent, t.accentStrong],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        gradient: g,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        boxShadow: t.shadowStrong,
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(kind == 'aurora' ? 'AURORA RUNTIME' : 'HERO RUNTIME',
+              style: piText(t, size: 9, mono: true, color: Colors.white70, letterSpacing: 1.2)),
+          const SizedBox(height: 4),
+          Text(facts.running ? '引擎运行中' : '引擎未运行',
+              style: piTitle(t, size: 15, color: Colors.white, applyScale: false)),
+          const SizedBox(height: 2),
+          Text('pi ${facts.piVersion} · ${facts.node}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: piText(t, size: 10, mono: true, color: Colors.white70)),
+        ],
+      ),
+    );
+  }
+
+  Widget _chapter(PiTokens t) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: t.bgRaised,
+          borderRadius: BorderRadius.circular(t.cardRadius),
+          border: Border.all(color: t.border),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('CHAPTER 01 · RUNTIME',
+                style: piText(t, size: 9, mono: true, color: t.accent, letterSpacing: 1.4)),
+            const SizedBox(height: 4),
+            Text(facts.running ? '引擎章节进行中' : '引擎章节未开始',
+                style: piTitle(t, size: 13.5, color: t.text, applyScale: false)),
+          ],
+        ),
+      );
+
+  Widget _kpi(PiTokens t, String label, String value, String decision) {
+    final c = switch (decision) {
+      'GROW' => t.ok,
+      'WATCH' => t.warn,
+      _ => t.errText,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: t.bgRaised,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        border: Border.all(color: t.border),
+        boxShadow: t.shadow,
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: piText(t, size: 9.5, mono: true, color: t.text3)),
+          const SizedBox(height: 2),
+          Row(children: [
+            Text(value,
+                style: piText(t, size: 22, weight: FontWeight.w800, mono: true, color: t.text)),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: c.withValues(alpha: .16),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: c.withValues(alpha: .6)),
+              ),
+              child: Text(decision, style: piText(t, size: 9, mono: true, color: c)),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _matrix(PiTokens t, List<(String, String)> rows, {bool dot = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+      decoration: BoxDecoration(
+        color: t.codeBg,
+        borderRadius: BorderRadius.circular(t.codeRadius),
+        border: Border.all(color: t.border),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (final r in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 1.5),
+              child: Row(children: [
+                if (dot) ...[
+                  Container(
+                    width: 5,
+                    height: 5,
+                    decoration: BoxDecoration(color: t.ok, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                Text(r.$1, style: piText(t, size: 9.5, mono: true, color: t.text3)),
+                const Spacer(),
+                Text(r.$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: piText(t, size: 10, mono: true, color: t.text)),
+              ]),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 17 蒸汽波：Win95 渐变标题栏（`[_][□][✕]` 逐字对齐设计稿）。
+  Widget _win95(PiTokens t, PiFacts f) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFC0C0C0),
+        border: Border.all(color: const Color(0xFF000000), width: 2),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(colors: [Color(0xFF000080), Color(0xFF1084D0)]),
+          ),
+          child: Row(children: [
+            const Expanded(
+              child: Text('PI.EXE — 运行时',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+            ),
+            for (final s in ['_', '□', '✕'])
+              Container(
+                margin: const EdgeInsets.only(left: 2),
+                width: 13,
+                height: 12,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFC0C0C0),
+                  border: Border.all(color: const Color(0xFF000000)),
+                ),
+                child: Text(s,
+                    style: const TextStyle(
+                        fontSize: 8, height: 1, color: Color(0xFF000000))),
+              ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('pi ${f.piVersion}', style: _mono95),
+            Text('tools ×${f.tools} · mcp ×${f.mcpConfigured}', style: _mono95),
+            Text(f.running ? 'STATUS: RUNNING' : 'STATUS: STOPPED', style: _mono95),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  static const TextStyle _mono95 =
+      TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: Color(0xFF000000), height: 1.5);
+
+  /// 20 拟物：发光动圈 VU 机械表头（读数 = 真实自检耗时，非编造 dB）。
+  Widget _vu(PiTokens t, PiFacts f) {
+    final secs = double.tryParse(
+            RegExp(r'(\d+(?:\.\d+)?)').firstMatch(f.selfTest ?? '')?.group(1) ?? '') ??
+        0;
+    final ratio = (secs / 5).clamp(0.05, 1.0).toDouble();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+            colors: [t.warn.withValues(alpha: .28), t.bgRaised],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: t.warn, width: 1.5),
+        boxShadow: t.shadow,
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('VU · 自检',
+              style: piText(t, size: 9, mono: true, color: t.text3, letterSpacing: 1)),
+          const SizedBox(height: 4),
+          SizedBox(
+            height: 26,
+            child: CustomPaint(
+              painter: _VuPainter(
+                ratio: ratio,
+                fg: t.warn,
+                bg: t.border,
+                needle: t.text,
+              ),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Text(f.selfTest ?? '未自检',
+                    style: piText(t, size: 10, mono: true, color: t.text)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// VU 表头指针（上弧 + 指针，读数 = 真实自检耗时占 5s 的比例）。
+class _VuPainter extends CustomPainter {
+  _VuPainter({required this.ratio, required this.fg, required this.bg, required this.needle});
+
+  final double ratio;
+  final Color fg, bg, needle;
+
+  static const double _start = 3.34; // 弧度：左下起
+  static const double _sweep = 2.95;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromLTWH(0, size.height * .55, size.width * .62, size.height * .9);
+    final track = Paint()
+      ..color = bg
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4;
+    final active = Paint()
+      ..color = fg
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4;
+    canvas.drawArc(rect, _start, _sweep, false, track);
+    canvas.drawArc(rect, _start, _sweep * ratio, false, active);
+    final c = rect.center;
+    final a = _start + _sweep * ratio;
+    final r = rect.width / 2 * 0.86;
+    canvas.drawLine(
+      c,
+      c + Offset(math.cos(a) * r, math.sin(a) * r),
+      Paint()
+        ..color = needle
+        ..strokeWidth = 2,
+    );
+    canvas.drawCircle(c, 2.6, Paint()..color = needle);
+  }
+
+  @override
+  bool shouldRepaint(covariant _VuPainter old) =>
+      old.ratio != ratio || old.fg != fg || old.bg != bg;
+}

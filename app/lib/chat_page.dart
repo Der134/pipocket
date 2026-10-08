@@ -1267,7 +1267,8 @@ class _ChatPageState extends State<ChatPage>
       if (!kbdLandscape)
         PiChatTopBar(
           title: _sessionTitle,
-          cwd: (metrics.compact || isPhone) ? null : _cwdLabel,
+          // 设计稿 §2.1 第 1 行：工作区路径在手机窄屏同样保留（仅缩字号/限宽）。
+          cwd: _cwdLabel,
           modelLabel: _modelChipLabel,
           modelOnline: !_modelUnknown && _svc.isRunning,
           thinkingLabel: '思考 $_thinkingLabel',
@@ -1275,7 +1276,8 @@ class _ChatPageState extends State<ChatPage>
           countText: _countText,
           costText: _costText,
           contextText: _ctxPercent == null ? '—' : '${(_ctxPercent! * 100).round()}%',
-          selfTestText: isPhone ? null : _selfTestBarText,
+          teamCount: _teamRoleCount,
+          onTeam: _showTeamSheet,
           onModelTap: _pickModel,
           onThinkingTap: _pickThinking,
           onCopyLast: () => _onMenu('copyLast'),
@@ -1435,6 +1437,74 @@ class _ChatPageState extends State<ChatPage>
   /// ISSUE-064（平板四栏）：菜单必须锚定在「更多」按钮上。旧实现按 **overlay
   /// （整窗）** 宽 - 8 + 硬编码 y=56 定位——四栏宽屏下聊天列右缘在 984dp，
   /// 菜单却弹到窗口最右（x≈1272dp），压在 296dp 的引擎面板上，看起来与按钮脱节。
+  /// 设计稿（`00-MASTER-INDEX` §2.1 第 1 行）：`👥 智能体团队 (N)` 交互按键。
+  ///
+  /// N = 协作角色数。角色固定为 PiPocket 的三条真实通路（主调度 / 工具执行 / 自检探针），
+  /// 每个角色的状态都取自**真实运行态**（引擎开关、内置工具数、上次自检回执）——不伪造演示数据。
+  static const int _teamRoleCount = 3;
+
+  Future<void> _showTeamSheet() async {
+    final t = PiTokens.of(context);
+    var tools = 0;
+    try {
+      tools = (await SettingsManager.instance.toolStates()).length;
+    } catch (_) {}
+    if (!mounted) return;
+    final roles = <({String role, String who, String state})>[
+      (
+        role: '主调度架构师',
+        who: _modelChipLabel,
+        state: _svc.isRunning ? '活跃' : '引擎未运行',
+      ),
+      (
+        role: '工具执行器',
+        who: '内置工具 ×$tools',
+        state: _svc.isRunning ? '就绪' : '—',
+      ),
+      (
+        role: '自检与安全探针',
+        who: _selfTestBarText ?? '未自检',
+        state: _svc.isRunning ? '就绪' : '—',
+      ),
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+              child: Text('智能体团队（$_teamRoleCount）',
+                  style: piTitle(t, size: 16, weight: FontWeight.w700)),
+            ),
+            ...roles.map((r) => ListTile(
+                  dense: true,
+                  leading: Icon(Icons.smart_toy_outlined, color: t.accent),
+                  title: Text(r.role, style: piText(t, size: 14, weight: FontWeight.w600)),
+                  subtitle: Text(r.who,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: piText(t, size: 12, mono: true, color: t.text2)),
+                  trailing: Text(r.state,
+                      style: piText(t, size: 11.5, color: _svc.isRunning ? t.ok : t.text3)),
+                )),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
+              child: Text(
+                '角色视图：数据来自本机真实状态（模型 / 内置工具 / 上次自检），非演示数据。'
+                '新增扩展或技能后，对应角色能力会随之变化。',
+                style: piText(t, size: 11.5, height: 1.5, color: t.text3),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _showSessionMenu() async {
     final overlayBox = Overlay.of(context).context.findRenderObject() as RenderBox?;
     final btn = _moreBtnKey.currentContext?.findRenderObject() as RenderBox?;

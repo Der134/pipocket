@@ -11,14 +11,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_version.dart';
 import 'engine_service.dart';
+import 'mcp_manager.dart';
 import 'providers.dart';
+import 'session_manager.dart';
 import 'settings_manager.dart';
 import 'shell_state.dart';
 import 'theme.dart';
+import 'ui/engine_page.dart' show engineSelfTestReceipt;
 import 'ui/mcp_page.dart';
 import 'ui/primitives.dart';
 import 'ui/providers_page.dart';
 import 'ui/theme_picker.dart';
+import 'ui/theme_signature.dart';
+import 'workspace_manager.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -64,7 +69,7 @@ class _SettingsPageState extends State<SettingsPage> {
     (id: 'queue', title: '消息队列', section: '', cnt: '2'),
     (id: 'context', title: '上下文与信任', section: '', cnt: '3'),
     (id: 'extensions', title: '扩展与技能', section: '扩展与生态', cnt: '5'),
-    (id: 'mcp', title: 'MCP 服务器', section: '', cnt: ''),
+    (id: 'mcp', title: 'MCP 协议生态', section: '', cnt: ''),
     (id: 'ext', title: '扩展（启动）', section: '', cnt: ''),
     (id: 'providers', title: '供应商凭证', section: '', cnt: ''),
     (id: 'network', title: '网络', section: '体验与系统', cnt: '6'),
@@ -82,7 +87,7 @@ class _SettingsPageState extends State<SettingsPage> {
     '消息队列': 'queue',
     '上下文与信任': 'context',
     '扩展与技能': 'extensions',
-    'MCP 服务器': 'mcp',
+    'MCP 协议生态': 'mcp',
     '扩展（重启引擎生效）': 'ext',
     '供应商凭证': 'providers',
     '网络': 'network',
@@ -95,6 +100,7 @@ class _SettingsPageState extends State<SettingsPage> {
     super.initState();
     _reload();
     _loadPiVersion(); // 「关于」里显示真实版本号（失败静默，不阻塞页面）
+    _loadSignatureFacts(); // 手机/竖屏顶部的主题签名模块（真实数据）
     // 跨 Tab 动作路由（错误卡 → 供应商/网络设置）：跳到对应分组。
     shellRequest.addListener(_onShellRequest);
     _onShellRequest();
@@ -132,6 +138,37 @@ class _SettingsPageState extends State<SettingsPage> {
           curve: const Cubic(0.2, 0, 0, 1),
           alignment: 0.02);
     }
+  }
+
+  /// 手机/竖屏顶部的**主题签名模块**用到的真实事实（见 ui/theme_signature.dart）。
+  PiFacts? _sigFacts;
+
+  /// 采集签名模块数据（引擎状态 / 工具数 / MCP / 会话数 / 上次自检）——全部真实值。
+  Future<void> _loadSignatureFacts() async {
+    try {
+      final tools = (await _settings.toolStates()).length;
+      final mcp = await McpManager.configuredCount();
+      var sessions = 0;
+      try {
+        final all = await SessionManager.instance.listSessions();
+        final cwd = await WorkspaceManager.instance.currentPath();
+        sessions = cwd == null ? all.length : all.where((s) => s['cwd'] == cwd).length;
+      } catch (_) {}
+      if (!mounted) return;
+      setState(() {
+        _sigFacts = (
+          piVersion: _piVersion ?? '—',
+          node: '26.4.0',
+          tools: tools,
+          mcpConfigured: mcp,
+          mcpActive: null,
+          selfTest: engineSelfTestReceipt.value,
+          running: _svc.isRunning,
+          sessions: sessions,
+          model: '',
+        );
+      });
+    } catch (_) {}
   }
 
   Future<void> _reload() async {
@@ -366,6 +403,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _piVersion = v['version'];
         _piVersionError = v['error'];
       });
+      await _loadSignatureFacts(); // 版本到位后刷新签名模块
     }
   }
 
@@ -770,8 +808,13 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     final t = PiTokens.of(context);
     final size = MediaQuery.sizeOf(context);
-    final twoPane = size.width >= 1000;
     final children = <Widget>[
+        // 设计稿（`*_phone_portrait_settings.png`）：手机/竖屏设置页顶部是**该主题的签名模块条**
+        // （Bento 的非对称 KPI / Vaporwave 的 Win95 标题栏 / Skeuo 的 VU 表头…），数据全部真实。
+        if (size.width < 1000 && _sigFacts != null) ...[
+          PiSignatureStrip(facts: _sigFacts!),
+          const SizedBox(height: 16),
+        ],
         _group('模型', [
           _valueRow(
             '默认供应商 / 模型',
@@ -1000,7 +1043,7 @@ class _SettingsPageState extends State<SettingsPage> {
               '安装来源目前仅支持 npm 包名与本地路径（git 系列因沙盒无 git 不可用，见 ISSUE-047）；'
               '输出面板展示的是 pi 的原始 stdout/stderr，失败时原文即诊断依据。'),
         ]),
-        _group('MCP 服务器', [
+        _group('MCP 协议生态', [
           _valueRow('MCP 服务器（pi 1.0.4 内建）', '管理 →',
               () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => const McpPage())),
@@ -1185,49 +1228,54 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         ),
     ];
+    // 设计稿（`bento_phone_portrait_settings.png`）：**手机竖屏同样是两级树**（左导航 + 右卡片）。
+    // 宽度决定导航列宽：平板 248 / 中屏 200 / 手机 128。
+    final navW = size.width >= 1000 ? 248.0 : (size.width >= 600 ? 200.0 : 128.0);
+    final narrowNav = navW < 200;
     // SingleChildScrollView（而非 ListView）：分组锚点需要全部构建，
     // ensureVisible 才能定位到视口外的分组（ListView 懒构建会让 context 为 null）。
     final list = SingleChildScrollView(
       controller: _scrollCtrl,
-      padding: EdgeInsets.all(twoPane ? 22 : (size.width < 400 ? 14 : 22)),
+      padding: EdgeInsets.all(narrowNav ? 12 : (size.width < 400 ? 14 : 22)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
       ),
     );
-    if (!twoPane) return list;
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Container(
-        width: 248,
-        margin: const EdgeInsets.only(left: 14, top: 14, bottom: 14),
+        width: navW,
+        margin: EdgeInsets.only(left: narrowNav ? 8 : 14, top: narrowNav ? 10 : 14, bottom: 14),
         decoration: BoxDecoration(
           color: t.bgSide,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: t.border),
         ),
-        child: _navColumn(t),
+        child: _navColumn(t, narrow: narrowNav),
       ),
       Expanded(child: list),
     ]);
   }
 
-  Widget _navColumn(PiTokens t) {
+  Widget _navColumn(PiTokens t, {bool narrow = false}) {
     return ListView(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: EdgeInsets.symmetric(vertical: narrow ? 6 : 10),
       children: [
         for (final g in _navGroups) ...[
           if (g.section.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 5),
+              padding: EdgeInsets.fromLTRB(narrow ? 8 : 14, narrow ? 9 : 12, 8, 4),
               child: Text(g.section,
-                  style: piText(t, size: 9.5, mono: true, color: t.text3)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: narrow ? 8.5 : 9.5, mono: true, color: t.text3)),
             ),
           InkWell(
             onTap: () => _jumpTo(g.id),
             borderRadius: BorderRadius.circular(10),
             child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              margin: EdgeInsets.symmetric(horizontal: narrow ? 4 : 8, vertical: 1),
+              padding: EdgeInsets.symmetric(horizontal: narrow ? 7 : 10, vertical: narrow ? 6 : 8),
               decoration: BoxDecoration(
                 color: _activeGroup == g.id ? t.listActiveBg : Colors.transparent,
                 borderRadius: BorderRadius.circular(10),
@@ -1239,8 +1287,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 Expanded(
                   child: Text(
                     g.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: piText(t,
-                        size: 12.5,
+                        size: narrow ? 10.5 : 12.5,
                         color: _activeGroup == g.id ? t.emphasisText : t.text2,
                         weight:
                             _activeGroup == g.id ? FontWeight.w600 : FontWeight.w400),
@@ -1249,7 +1299,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (g.cnt.isNotEmpty || g.id == 'providers')
                   Text(
                     g.id == 'providers' ? '$_configuredCount' : g.cnt,
-                    style: piText(t, size: 10, mono: true, color: t.text3),
+                    style: piText(t, size: narrow ? 8.5 : 10, mono: true, color: t.text3),
                   ),
               ]),
             ),

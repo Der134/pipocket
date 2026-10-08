@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import 'primitives.dart';
+import 'theme_signature.dart';
 
 /// 包住 App body：按主题画渐变画布与签名纹理（无渐变无纹理时零开销直通）。
 class PiThemeBackground extends StatelessWidget {
@@ -265,11 +266,15 @@ class PiThemeBoard extends StatelessWidget {
     super.key,
     required this.rows,
     this.title = '主题签名',
+    this.facts,
   });
 
   /// 真实数据行（如 pi 版本 / Node / 工具数 / 上次自检）。
   final List<(String, String)> rows;
   final String title;
+
+  /// 真实事实（传入后渲染该主题的**组件级签名模块**，见 theme_signature.dart）。
+  final PiFacts? facts;
 
   @override
   Widget build(BuildContext context) {
@@ -336,6 +341,10 @@ class PiThemeBoard extends StatelessWidget {
                 color: t.heroGradient == null ? t.text3 : Colors.white70),
           ),
         ]),
+        if (facts != null) ...[
+          const SizedBox(height: 10),
+          PiSignatureStrip(facts: facts!, dense: true),
+        ],
         if (rows.isNotEmpty) ...[
           const SizedBox(height: 8),
           Divider(height: 1, color: t.heroGradient == null ? t.border : Colors.white24),

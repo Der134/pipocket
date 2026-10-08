@@ -328,6 +328,32 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
 
   bool get _expanded => _expandedOverride ?? widget.running;
 
+  /// 设计稿（`00-MASTER-INDEX` §2.1 消息流）：MCP 工具卡形如 `⚡ [MCP] <server> · <tool>`。
+  /// pi 的原始工具名是 `mcp__<server>__<tool>`，直接原样渲染不可读 ⇒ 这里拆开呈现。
+  ({bool mcp, String server, String tool}) get _parsed {
+    final n = widget.toolName;
+    if (n.startsWith('mcp__')) {
+      final rest = n.substring(5);
+      final i = rest.indexOf('__');
+      if (i > 0) {
+        return (mcp: true, server: rest.substring(0, i), tool: rest.substring(i + 2));
+      }
+    }
+    return (mcp: false, server: '', tool: n);
+  }
+
+  /// 折叠态结果摘要（设计稿：卡片正文给一行执行结果，完整输出仍可展开）。
+  String? get _resultPreview {
+    final lines = widget.output
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return null;
+    final first = lines.first;
+    return first.length > 120 ? '${first.substring(0, 120)}…' : first;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -367,6 +393,7 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
     final t = PiTokens.of(context);
     final outLines = widget.output.isEmpty ? const <String>[] : widget.output.split('\n');
     final badge = _badge(t);
+    final p = _parsed;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
@@ -387,11 +414,16 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               child: Row(children: [
-                Icon(Icons.terminal, size: 15, color: t.text2),
+                Icon(p.mcp ? Icons.bolt : Icons.terminal,
+                    size: 15, color: p.mcp ? t.accent : t.text2),
                 const SizedBox(width: 9),
+                if (p.mcp) ...[
+                  PiBadge(label: 'MCP', fg: t.accent, bg: t.accentSoft, mono: false),
+                  const SizedBox(width: 6),
+                ],
                 Expanded(
                   child: Text(
-                    '${widget.toolName}  ·  ${widget.args}',
+                    p.mcp ? '${p.server} · ${p.tool}' : '${widget.toolName}  ·  ${widget.args}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: piText(t, size: widget.dense ? 11.5 : 12.5, mono: true, color: t.text),
@@ -402,6 +434,17 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
               ]),
             ),
           ),
+          // 折叠态结果摘要（设计稿 §2.1：工具卡正文带一行执行结果）。
+          if (!_expanded && _resultPreview != null) ...[
+            Container(height: 1, color: t.border),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              child: Text(_resultPreview!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 11.5, color: t.text2)),
+            ),
+          ],
           if (_expanded && outLines.isNotEmpty) ...[
             Container(height: 1, color: t.border),
             Container(
@@ -482,7 +525,9 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
         mono: false,
       );
     }
-    return PiBadge(label: '✓ ${widget.seconds ?? ''}'.trim(), fg: t.ok, bg: t.okSoft);
+    // 设计稿 §2.1：成功徽标为「耗时 ✓」（如 `1.7s ✓`）。
+    final secs = widget.seconds ?? _elapsed;
+    return PiBadge(label: '$secs ✓', fg: t.ok, bg: t.okSoft);
   }
 }
 
@@ -784,7 +829,8 @@ class PiChatTopBar extends StatelessWidget {
     this.countText,
     this.costText,
     this.contextText,
-    this.selfTestText,
+    this.teamCount,
+    this.onTeam,
   });
 
   final String title;
@@ -801,13 +847,15 @@ class PiChatTopBar extends StatelessWidget {
   final Key? menuAnchorKey;
   final bool busy;
 
-  /// 第 2 行右侧指标（会话条数 / 花费 / 上下文比例；来源与旧统计条同源）。
+  /// 第 2 行右侧指标（上下文比例 / 花费 / 会话条数；来源与旧统计条同源）。
+  /// 顺序与字形严格对齐设计稿（`00-MASTER-INDEX` §2.1 第 2 行：`0% · $0 · 0 条`）。
   final String? countText;
   final String? costText;
   final String? contextText;
 
-  /// 跨页同源的自检回执（ISSUE-072 F3；截断显示，完整值在引擎页）。
-  final String? selfTestText;
+  /// 设计稿 §2.1 第 1 行：`👥 智能体团队 (N)` 交互按键（N = 协作角色数，数据真实）。
+  final int? teamCount;
+  final VoidCallback? onTeam;
 
   @override
   Widget build(BuildContext context) {
@@ -851,23 +899,35 @@ class PiChatTopBar extends StatelessWidget {
               applyScale: false),
         ),
       ),
-      if (cwd != null && cwd!.isNotEmpty && !metrics.compact) ...[
-        const SizedBox(width: 10),
+      // 设计稿第 1 行左侧：会话名 + 工作区路径（手机窄屏同样保留，仅缩字号/限宽）。
+      if (cwd != null && cwd!.isNotEmpty) ...[
+        const SizedBox(width: 8),
         Flexible(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 230),
+            constraints: BoxConstraints(maxWidth: metrics.compact ? 120 : 230),
             child: Text(
               cwd!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: piText(t, size: 10.5, mono: true, color: t.text3),
+              style: piText(t, size: metrics.compact ? 9 : 10.5, mono: true, color: t.text3),
             ),
           ),
         ),
       ],
     ]);
 
+    // 设计稿第 1 行右侧（从最右到左）：⋮ 更多 ← 📋 复制 ← 👥 智能体团队 (N)。
     final actions = Row(mainAxisSize: MainAxisSize.min, children: [
+      if (onTeam != null) ...[
+        PiChip(
+          label: metrics.compact ? '团队 ${teamCount ?? 0}' : '智能体团队 ${teamCount ?? 0}',
+          height: metrics.chipHeight,
+          fontSize: metrics.chipFont,
+          onTap: onTeam,
+          leading: Icon(Icons.groups_outlined, size: metrics.compact ? 11 : 13, color: t.text2),
+        ),
+        const SizedBox(width: 6),
+      ],
       PiIconButton(
         icon: Icons.content_copy_outlined,
         tooltip: '复制最后回复',
@@ -885,11 +945,11 @@ class PiChatTopBar extends StatelessWidget {
       ),
     ]);
 
+    // 设计稿顺序：上下文比例 → 花费 → 条数（`0% · $0 · 0 条`）。
     final String metricText = <String>[
-      ?countText,
+      ?contextText,
       ?costText,
-      if (contextText != null) '上下文 $contextText',
-      if (selfTestText != null && !metrics.compact) selfTestText!,
+      ?countText,
     ].join(' · ');
 
     return Container(
