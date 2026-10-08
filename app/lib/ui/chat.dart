@@ -84,14 +84,18 @@ class PiMetrics {
         return const PiMetrics(
           bodySize: 14.5, bodyHeight: 1.7, codeSize: 12, codeHeight: 1.75,
           msgGap: 16, msgPadH: 24, msgPadV: 18, bubbleMax: .78,
-          chipHeight: 25, chipFont: 11.5, topPadV: 10, inputMinH: 52,
+          // 逐套比对（2026-10-08 第三轮，05 起）：稿 `*_tablet_wide_4pane.png` 的模型键
+          // 实测高 **21dp**（原 25dp 偏大 19%）；键内字号保持 11.5（稿 ink ≈11dp，1.0 基线下吻合）。
+          // 页头位置：稿首行 ink 起于 18dp、两行 ink 间距 16dp；真机实测 26.6 / 22.8
+          // ⇒ topPadV 10→5 收敛。
+          chipHeight: 21, chipFont: 11.5, topPadV: 5, inputMinH: 52,
           inputFont: 14.5, msgMaxWidth: 700, compact: false,
         );
       case PiDensity.wide:
         return const PiMetrics(
           bodySize: 14.5, bodyHeight: 1.7, codeSize: 12, codeHeight: 1.75,
           msgGap: 16, msgPadH: 24, msgPadV: 18, bubbleMax: .78,
-          chipHeight: 25, chipFont: 11.5, topPadV: 10, inputMinH: 52,
+          chipHeight: 21, chipFont: 11.5, topPadV: 5, inputMinH: 52,
           inputFont: 14.5, msgMaxWidth: 700, compact: false,
         );
     }
@@ -965,6 +969,9 @@ class PiChatTopBar extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: piTitle(t,
+              // ⚠️ 口径（2026-10-08 复核）：本机系统 `font_scale = 1.25` 会把所有文字放大 25%，
+              // 与设计稿（按 1.0 出图）不可比；**比对基线统一为 font_scale 1.0**。
+              // 稿页头会话名 ink 16.0dp ⇒ 字号 ≈ 16.0/0.89 ≈ 18dp，原 16.5dp 正确（曾误改 14.5 已回退）。
               size: metrics.compact ? 13.5 : 16.5,
               weight: FontWeight.w700,
               color: t.text,
@@ -1055,10 +1062,11 @@ class PiChatTopBar extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.border))),
-      padding: EdgeInsets.symmetric(
-        horizontal: metrics.msgPadH,
-        vertical: metrics.topPadV,
-      ),
+      // 页头左右内边距：稿实测**左 ≈16dp / 右 ≈10dp**（模型键左端 361dp、指标右端 965dp，
+      // 聊天栏 345..975dp）；用 msgPadH(24) 会让三项指标离右框 22dp（稿 10dp）——用户
+      // 2026-10-08 指正「上下文/金额/条数应紧贴右框」⇒ 页头单独收到 14dp。
+      padding: EdgeInsets.fromLTRB(metrics.msgPadH - 10, metrics.topPadV,
+          metrics.msgPadH - 10, metrics.topPadV),
       // 竖屏/平板（原型 A/B 版）：第 1 行标题 + 操作，第 2 行 chips + 指标。
       // 横屏 compact（规格 §5）：标题 + chips + 按钮同行，chips 仍受限可收缩。
       child: metrics.compact
@@ -1078,10 +1086,14 @@ class PiChatTopBar extends StatelessWidget {
                 const SizedBox(width: 8),
                 actions,
               ]),
-              const SizedBox(height: 7),
+              // 两行间距：稿 ink 间距 16dp，真机原 7dp 间距实测 22.8dp ⇒ 收到 3dp。
+              const SizedBox(height: 3),
               Row(children: [
                 // 一行化时两组**等分**（原先 2:3 会让模型键只剩 66dp 被截断，而中间白空 58dp）。
-                Flexible(flex: metricsOneLine ? 3 : 3, child: chips),
+                // 逐套比对（05 起）：稿的模型键是**完整** `● deepseek · deepseek-v4-pro ▾`（≈200dp），
+                // 3:3 等分只给 chips 组 ≈287dp，扣掉思考键 85dp 后模型键只剩 ≈202dp ⇒ 仍省略。
+                // 改为 chips 4 : 指标 3（平板 4 栏实测：chips ≈328dp，模型键 220dp 可容全文）。
+                Flexible(flex: metricsOneLine ? 4 : 3, child: chips),
                 if (chipsMetrics && metricChips.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   Flexible(

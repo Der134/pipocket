@@ -168,19 +168,25 @@ class PiChip extends StatelessWidget {
                 children: [
                   if (leading != null) ...[leading!, const SizedBox(width: 5)],
                   Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: piText(
-                        t,
-                        size: fontSize,
-                        mono: mono,
-                        color: fg ??
-                            (accentText
-                                ? t.accentStrong
-                                : (selected ? t.text : t.text2)),
-                        weight: (fg != null || accentText) ? FontWeight.w600 : FontWeight.w400,
+                    // 「逐个文字」优先：放不下时**缩放字号**，不用省略号丢字
+                    // （用户 2026-10-08：长 provider 如 `opencode-go · deepseek-v4-pro` 被截成 `…`）。
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: piText(
+                          t,
+                          size: fontSize,
+                          mono: mono,
+                          color: fg ??
+                              (accentText
+                                  ? t.accentStrong
+                                  : (selected ? t.text : t.text2)),
+                          weight: (fg != null || accentText) ? FontWeight.w600 : FontWeight.w400,
+                        ),
                       ),
                     ),
                   ),

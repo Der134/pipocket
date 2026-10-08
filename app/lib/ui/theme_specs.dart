@@ -413,6 +413,11 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     warn: 0xFFFF9F1C,
     error: 0xFFFF5757,
     errorSoft: 0xFFFFD9D9,
+
+    // 引擎日志 / 代码块底色（**逐套按稿采样**：`renders/neubrutalism_tablet_wide_engine.png`
+    // y≈590–610 的实底横条）——此前的浅色兜底 #262624 是深色，与稿不符。
+    codeBg: 0xFFFFDE59,
+    codeHead: 0xFFF5CE3F,
     border: 0xFF000000,
     borderStrong: 0xFF000000,
     borderWidth: 3,
@@ -549,6 +554,11 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     warn: 0xFFF59E0B,
     error: 0xFFEF4444,
     errorSoft: 0xFFFDE8E8,
+
+    // 引擎日志 / 代码块底色（**逐套按稿采样**：`renders/dimensional_tablet_wide_engine.png`
+    // y≈590–610 的实底横条）——此前的浅色兜底 #262624 是深色，与稿不符。
+    codeBg: 0xFF2563EB,
+    codeHead: 0xFF1D4ED8,
     border: 0x0F000000,
     borderStrong: 0x1F0F172A,
     radiusCard: 16,
@@ -598,6 +608,11 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     warn: 0xFFD97706,
     error: 0xFFEF4444,
     errorSoft: 0xFFFDE8E8,
+
+    // 引擎日志 / 代码块底色（**逐套按稿采样**：`renders/softui_tablet_wide_engine.png`
+    // y≈590–610 的实底横条）——此前的浅色兜底 #262624 是深色，与稿不符。
+    codeBg: 0xFFD7E3FC,
+    codeHead: 0xFFC3D3F7,
     border: 0xA6FFFFFF,
     borderStrong: 0xCCFFFFFF,
     radiusCard: 18,
@@ -692,6 +707,11 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     warn: 0xFFF59E0B,
     error: 0xFFEF4444,
     errorSoft: 0xFFFDE8E8,
+
+    // 引擎日志 / 代码块底色（**逐套按稿采样**：`renders/hero_tablet_wide_engine.png`
+    // y≈590–610 的实底横条）——此前的浅色兜底 #262624 是深色，与稿不符。
+    codeBg: 0xFF1D3884,
+    codeHead: 0xFF14224A,
     border: 0xFFE2E8F0,
     borderStrong: 0xFFCBD5E1,
     radiusCard: 18,
@@ -734,6 +754,11 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     warn: 0xFFF59E0B,
     error: 0xFFDC2626,
     errorSoft: 0xFFFDE8E8,
+
+    // 引擎日志 / 代码块底色（**逐套按稿采样**：`renders/feature_tablet_wide_engine.png`
+    // y≈590–610 的实底横条）——此前的浅色兜底 #262624 是深色，与稿不符。
+    codeBg: 0xFFFEF3C7,
+    codeHead: 0xFFFCE9A8,
     border: 0x12000000,
     borderStrong: 0x1F000000,
     borderWidth: 1.5,
@@ -831,6 +856,11 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     warn: 0xFFD97706,
     error: 0xFFDC2626,
     errorSoft: 0xFFFEE2E2,
+
+    // 引擎日志 / 代码块底色（**逐套按稿采样**：`renders/executive_tablet_wide_engine.png`
+    // y≈590–610 的实底横条）——此前的浅色兜底 #262624 是深色，与稿不符。
+    codeBg: 0xFFF1F5F9,
+    codeHead: 0xFFE2E8F0,
     border: 0xFFE2E8F0,
     borderStrong: 0xFFCBD5E1,
     radiusCard: 12,
@@ -988,8 +1018,8 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     alt1: 0xFF4361EE,
     alt2: 0xFFFFD166,
     alt3: 0xFF06D6A0,
-    codeBg: 0xFF1F1F1F,
-    codeHead: 0xFF000000,
+    codeBg: 0xFFFFD166,
+    codeHead: 0xFFF5C24A,
     inlineCode: 0xFFFFD166,
     syntax: PiSyntaxPreset.vsDark,
     fontLabel: 'Righteous / Futura Bold',

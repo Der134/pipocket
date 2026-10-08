@@ -639,6 +639,9 @@ class PiSignatureStrip extends StatelessWidget {
           cellRadius: t.cardRadius,
           cellBorderW: 0,
           cellShadow: t.shadow,
+          // 稿（`dimensional_tablet_wide_engine.png`）三张白卡内文字**居中**
+          // （用户 2026-10-08 指正：标签/值/副行都居中）。
+          center: true,
           icons: true,
           gap: 8,
         );
@@ -1073,12 +1076,19 @@ class PiSignatureStrip extends StatelessWidget {
         border: Border.all(color: t.text.withValues(alpha: .85), width: .8),
       ),
       child: Row(children: [
+        // 字距必须**按字号等比**：`spec.titleLetterSpacing` 是给 72–96pt 巨排定的（05 = -2.5），
+        // 直接套到 26dp 会把字形挤成一团（用户 2026-10-08 实测：`132ms` 已看不清）。
         Text(tel[0].$2,
+            maxLines: 1,
+            softWrap: false,
             style: piTitle(t,
-                size: narrow ? 16 : 26,
-                weight: FontWeight.w800,
-                color: t.text,
-                applyScale: false)),
+                    size: narrow ? 16 : 26,
+                    weight: FontWeight.w800,
+                    color: t.text,
+                    applyScale: false)
+                .copyWith(
+                    letterSpacing:
+                        (t.spec.titleLetterSpacing ?? 0) * ((narrow ? 16 : 26) / 72))),
         SizedBox(width: narrow ? 8 : 16),
         Expanded(
           child: Column(

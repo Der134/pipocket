@@ -830,13 +830,18 @@ class _EnginePageState extends State<EnginePage> {
 
   /// 日志行着色（设计 D.2）：时间戳三级灰；ok 绿 / warn amber / error 红。
   TextSpan _logSpan(PiTokens t, String line) {
-    final base = piText(t, size: 10.5, mono: true, height: 1.9, color: t.text2);
+    // 底色可能是彩色实底（如 07 强调蓝 / 04·16 黄）：文字按 **codeBg 亮度**自适应，
+    // 否则深底 + 深字不可读（用户 2026-10-08 报 07「色彩很多地方不对」的连带面）。
+    final onDark = t.codeBg.computeLuminance() < 0.5;
+    final cMain = onDark ? Colors.white : t.text2;
+    final cDim = onDark ? Colors.white70 : t.text3;
+    final base = piText(t, size: 10.5, mono: true, height: 1.9, color: cMain);
     final spans = <TextSpan>[];
     var rest = line;
     final ts = RegExp(r'^(\d{2}:\d{2}:\d{2})\s').firstMatch(line);
     if (ts != null) {
       spans.add(TextSpan(
-          text: '${ts.group(1)} ', style: base.copyWith(color: t.text3)));
+          text: '${ts.group(1)} ', style: base.copyWith(color: cDim)));
       rest = line.substring(ts.end);
     }
     final re = RegExp(r'\b(ok|OK)\b|\b(warn|WARN)\b|\b(error|ERROR|failed|Failed)\b');
@@ -894,7 +899,10 @@ class _EnginePageState extends State<EnginePage> {
                 if (lines.isEmpty)
                   Text('（暂无日志）',
                       style: piText(t,
-                          size: 10.5, mono: true, height: 1.9, color: t.text3))
+                          size: 10.5, mono: true, height: 1.9,
+                          color: t.codeBg.computeLuminance() < 0.5
+                              ? Colors.white70
+                              : t.text3))
                 else
                   for (final line in lines)
                     GestureDetector(
