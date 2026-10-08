@@ -2765,3 +2765,31 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 
 
 
+
+
+---
+
+## phase-94（2026-10-08）— PiPoC 方案像素级对齐（v1.1.20 / 132）
+
+用户要求像素级复刻并以 PiPoC 为样例批注，本轮按 `renders/pipoc_*.png` 逐条整改：
+
+1. **官方方案专属签名形态 `telemetry`**：`theme_signature.dart` 新增遥测三格条
+   （标题行 `<方案名> 遥测` + 右上 `N 智能体活跃`；三格 RPC 延迟 / APP 内存 / MCP 生态），
+   `pipoc`/`pipog` 由 chapter/mono 改映射到 `telemetry`。数值**真实测量**：
+   `EngineViewModel.rpcMs`（`rpc()` 往返 Stopwatch）、`rssMb`（`ProcessInfo.currentRss`）、
+   MCP 活跃/配置数；设置页在同一次 `_loadSignatureFacts` 里测 `get_state` 往返。
+2. **芯片**：`MCP 服务 ×N`（引擎页）/`MCP 节点 ×N`（引擎栏）改强调色实底 + 白字，为 0 不渲染；
+   `信任已开启` 移到卡片标题行右侧。
+3. **运行时行**：`maxLines:1 + softWrap:false + 值右对齐`（修折行）。
+4. **输入区贴底**：底边距 14→4，回底入口移到输入框上方。
+5. **头部/rail**：团队胶囊 + 强调色方块徽标（`file_copy_outlined` 复制图标）；rail 图标圆角方块容器。
+6. **设置导航**：`MCP 协议生态` 加 `NEW` 徽标 + `(1.0.4)` 副行。
+
+- 交付：v1.1.19/131 为中间构建（产物删除），最终 **v1.1.20/132**，两机已安装。
+- 闸门：analyze 0；逻辑测试 27/27。
+- 口径：演示遥测不落实现（D20）——RPC 延迟/内存/MCP 显示真实值（388–849ms / 354–358MB / —）。
+
+### 关联
+
+- 交付：`releases/VERSIONS-v1.1.20.md`；验收：`docs/acceptance.md` §19；决策：根 `DECISIONS.md` D20
+- 证据：`_scratch/pixel-2026-10-08/`（`compare_chat.png`、`cmp_engine.png`、`03_top.png`）
