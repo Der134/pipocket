@@ -2713,6 +2713,54 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - 证据：`_scratch/signature-sweep/README.md`（含 18 形态对照表与拼图清单）
 - 验收：`docs/acceptance.md` §17；待办：根 `TODO.md` A13（第三期：220 张渲染图逐张 + OAuth）
 
+---
+
+## phase-93（2026-10-08）— 用户实测四类 UI 问题修复（v1.1.18 / 130）
+
+用户带批注截图（v1.1.12，仅用于指明区域）反馈四类问题，逐条落地：
+
+### 1. 底边被系统导航条遮挡（红圈）——**根因级修复**
+
+`main.dart` 的 body 是 `SafeArea(top: true, bottom: false, ...)`：页面内容一直画到系统导航条下方，
+又没有任何 `viewPadding.bottom` 补偿 ⇒ 平板三键导航条压住最后一排按钮（聊天右栏的「停止引擎」、
+引擎页/设置页底部），且滚不到底。修复：**背景仍全屏铺满，页面内容让出 `MediaQuery.viewPadding.bottom`**。
+验证：`_scratch/ui-fix-2026-10-08/04_pane_bottom.png`（四按钮全在导航条上方可点）、`02_bottom_s.png`（引擎页底）。
+
+### 2. 当前会话缺少设计稿同款突出显示（黄圈）
+
+对照 `bento_tablet_wide_4pane.png` 的会话栏裁切（`render_sessions.png`）：设计为**卡片** +
+当前项**左侧强调条** + 主题高亮底 + 卡片内「工作区 · <cwd>」行。
+实现：会话由透明行改卡片；当前项 = `dark ? bgBubble : accentSoft` 底 + 强调描边 1.4 + **左侧 5px 强调条**
+（`Stack` + `Positioned`，避开「无界高度里用 `CrossAxisAlignment.stretch`」的 L24 陷阱）+ 加粗标题 + 工作区行。
+验证：`05_crop.png` / `07_crop.png`。
+
+### 3. 聊天页引擎栏「完全错误」（绿圈）
+
+对照 `render_enginepane.png`：设计为「运行时 / 已加载(`MCP 节点 ×N`) / 工作区 / **主题签名条** / 四按钮」。
+用户截图（v1.1.12）里的**主题身份板**（PiPoC 暖白典雅 + 色板 + pi版本/Node/工具/上次自检）**已于 v1.1.15 删除**；
+本版真机复核现网结构与设计一致（`01_chat_s.png`、`04_pane_bottom.png`）。
+
+### 4. 表头数据条（引擎页 + 设置页）
+
+引擎页 v1.1.15 已有；本版把设置页签名条从「仅手机（宽度<1000）」放开到**所有宽度**。
+验证：`08_top_s.png`（平板设置页顶 = PiPoC 章节条 + 会话 5）。
+
+### 5. 紫圈（图标未按主题深色处理）——**未复现，回问用户**
+
+顶栏图标走 `PiIconButton` → `PiTokens.text2`（主题感知）；浅色 PiPoC 与深色 PiPoG 实测对比正常
+（`09_header.png`：白标题 + 浅灰图标）。**不猜、不假装修好** ⇒ 登记 TODO A14，请用户在 v1.1.18 截图上指认。
+
+### 版本与闸门
+
+- v1.1.17/129 为中间构建（会话配色继续调整后即被取代，产物删除），最终 **v1.1.18/130**
+  （pipoc 72,176,630 B sha256 `c38110a2…25fb`；pipog 72,164,758 B sha256 `22b3cd26…f3bb`），两机已安装。
+- `dart analyze` 0 问题；逻辑测试 27/27。
+
+### 关联
+
+- 交付：`releases/VERSIONS-v1.1.18.md`；验收：`docs/acceptance.md` §18；待办：根 `TODO.md` A14
+- 证据：`_scratch/ui-fix-2026-10-08/`（含设计稿裁切 `render_sessions.png` / `render_enginepane.png`）
+
 
 
 

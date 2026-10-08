@@ -259,49 +259,73 @@ class _SessionBrowserState extends State<SessionBrowser> {
     final file = s['file'] as String? ?? '';
     final active = current != null && file == current;
     final mtime = s['mtime'] as DateTime?;
+    final cwd = (s['cwd'] as String? ?? '').trim();
     return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Material(
-        color: active ? t.listActiveBg : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => _continue(s),
-          onLongPress: () => _showMenu(s),
-          child: Container(
-            decoration: active
-                ? BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    border: t.listActiveBorder,
-                    boxShadow: t.listActiveShadow.isEmpty ? null : t.listActiveShadow,
-                  )
-                : null,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text.rich(
-                _highlight(
-                  t,
-                  s['title'] as String? ?? '（无标题）',
-                  piText(t, size: 13, weight: FontWeight.w500, color: t.text),
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Container(
+        // 设计稿（`*_tablet_wide_4pane.png` 会话栏）：每个会话是一张**卡片**，
+        // 当前会话额外带**左侧强调条** + 主题高亮底，并把「工作区 · <cwd>」行放进卡片内。
+        decoration: BoxDecoration(
+          // `listActiveBg` 在浅色主题里等于普通卡底色（看不出选中）——按设计稿改用**主题软强调底**，
+          // 与左侧 5px 强调条、强调描边一起构成「当前会话」的突出显示。
+          color: active ? (t.dark ? t.bgBubble : t.accentSoft) : t.bgRaised,
+          borderRadius: BorderRadius.circular(t.cardRadius),
+          border: Border.all(color: active ? t.accent : t.border, width: active ? 1.4 : 1),
+          boxShadow: active || t.shadow.isEmpty ? null : t.shadow,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _continue(s),
+            onLongPress: () => _showMenu(s),
+            child: Stack(children: [
+              if (active)
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: Container(width: 5, color: t.accent),
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 2),
-              FutureBuilder<SessionStats>(
-                future: _statsFor(file),
-                builder: (context, snap) {
-                  final stats = snap.data;
-                  final meta = [
-                    if (mtime != null) _timeLabel(mtime),
-                    if (stats != null) '${stats.totalMessages} 条',
-                    if (stats != null) formatCost(stats),
-                  ].join(' · ');
-                  return Text(
-                    meta.isEmpty ? '…' : meta,
-                    style: piText(t, size: 11, color: t.text2),
-                  );
-                },
+              Padding(
+                padding: EdgeInsets.fromLTRB(active ? 13 : 10, 8, 10, 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text.rich(
+                    _highlight(
+                      t,
+                      s['title'] as String? ?? '（无标题）',
+                      piText(t,
+                          size: 13,
+                          weight: active ? FontWeight.w700 : FontWeight.w500,
+                          color: t.text),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  FutureBuilder<SessionStats>(
+                    future: _statsFor(file),
+                    builder: (context, snap) {
+                      final stats = snap.data;
+                      final meta = [
+                        if (mtime != null) _timeLabel(mtime),
+                        if (stats != null) '${stats.totalMessages} 条',
+                        if (stats != null) formatCost(stats),
+                      ].join(' · ');
+                      return Text(
+                        meta.isEmpty ? '…' : meta,
+                        style: piText(t, size: 11, color: t.text2),
+                      );
+                    },
+                  ),
+                  if (active && cwd.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text('工作区 · $cwd',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: piText(t, size: 10.5, mono: true, color: t.text3)),
+                  ],
+                ]),
               ),
             ]),
           ),

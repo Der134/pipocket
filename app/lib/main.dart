@@ -188,7 +188,19 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           // ColorOS 横屏不触发 Scaffold 的 IME 缩放（实测输入区被键盘盖住）：
           // 关闭全局缩放，由聊天页底部自己消费 viewInsets（见 chat_page）。
           resizeToAvoidBottomInset: false,
-          body: SafeArea(top: true, bottom: false, child: PiThemeBackground(child: body)),
+          body: SafeArea(
+            top: true,
+            bottom: false,
+            child: PiThemeBackground(
+              // 用户实测（2026-10-08）：平板三键导航条会**盖住页面底部最后一排按钮**
+              // （「停止引擎 / 导出 HTML / 诊断包」点不到、也拖不到底）。
+              // 背景仍铺满全屏，但**页面内容**必须让出系统导航条高度。
+              child: Padding(
+                padding: EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom),
+                child: body,
+              ),
+            ),
+          ),
         ),
       ),
     );

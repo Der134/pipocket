@@ -402,3 +402,17 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 3 | 真机数据仍为真实运行态 | ✅ | 各截图中 `pi 1.0.4`、`工具 ×8`、`MCP ×0`、`会话 6` 与引擎页一致（无编造遥测） |
 | 4 | 装置状态恢复 | ✅ | 手机恢复 21 PiPoC（`restore_phone_crop.png`）；**平板恢复 21 PiPoC**（`t_theme_check_crop.png`：引擎页 `CHAPTER 01 · RUNTIME` 条 + 暖白配色）；两机坐标已重新标定（见 `_scratch/signature-sweep/README.md`） |
 | 5 | 未覆盖（如实） | ⚠️ | 220 张渲染图仍只走查 bento 全套 + 13/17 四栏抽样；OAuth 真实端点未验（TODO A13 第三期） |
+
+## 18. v1.1.18 用户实测四类 UI 问题修复（phase-93，2026-10-08）
+
+> 用户带批注截图（基于 v1.1.12，仅用于指明问题区域）反馈四类问题 + 一项表头要求。
+> 交付件：`releases/pipoc|pipog-v1.1.18-arm64-release.apk`；证据目录 `_scratch/ui-fix-2026-10-08/`。
+
+| # | 反馈 | 处理 | 真机验证 |
+|---|------|------|----------|
+| 1 | **红圈**：底部「停止引擎」被平板导航条彻底挡住、拖不到底 | 根因 = `SafeArea(bottom:false)` 且无 `viewPadding.bottom` 补偿；改为**背景铺满、内容让位** | ✅ `04_pane_bottom.png`（四按钮全在导航条上方）、`02_bottom_s.png`（引擎页底）、设置页底同样可达 |
+| 2 | **黄圈**：当前对话缺少设计稿同款突出显示 | 会话改**卡片**；当前项 = 软强调底 + 强调描边 + **左侧 5px 强调条** + 加粗标题 + 卡片内工作区行（对照 `render_sessions.png`） | ✅ `05_crop.png`（`hi` 当前会话）、`07_crop.png` |
+| 3 | **绿圈**：聊天页该区域「完全错误」 | 对照 `render_enginepane.png`：运行时 / 已加载(`MCP 节点 ×N`) / 工作区 / **签名条** / 四按钮；v1.1.12 的身份板已于 v1.1.15 删除 | ✅ `01_chat_s.png` + `04_pane_bottom.png` |
+| 4 | **表头**：引擎页与设置页应有主题化数据表头 | 引擎页 v1.1.15 已有；设置页签名条放开到**所有宽度** | ✅ `08_top_s.png`（平板设置页顶 = 章节条 + 会话 5）、`06_top_s.png`（手机/平板） |
+| 5 | **紫圈**：图标「未按当前主题深色处理」 | 顶栏图标走 `PiIconButton → PiTokens.text2`（主题感知）；浅色/深色实测均可读 ⇒ **未复现**，回问用户（TODO A14） | ⚠️ `09_header.png`（PiPoG 深色可读）、`06_top_s.png`（PiPoC 浅色可读） |
+| 6 | 闸门 | — | ✅ `dart analyze` 0；逻辑测试 27/27；双 flavor 构建 + 覆盖 `releases/`（versionCode 130）；两机安装 |

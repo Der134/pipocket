@@ -820,9 +820,10 @@ class _SettingsPageState extends State<SettingsPage> {
     final t = PiTokens.of(context);
     final size = MediaQuery.sizeOf(context);
     final children = <Widget>[
-        // 设计稿（`*_phone_portrait_settings.png`）：手机/竖屏设置页顶部是**该主题的签名模块条**
-        // （Bento 的非对称 KPI / Vaporwave 的 Win95 标题栏 / Skeuo 的 VU 表头…），数据全部真实。
-        if (size.width < 1000 && _sigFacts != null) ...[
+        // 设计稿（`*_phone_portrait_settings.png` / `*_tablet_portrait.png`）：设置页顶部是
+        // **该主题的签名模块条**（Bento 非对称 KPI / Vaporwave 的 Win95 标题栏 / Skeuo 的 VU 表头…），
+        // 数据全部真实；手机与平板都显示（组件内部按可用宽度自适应）。
+        if (_sigFacts != null) ...[
           PiSignatureStrip(facts: _sigFacts!),
           const SizedBox(height: 16),
         ],
