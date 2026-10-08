@@ -55,7 +55,7 @@ enum PiSignatureKind {
 
 const Map<String, PiSignatureKind> piSignatureByTheme = <String, PiSignatureKind>{
   'bento': PiSignatureKind.telemetry,
-  'swiss': PiSignatureKind.swiss,
+  'swiss': PiSignatureKind.telemetry,
   'glass': PiSignatureKind.glass,
   'neubrutalism': PiSignatureKind.brutal,
   'exaggerated': PiSignatureKind.giant,
@@ -267,6 +267,8 @@ class PiSignatureStrip extends StatelessWidget {
   String _telemetryTitle(PiTokens t) {
     final id = t.spec.id;
     if (id == 'bento') return 'RPC 管道遥测';
+    // swiss（02）：稿为全大写 `SWISS TELEMETRY`（`swiss_tablet_wide_engine.png` 顶部）。
+    if (id == 'swiss') return 'SWISS TELEMETRY';
     return '${t.spec.nameZh.split(' ').first} 遥测';
   }
 
