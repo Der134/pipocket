@@ -197,6 +197,17 @@ class _ChatPageState extends State<ChatPage>
     return '未配置模型';
   }
 
+  /// 手机窄屏（360dp）用**短模型名**：`deepseek/deepseek-v4-pro` → `v4-pro`。
+  /// 用户硬要求五项同行且都要看得见 ⇒ 窄屏必须短写（设计稿手机版同样是 short form）。
+  String get _modelChipLabelShort {
+    final src = _modelUnknown
+        ? (_modelFallback.isNotEmpty ? _modelFallback : '未配置模型')
+        : _modelId;
+    final seg = src.split('/').last.split('-');
+    if (seg.length >= 2) return seg.sublist(seg.length - 2).join('-');
+    return src;
+  }
+
   /// 用户消息回显抑制（ISSUE-012）在 [ChatReducer.pendingUserEcho] 里
   /// （ISSUE-033 起随状态机走）：本地已渲染的消息在 message_start 回显时跳过；
   /// 流式中 steer/followUp 排队的消息则在回显时正式吸收进列表。
@@ -1357,11 +1368,11 @@ class _ChatPageState extends State<ChatPage>
           title: _sessionTitle,
           // 设计稿 §2.1 第 1 行：工作区路径在手机窄屏同样保留（仅缩字号/限宽）。
           cwd: _cwdLabel,
-          modelLabel: _modelChipLabel,
+          modelLabel: isPhone ? _modelChipLabelShort : _modelChipLabel,
           modelOnline: !_modelUnknown && _svc.isRunning,
           thinkingLabel: '思考 $_thinkingLabel',
           busy: _streaming,
-          countText: _countText,
+          countText: isPhone ? _countText.replaceAll(' ', '') : _countText,
           costText: _costText,
           contextText: _ctxPercent == null ? '—' : '${(_ctxPercent! * 100).round()}%',
           teamCount: _teamRoleCount,
@@ -1370,7 +1381,9 @@ class _ChatPageState extends State<ChatPage>
           // 模型键限宽（手机 104 / 平板 150），三个指标一律紧凑胶囊。
           chipsMetrics: true,
           metricsOneLine: true,
-          modelMaxWidth: isPhone ? 104 : 150,
+          // 手机窄屏：模型键短名 + 指标键短标签（`0%` / `$0.00` / `0 条`），保证五项同行且都看得见。
+          shortMetricLabels: isPhone,
+          modelMaxWidth: isPhone ? 128 : 150,
           contextChipKey: _ctxChipKey,
           costChipKey: _costChipKey,
           onContextTap: () => _showStatsBubble('上下文统计', _ctxChipKey),

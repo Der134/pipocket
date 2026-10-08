@@ -864,6 +864,7 @@ class PiChatTopBar extends StatelessWidget {
     this.onTeam,
     this.chipsMetrics = false,
     this.metricsOneLine = false,
+    this.shortMetricLabels = false,
     this.modelMaxWidth,
     this.onContextTap,
     this.onCostTap,
@@ -906,6 +907,9 @@ class PiChatTopBar extends StatelessWidget {
   /// 模型键最大宽度（用户要求「限制 AI 模型更换按钮长度」，避免把同行其余四项挤下去）。
   final double? modelMaxWidth;
 
+  /// 窄屏短标签（手机 360dp）：上下文键只写 `0%`（不写「上下文」前缀）；其余已是短形式。
+  final bool shortMetricLabels;
+
   /// 点上下文/金额胶囊 → 弹出完整统计气泡（真实数据，见 chat_page `_showStatsBubble`）。
   final VoidCallback? onContextTap;
   final VoidCallback? onCostTap;
@@ -933,7 +937,9 @@ class PiChatTopBar extends StatelessWidget {
             size: 6,
             pulse: busy && modelOnline,
           ),
-          trailing: Icon(Icons.expand_more, size: 13, color: t.btnText),
+          trailing: shortMetricLabels
+              ? null
+              : Icon(Icons.expand_more, size: 13, color: t.btnText),
         ),
       ),
       const SizedBox(width: 7),
@@ -945,7 +951,10 @@ class PiChatTopBar extends StatelessWidget {
         // 思考档位键 = 主题暖色实底 + 深色字（稿中 `思考关` 即 accentSoft 底 + 深字）。
         bg: t.accentSoft,
         fg: t.emphasisText,
-        trailing: Icon(Icons.expand_more, size: 13, color: t.emphasisText),
+        // 窄屏省掉下拉箭头（每个约 18dp），保证五项同行且标签都看得见。
+        trailing: shortMetricLabels
+            ? null
+            : Icon(Icons.expand_more, size: 13, color: t.emphasisText),
       ),
     ]);
 
@@ -1018,7 +1027,7 @@ class PiChatTopBar extends StatelessWidget {
       if (contextText != null)
         PiChip(
             key: contextChipKey,
-            label: '上下文 $contextText',
+            label: shortMetricLabels ? contextText! : '上下文 $contextText',
             height: metricsOneLine ? 22 : metrics.chipHeight,
             fontSize: metricsOneLine ? 10.5 : metrics.chipFont,
             mono: metricsOneLine,
@@ -1071,8 +1080,8 @@ class PiChatTopBar extends StatelessWidget {
               ]),
               const SizedBox(height: 7),
               Row(children: [
-                // 一行化时给指标区更大份额（3/5），否则模型键会把「上下文 x%」挤成「上下…」。
-                Flexible(flex: metricsOneLine ? 2 : 3, child: chips),
+                // 一行化时两组**等分**（原先 2:3 会让模型键只剩 66dp 被截断，而中间白空 58dp）。
+                Flexible(flex: metricsOneLine ? 3 : 3, child: chips),
                 if (chipsMetrics && metricChips.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   Flexible(
@@ -1081,9 +1090,12 @@ class PiChatTopBar extends StatelessWidget {
                         // 用户要求：一行放下全部五项；超宽时**逐个省略**而不是换行。
                         ? Row(
                             mainAxisAlignment: MainAxisAlignment.end,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
+                              // 不用逐键 Flexible：等分会把每个键压到 1/3 宽（`$0.00` 会变成 `$0.…`）。
+                              // 整组已 `Flexible(flex:3)`，实测总宽足够，保持各自固有宽度即可。
                               for (final c in metricChips) ...[
-                                Flexible(child: c),
+                                c,
                                 const SizedBox(width: 5),
                               ],
                             ],
