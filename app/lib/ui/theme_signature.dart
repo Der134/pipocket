@@ -721,7 +721,11 @@ class PiSignatureStrip extends StatelessWidget {
           titleSize: 10,
           titleSpacing: .8,
           right: facts.selfTest != null ? '100% 成功' : '—',
-          cellBg: t.accent.withValues(alpha: .12),
+          // 稿（`feature_tablet_wide_engine.png` 与 `feature_tablet_portrait.png` 遥测条逐格采样）：
+          // 左右两格 = **amber-100 `#FEF3C7`**、**中格（APP 内存）= amber-200 `#FDE68A` 高亮**
+          // （引擎稿与竖屏稿一致 ⇒ 是设计的高亮，不是取样噪声）。原三格同色 `accent@12%`（真机 `#FEF1CF`）
+          // ⇒ 中格差 Δ69（F-30）。逐格给色用 `blockColors`，无需新字段。
+          blockColors: const [Color(0xFFFEF3C7), Color(0xFFFDE68A), Color(0xFFFEF3C7)],
           cellBorder: t.accent.withValues(alpha: .35),
           cellRadius: 6,
           labelColor: t.warn,
