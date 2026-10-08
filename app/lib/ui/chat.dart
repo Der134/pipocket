@@ -454,13 +454,15 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
             ),
           ),
           // 设计稿（`*_tablet_wide_4pane.png`）：工具卡正文先给「入参:」一行（等宽），
-          // 再给执行结果；官方两套的入参行是**近黑条 + 浅灰等宽**（主色 `#202020`）。
+          // 再给执行结果。**入参行底色 = `codeBg`**（稿 8 套审计：06 `#1E88E5` / 07 `#2563EB` /
+          // 08 `#D7E3FC` / 09 `#000000` / 21 `#262624` **逐字节 = 各套 codeBg**，05/12 Δ5–7）——
+          // 原来只有官方两套上色，非官方主题留空 ⇒ 与稿的实底条不符（用户 2026-10-09 决策：先按稿实现）。
           // 手机竖屏（`*_phone_portrait_chat.png`）只有名称 + 状态徽标。
           if ((p.mcp || official) && widget.args.isNotEmpty && widget.args != '{}') ...[
             Container(height: 1, color: t.border),
             Container(
               width: double.infinity,
-              color: official ? t.codeBg : null,
+              color: t.codeBg,
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
               child: Text('入参: ${widget.args}',
                   maxLines: 2,
@@ -468,7 +470,10 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
                   style: piText(t,
                       size: 11,
                       mono: true,
-                      color: official ? const Color(0xFFD9D9D2) : t.text2,
+                      // 彩色实底（06 强调蓝 / 16 黄）⇒ 按 codeBg 亮度自适应（F-20 同规则）。
+                      color: t.codeBg.computeLuminance() < 0.5
+                          ? const Color(0xFFD9D9D2)
+                          : t.text2,
                       height: 1.45)),
             ),
           ],
@@ -765,7 +770,10 @@ class PiComposer extends StatelessWidget {
         constraints: BoxConstraints(minHeight: dense ? 42 : 48),
         padding: EdgeInsets.all(dense ? 5 : 8),
         decoration: BoxDecoration(
-          color: t.bgInput,
+          // 稿 12 套审计（`*_tablet_wide_4pane.png` 输入行底）：该 pill 底色 **canvas Δ0 于 7 套**
+          // （07/09/12/16/19/21/22）、`input` Δ0–3 于 3 套（05/06/14）、`card` 1 套（08）
+          // ⇒ 按用户 2026-10-09 决策**按多数派**改用画布色（原 `bgInput`）。
+          color: t.bg,
           borderRadius: BorderRadius.circular(t.radiusInput),
           border: Border.all(color: t.border),
           boxShadow: t.shadow,
