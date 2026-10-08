@@ -1693,7 +1693,9 @@ class _ChatPageState extends State<ChatPage>
                   seconds: b.seconds,
                   running: b.runningTool,
                   aborted: b.aborted,
-                  dense: metrics.compact,
+                  // 设计稿两种视口写法不同：手机竖屏 `1.7s ✓`（窄）／平板四栏 `执行成功 · 1.7s ✓`。
+                  // 手机判定同 layout_breakpoints：宽度 < 700 ⇒ PiDensity.phone。
+                  dense: metrics.compact || MediaQuery.sizeOf(context).width < 700,
                   onStop: _stop,
                 ),
               // ISSUE-025：正文用 visible —— 打字机揭示到哪就渲染到哪。

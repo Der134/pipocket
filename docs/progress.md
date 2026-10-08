@@ -2648,6 +2648,43 @@ native-assets build hook 都要 piped stdio）。
 - 交付：`releases/VERSIONS-v1.1.15.md`；验收：`docs/acceptance.md` §15；规则：[LESSONS.md](../../LESSONS.md) L24、
   [TROUBLESHOOTING.md](../../TROUBLESHOOTING.md)「release 版整页空白」；待办：根 `TODO.md` A13
 
+---
+
+## phase-91（2026-10-08）— 手机侧全量回归收尾（v1.1.16 / 128）
+
+### 为什么这一轮才做
+
+v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`pi mcp list` 永不返回、MCP 页按钮置灰，
+手机侧根本不具备「完整回归」的条件。v1.1.15 修掉资产后，本轮把手机侧整条链路一次跑完。
+
+### 结果（全部真机）
+
+| 项 | 结论 | 证据 |
+|---|---|---|
+| 引擎启动 | ✅ 运行中（按钮变「停止引擎」，pi 1.0.4 / assetVersion 7） | `phone-2026-10-08/22_crop.png` |
+| 完整工具调用 | ✅ `echo phone-ok` → 工具卡 + 回执 + 助手回复 | `phone-2026-10-08/25_crop.png` |
+| 工具卡窄屏写法 | ✅ `0.0s ✓`（原误用平板写法 `执行成功 · 0.0s ✓`） | `phone-2026-10-08/33_crop.png` |
+| MCP UI 新增 | ✅ 抽屉填写 → 卡片「连接失败」+ 原始 60s 超时错误 | `phone-2026-10-08/30_crop.png` |
+| MCP UI 删除 | ✅ 确认框 → 空列表（无残留） | `phone-2026-10-08/31/32_crop.png` |
+
+### 代码改动（1 处）
+
+`chat_page.dart` 工具卡 `dense:` 由 `metrics.compact` 改为 `metrics.compact || 宽度 < 700`
+（判定同 `layout_breakpoints.dart`：宽度 < 700 ⇒ `PiDensity.phone`）⇒ 手机竖屏用窄写法、平板四栏用宽写法，
+与两种视口的设计稿各自一致。
+
+### 多风格结构抽样
+
+把 `13-executive-dashboard` / `17-vaporwave` 的 `tablet_wide_4pane` 与 bento 基准并排比对：
+**四栏结构完全同构**（会话栏(＋新建) / 聊天两行标头 / 工具卡 / 引擎栏「运行时·已加载(MCP 节点 ×N)·工作区·签名条·四按钮」），
+差异只在主题 chrome（令牌 / 背景特效 / 签名形态）⇒ 220 张渲染图的剩余工作性质 = **逐套 chrome 核对**，
+不是结构性缺口（登记 TODO A13 第三期）。
+
+### 关联
+
+- 交付：`releases/VERSIONS-v1.1.16.md`；验收：`docs/acceptance.md` §16；待办：根 `TODO.md` A13
+- 证据：`_scratch/phone-2026-10-08/`（22~33）、`_scratch/design-gap-2026-10-08/styles_4pane.png`
+
 
 
 

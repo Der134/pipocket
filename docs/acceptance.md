@@ -372,3 +372,19 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 8 | 缺陷修复：手机 MCP 页按钮置灰（根因=手机资产仍 assetVersion 5） | ✅ | 手机重装资产（5 → 内嵌 7，`17_crop.png`）后「添加 Server」菜单可弹出（`21_crop.png`） |
 | 9 | 闸门 | ✅ | `dart analyze` 0；逻辑测试 27/27；双 flavor 构建 + 覆盖 `releases/`（versionCode 127；v1.1.14 产物已删除） |
 | 10 | 未覆盖（如实） | ⚠️ | 其余 21 套风格的 210 张渲染图未逐张比对（同结构 + 各自签名形态）；18 形态实测 4 种；OAuth 真实端点未验（TODO A13） |
+
+## 16. v1.1.16 手机侧全量回归收尾（phase-91，2026-10-08）
+
+> 交付件：`releases/pipoc|pipog-v1.1.16-arm64-release.apk`（见 `releases/VERSIONS-v1.1.16.md`）。
+> 背景：v1.1.15 修掉「手机资产仍是 assetVersion 5」后，手机端才具备完整回归条件（此前 MCP 页按钮置灰即由此而来）。
+
+| # | 验收项 | 结果 | 证据 |
+|---|--------|------|------|
+| 1 | 手机引擎启动 | ✅ | `_scratch/phone-2026-10-08/22_crop.png`（按钮变「停止引擎」、pi 1.0.4 / assetVersion 7 / 上下文 0%） |
+| 2 | 手机完整工具调用 | ✅ | `25_crop.png`：用户气泡 + 工具卡 + `phone-ok` 回执 + 助手回复 |
+| 3 | 手机工具卡窄屏写法 | ✅ | `33_crop.png`：`bash · {…}` + `0.0s ✓` + 结果摘要（对齐 `*_phone_portrait_chat.png`） |
+| 4 | 手机 MCP UI 新增（失败态如实） | ✅ | `26/27/28` 抽屉填写 → `30_crop.png`：`phone-demo` 卡片 + 「连接失败」徽标 + 原始 60s 超时错误 |
+| 5 | 手机 MCP UI 删除 | ✅ | `31_crop.png` 确认框 → `32_crop.png` 空列表（设备无残留） |
+| 6 | 多风格结构抽样（13 / 17） | ✅ | `_scratch/design-gap-2026-10-08/styles_4pane.png`：四栏结构与 bento 基准一致，差异仅在主题 chrome |
+| 7 | 闸门 | ✅ | `dart analyze` 0；逻辑测试 27/27；双 flavor 构建 + 覆盖 `releases/`（versionCode 128）；两机均安装 |
+| 8 | 未覆盖（如实） | ⚠️ | 220 张渲染图仅走查 bento 10/10 + 13/17 抽样；18 形态实测 4 种；OAuth 真实端点未验（TODO A13） |
