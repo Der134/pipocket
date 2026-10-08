@@ -9,8 +9,35 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../theme.dart';
+
+/// 全局**实测帧率**（设计稿的 `14.2 帧/s` / `120 FPS` 是演示值；这里用真实测量，遵守 D20）。
+/// 由 `main.dart` 调 [start] 注册 `SchedulerBinding.addTimingsCallback`，取最近 60 帧的滑动平均。
+class PiFps {
+  PiFps._();
+
+  static double? value;
+  static bool _started = false;
+  static final List<double> _recent = <double>[];
+
+  static void start() {
+    if (_started) return;
+    _started = true;
+    SchedulerBinding.instance.addTimingsCallback((timings) {
+      for (final t in timings) {
+        final us = t.totalSpan.inMicroseconds;
+        if (us <= 0) continue;
+        _recent.add(1000000.0 / us);
+        if (_recent.length > 60) _recent.removeAt(0);
+      }
+      if (_recent.isNotEmpty) {
+        value = _recent.reduce((a, b) => a + b) / _recent.length;
+      }
+    });
+  }
+}
 
 /// 签名组件用到的**真实事实**（由页面采集后传入，组件本身不查任何服务）。
 typedef PiFacts = ({
@@ -451,8 +478,12 @@ class PiSignatureStrip extends StatelessWidget {
         : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
     final ink = t.text;
 
-    Widget card(Color bg, String icon, String label, String value, String sub) => Container(
-            padding: const EdgeInsets.fromLTRB(8, 7, 8, 8),
+    Widget card(Color bg, String icon, String label, String value, String sub,
+            {bool compact = false}) =>
+        Container(
+            padding: compact
+                ? const EdgeInsets.fromLTRB(4, 6, 4, 7)
+                : const EdgeInsets.fromLTRB(8, 7, 8, 8),
             decoration: BoxDecoration(
               color: bg,
               border: Border.all(color: ink, width: 3),
@@ -463,18 +494,25 @@ class PiSignatureStrip extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: piText(t, size: 10, weight: FontWeight.w800, color: ink)),
-              const SizedBox(height: 3),
+                  style: piText(t,
+                      size: compact ? 8 : 10, weight: FontWeight.w800, color: ink)),
+              SizedBox(height: compact ? 1 : 3),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Text(icon, style: piText(t, size: 13, color: ink)),
-                const SizedBox(width: 4),
+                // 窄列（聊天右栏）**去掉表情**（用户要求）；宽屏保留按稿表情。
+                if (!compact) ...[
+                  Text(icon, style: piText(t, size: 13, color: ink)),
+                  const SizedBox(width: 4),
+                ],
                 Flexible(
                   child: Text(value,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
                       style: piText(t,
-                          size: 17, mono: true, weight: FontWeight.w800, color: ink)),
+                          size: compact ? 12 : 17,
+                          mono: true,
+                          weight: FontWeight.w800,
+                          color: ink)),
                 ),
               ]),
               const SizedBox(height: 1),
@@ -482,19 +520,21 @@ class PiSignatureStrip extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: piText(t, size: 9, color: ink)),
+                  style: piText(t, size: compact ? 7.5 : 9, color: ink)),
             ]),
           );
 
-    // 宽度自适应：聊天右栏窄列（<420dp）**纵向堆叠**，否则三卡横排（防标签/值被省略）。
+    // 宽度自适应：聊天右栏窄列（<420dp）**仍三卡并排**（按稿），用**极限压缩字号**保证文字完整；
+    // 且窄列下**去掉表情**（用户要求）。宽屏（引擎页/设置页）用大字号 + 表情。
     return LayoutBuilder(builder: (ctx, c) {
+      final compact = c.maxWidth < 420;
       final items = <Widget>[
         // 配色与图标**逐字按稿**（`neubrutalism_tablet_wide_engine.png` 采样）：
-        // 黄 #FFDE59 / 青 #5CE1E6 / 洋红 #FF66C4；值前是**表情图标**（⚡ / 🐷 / 📦），不是 Material 图标。
+        // 黄 #FFDE59 / 青 #5CE1E6 / 洋红 #FF66C4；值前是**表情图标**（⚡ / 🧠 / 📦）。
         card(const Color(0xFFFFDE59), '⚡', 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
-            'pi ${facts.piVersion}'),
-        card(const Color(0xFF5CE1E6), '🐷', 'APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB',
-            '${facts.tools} 工具'),
+            _fpsText('帧/秒'), compact: compact),
+        card(const Color(0xFF5CE1E6), '🧠', 'APP 内存',
+            facts.rssMb == null ? '—' : '${facts.rssMb}MB', _fpsText('FPS'), compact: compact),
         card(
             const Color(0xFFFF66C4),
             '📦',
@@ -502,18 +542,16 @@ class PiSignatureStrip extends StatelessWidget {
             facts.mcpActive != null
                 ? '${facts.mcpActive} 次'
                 : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
-            facts.selfTest != null ? '100% OK' : '${facts.agents} 智能体'),
+            facts.selfTest != null ? '100% OK' : '—',
+            compact: compact),
       ];
-      if (c.maxWidth < 420) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < items.length; i++) ...[
-              if (i > 0) const SizedBox(height: 8),
-              items[i],
-            ],
+      if (compact) {
+        return Row(children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: 6),
+            Expanded(child: items[i]),
           ],
-        );
+        ]);
       }
       return Row(children: [
         for (var i = 0; i < items.length; i++) ...[
@@ -522,6 +560,12 @@ class PiSignatureStrip extends StatelessWidget {
         ],
       ]);
     });
+  }
+
+  /// 真实帧率文案（`xx 帧/秒` / `xx FPS`）：来自 [PiFps] 的**实测**值，测不到显示 `—`。
+  String _fpsText(String unit) {
+    final v = PiFps.value;
+    return v == null ? '— $unit' : '${v.toStringAsFixed(1)} $unit';
   }
 
   Widget _telemetry(PiTokens t) {

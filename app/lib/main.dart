@@ -19,10 +19,12 @@ import 'ui/nav.dart';
 import 'ui/panes.dart';
 import 'ui/sessions_page.dart';
 import 'ui/theme_effects.dart';
+import 'ui/theme_signature.dart';
 import 'workspace_manager.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  PiFps.start(); // 实测帧率（遥测条 `xx 帧/秒` / `xx FPS` 用真实值，不用设计稿演示值）
   themeNotifier.value = await ThemeConfig.load();
   try {
     final saved = await WorkspaceManager.instance.currentPath();
