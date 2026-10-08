@@ -836,7 +836,10 @@ class PiComposer extends StatelessWidget {
     bool primary = false,
     bool danger = false,
   }) {
-    final bg = primary ? t.btn : (danger ? t.errText.withValues(alpha: .12) : t.bgSoft);
+    // 中性圆钮（输入区「＋」附件键）底色 = **画布色**：稿 9 套审计（05–08/12/16/17/21/22）该圆为
+    // 中性面 —— canvas Δ0 于 07/12/16/21/22、card Δ0 于 05/08，**从不是 accent-soft**；
+    // 原用 `bgSoft` ⇒ 08 渲染成粉色圆（#FDE2E4），与稿的 #EDF1F7 不符（F-25）。
+    final bg = primary ? t.btn : (danger ? t.errText.withValues(alpha: .12) : t.bg);
     final fg = primary ? t.btnText : (danger ? t.errText : t.text2);
     return Material(
       color: onTap == null ? bg.withValues(alpha: .5) : bg,

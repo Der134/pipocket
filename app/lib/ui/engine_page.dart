@@ -979,7 +979,9 @@ class _EnginePageState extends State<EnginePage> {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
-            color: t.bgSoft,
+            // 稿（`*_tablet_wide_engine.png` 工作区卡）该框是**下沉面**：05/06/07/08/16 五套实测
+            // ≈ 各自 `paneAlt`（08 逐字节命中 #DBE1EC；原来用 `soft` ⇒ 08 渲染成**粉色** #FDE2E4）。
+            color: t.bgPanel,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text(vm.workspacePath ?? '加载中…',

@@ -649,7 +649,9 @@ class PiSignatureStrip extends StatelessWidget {
       case 'softui':
         return _TelSkin(
           blocks: true,
-          blockColors: [t.bgRaised, t.bgRaised, t.bgRaised],
+          // 稿（`softui_tablet_wide_engine.png` 遥测条 y 34–70）实底 = **#E2E8F0** ≈ 本套 `pane` #E4E9F2（Δ2）；
+          // 原用 `bgRaised`（= 本套 card = canvas #EDF1F7）⇒ 三块与底色同色、只剩阴影，稿的“浅底块”消失（F-23）。
+          blockColors: [t.bgSide, t.bgSide, t.bgSide],
           cellRadius: t.cardRadius,
           cellBorderW: 0,
           cellShadow: const [
