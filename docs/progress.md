@@ -2848,3 +2848,21 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - 坑（可复用）：`adb shell input text` 的空格必须写 `%s`；平板导航是左侧 rail（x≈95）而非手机底部导航（y≈2924）；
   `input keyevent 66` 可当发送键。
 - 交付记录 `releases/VERSIONS-v1.2.2.md`；证据 `_scratch/f3-verify-2026-10-09/README.md`。
+
+---
+
+## phase-121（2026-10-09）— F4 资源管理 UI（ISSUE-084；v1.2.4 / 193）
+
+- 回源（`_scratch/pi-dist-inspect-2026-10-09/`）：技能 `<pihome>/skills/**/SKILL.md`（含 SKILL.md 的目录即根；
+  name `^[a-z0-9-]+$`、description 必填）、提示模板 `<pihome>/prompts/*.md`（非递归、名称=文件名、frontmatter
+  description/argument-hint）、主题 `<pihome>/themes`（消费方 TUI ⇒ 对 RPC 宿主生效性 UNKNOWN）。
+- 实现：`resource_catalog.dart`（从 pi `get_commands` 分拣 skill/prompt；主题文件名→条目，**传 dir 才给路径**）+
+  `ui/resources_page.dart`（三节清单 + 原文抽屉 + 空态 + 主题节标注）+ 设置页「扩展与技能」组入口。
+- 闸门：`dart analyze` 0；逻辑测试 **30/30 文件**（新增 `resource_catalog_test`，39 断言）；单包构建；
+  产物 72,248,402 B sha256 `6536A7FF…73FCC4`；平板覆盖安装数据保留。
+- 真机：经设置页 `skills`/`prompts`/`themes` 路径列表注入 `/sdcard` 样例（release 包无 `run-as`，私有目录从 adb 不可达）
+  ⇒ 资源页 1/1/1 逐条对应、原文抽屉可读、清空后空态正确；验完列表回 0 项 + 样例删除（设备还原）。
+- **真机发现并修复的缺陷**：v1.2.3 主题条目跨目录时回落成 `<pihome>/themes/…` **假路径**（文件实际在
+  `/sdcard/Download/f4themes/`）⇒ `themeEntriesFrom(..., dir:)` 按实际目录填路径，未传 dir 则 `path=null`；
+  v1.2.3/192 作废为**中间构建**、产物删除（处置同 v1.1.14/126）。
+- 交付记录 `releases/VERSIONS-v1.2.4.md`；证据 `_scratch/f4-verify-2026-10-09/README.md`。
