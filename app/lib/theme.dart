@@ -7,7 +7,6 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show appFlavor;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ui/tokens.dart';
@@ -19,8 +18,9 @@ export 'ui/theme_specs.dart'
 /// 亮度模式：浅色/深色/跟随系统（仅对官方双变体主题生效）。
 enum BrightnessMode { light, dark, system }
 
-/// flavor → 默认主题 id（PiPoC = 21，PiPoG = 22）。
-String defaultThemeId() => piDefaultThemeIdForFlavor(appFlavor);
+/// 默认主题 id：合并为单 App 后**固定 21 PiPoC（暖白）**（用户 2026-10-09 拍板）。
+/// 22 套主题仍运行时可切换（22 = PiPoG 深色），用户选择持久化在 `theme.id`。
+String defaultThemeId() => piDefaultThemeId;
 
 /// 全局主题状态：亮度 + 主题 id。
 class ThemeConfig {

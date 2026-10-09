@@ -1370,9 +1370,9 @@ PiThemeSpec? piThemeSpecById(String? id) {
   return null;
 }
 
-/// flavor → 默认主题 id（PiPoC = 21，PiPoG = 22；未知 flavor 按 PiPoC）。
-String piDefaultThemeIdForFlavor(String? flavor) =>
-    (flavor ?? '').contains('pipog') ? 'pipog' : 'pipoc';
+/// 默认主题 id：合并为单 App（2026-10-09 用户拍板）后固定为 21 PiPoC（暖白）。
+/// 原「按 flavor 选 21/22」的逻辑随双 flavor 删除（`piDefaultThemeIdForFlavor` 已移除）。
+const String piDefaultThemeId = 'pipoc';
 
 /// 旧 `theme.style`（warm/cool）→ 新主题 id；无法识别返回 null。
 String? piThemeIdFromLegacyStyle(String? style) => switch (style) {

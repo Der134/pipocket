@@ -33,6 +33,12 @@ const deviceList = [
 ];
 
 void main() {
+  // ⓪ 清单规模：设置页左导航徽标「内置工具 10」与该常量同步（改清单必须同时改徽标）
+  check(kAllToolNames.length == 10,
+      '工具清单 10 项（设置页徽标同步为 10）', '实际 ${kAllToolNames.length}');
+  check(kNativeToolNames.length == 8 && kExtensionToolNames.length == 2,
+      '8 原生 + 2 内置扩展');
+
   // ① 键缺失 ⇒ 原生默认 5 项开、其余（含扩展工具）关
   final s0 = toolStatesFrom(null);
   check(s0.length == kAllToolNames.length,

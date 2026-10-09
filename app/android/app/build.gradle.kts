@@ -26,8 +26,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.pipocket.pipocket"
+        // 合并为单 App（2026-10-09 用户拍板）：包名沿用 com.pipocket.pipoc
+        // ⇒ 老 PiPoC 用户可覆盖升级、数据保留；PiPoG 用户需重装（数据不迁移，用户拍板）。
+        applicationId = "com.pipocket.pipoc"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -38,6 +39,11 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // 原按 flavor 分设的占位符，合并后固定为 pipoc 一套（Termux 桥动作名 / FileProvider authority）。
+        manifestPlaceholders["fileproviderAuthority"] = "com.pipocket.pipoc.fileprovider"
+        manifestPlaceholders["termuxPermission"] = "com.pipocket.pipoc.permission.TERMUX_BRIDGE"
+        manifestPlaceholders["termuxRunAction"] = "com.pipocket.pipoc.TERMUX_RUN"
+        manifestPlaceholders["termuxInstallAction"] = "com.pipocket.pipoc.INSTALL_APK"
     }
 
     signingConfigs {
@@ -55,28 +61,9 @@ android {
         }
     }
 
-    // v2 UI 重构：双风格 = 两个独立 App（数据不互通，可同时安装）。
-    // pipoc = PiPoC（暖白 Claude Code 风格，默认）；pipog = PiPoG（深色 Codex 风格）。
-    // 构建必须带 --flavor（例如 flutter build apk --release --flavor pipoc ...）。
-    flavorDimensions += "style"
-    productFlavors {
-        create("pipoc") {
-            dimension = "style"
-            applicationId = "com.pipocket.pipoc"
-            manifestPlaceholders["fileproviderAuthority"] = "com.pipocket.pipoc.fileprovider"
-            manifestPlaceholders["termuxPermission"] = "com.pipocket.pipoc.permission.TERMUX_BRIDGE"
-            manifestPlaceholders["termuxRunAction"] = "com.pipocket.pipoc.TERMUX_RUN"
-            manifestPlaceholders["termuxInstallAction"] = "com.pipocket.pipoc.INSTALL_APK"
-        }
-        create("pipog") {
-            dimension = "style"
-            applicationId = "com.pipocket.pipog"
-            manifestPlaceholders["fileproviderAuthority"] = "com.pipocket.pipog.fileprovider"
-            manifestPlaceholders["termuxPermission"] = "com.pipocket.pipog.permission.TERMUX_BRIDGE"
-            manifestPlaceholders["termuxRunAction"] = "com.pipocket.pipog.TERMUX_RUN"
-            manifestPlaceholders["termuxInstallAction"] = "com.pipocket.pipog.INSTALL_APK"
-        }
-    }
+    // 合并为单 App（2026-10-09 用户拍板）：原 pipoc/pipog 双 flavor 已删除。
+    // 包名固定 com.pipocket.pipoc；构建不再需要 --flavor。
+    // 双风格仍保留 —— 22 套主题运行时可切换（21 = PiPoC 暖白，22 = PiPoG 深色），默认 21。
 
     // v2 双 App：Termux 桥动作名需要 BuildConfig.APPLICATION_ID 参与拼接。
     buildFeatures {

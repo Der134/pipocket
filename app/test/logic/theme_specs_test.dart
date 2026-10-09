@@ -139,9 +139,8 @@ void main() {
   check(piThemeSpecById('pipog')?.num == 22, 'pipog → 22');
   check(piThemeSpecById('不存在') == null, '未知 id 返回 null');
   check(piThemeSpecById(null) == null, 'null id 返回 null');
-  check(piDefaultThemeIdForFlavor('pipoc') == 'pipoc', 'flavor pipoc → 21');
-  check(piDefaultThemeIdForFlavor('pipog') == 'pipog', 'flavor pipog → 22');
-  check(piDefaultThemeIdForFlavor(null) == 'pipoc', '未知 flavor 兜底 PiPoC');
+  check(piDefaultThemeId == 'pipoc', '合并后默认主题固定 21 PiPoC');
+  check(piThemeSpecById(piDefaultThemeId) != null, '默认主题 id 在 22 套中存在');
   check(piThemeIdFromLegacyStyle('warm') == 'pipoc', '旧 warm → PiPoC');
   check(piThemeIdFromLegacyStyle('cool') == 'pipog', '旧 cool → PiPoG');
   check(piThemeIdFromLegacyStyle('other') == null, '未知旧 style 返回 null');

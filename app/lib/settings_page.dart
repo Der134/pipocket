@@ -66,7 +66,7 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 二级导航条目（按设计 D.1 分组展示；cnt 为对应项数）。
   static const _navGroups = <({String id, String title, String section, String cnt})>[
     (id: 'model', title: '模型', section: '模型与推理', cnt: '4'),
-    (id: 'tools', title: '内置工具', section: '', cnt: '8'),
+    (id: 'tools', title: '内置工具', section: '', cnt: '10'), // = kAllToolNames.length（settings_merge.dart：8 原生 + 2 内置扩展）
     (id: 'shell', title: 'Shell', section: '', cnt: '2'),
     (id: 'sessions', title: '会话', section: '会话与上下文', cnt: '2'),
     (id: 'compaction', title: '压缩与重试', section: '', cnt: '5'),
