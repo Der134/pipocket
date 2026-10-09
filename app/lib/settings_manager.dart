@@ -180,33 +180,18 @@ class SettingsManager {
   // ---------- 8 个内置工具开关（defaultTools） ----------
 
   /// 读取当前工具启用状态：defaultTools 数组中的工具为启用，其余为禁用。
-  /// pi 默认开启 read/bash/powershell/edit/write，默认关闭 grep/find/ls。
+  /// 工具开关态（settings.json 的 `defaultTools`）。
+  /// 清单 = 8 个原生工具 + 2 个内置扩展工具（`codemode` / `tool_search`，**默认关**，见 settings_merge.dart）。
   Future<Map<String, bool>> toolStates() async {
     final s = await readSettings();
-    final list =
-        (s['defaultTools'] as List?)?.map((e) => e.toString()).toList();
-    const defaults = ['read', 'bash', 'powershell', 'edit', 'write'];
-    return {
-      for (final t in const [
-        'read', 'bash', 'powershell', 'edit', 'write', 'grep', 'find', 'ls'
-      ])
-        t: list?.contains(t) ?? defaults.contains(t),
-    };
+    return toolStatesFrom(s['defaultTools']);
   }
 
   /// 切换单个工具的启用/禁用（写入 settings.json，重启引擎后生效）
   Future<void> setToolEnabled(String tool, bool on) async {
     final s = await readSettings();
-    final list = ((s['defaultTools'] as List?) ??
-            const ['read', 'bash', 'powershell', 'edit', 'write'])
-        .map((e) => e.toString())
-        .toSet();
-    if (on) {
-      list.add(tool);
-    } else {
-      list.remove(tool);
-    }
-    await writeSettings({'defaultTools': list.toList()});
+    final current = (s['defaultTools'] as List?)?.map((e) => e.toString()).toList();
+    await writeSettings({'defaultTools': toggleTool(current, tool, on)});
   }
 
   // ---------- 压缩与重试 ----------

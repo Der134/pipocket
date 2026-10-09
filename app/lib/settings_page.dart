@@ -926,7 +926,10 @@ class _SettingsPageState extends State<SettingsPage> {
             }),
           ),
           _note('关闭中的工具下次启动不再注册（--no-builtin-tools / --exclude-tools '
-              '等高级排除可用 defaultTools 全覆盖，不单独提供）。'),
+              '等高级排除可用 defaultTools 全覆盖，不单独提供）。\n'
+              'codemode = 沙箱脚本工具（模型写 JS 批量调工具）；tool_search = 按需载入未声明的工具（如 deferred 的 MCP 工具）。'
+              '两者默认关闭：开启后其工具说明会占用每轮请求的 prompt token（codemode 描述预算默认约 3000 token），'
+              '关闭后该增量消失；改完需重启引擎生效。'),
         ]),
         _group('会话', [
           _valueRow('会话存储目录（sessionDir）', _t('sessionDir', ''),

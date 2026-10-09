@@ -1,9 +1,12 @@
 # ISSUE-081 F1：codemode / tool_search 启用（pi 1.0.4 内置扩展落地）
 
-> **状态**：🟢 **已立项（2026-10-09）**；**U9 探针 PASS**（真机运行时可跑，证据 `_scratch/u9-probe-2026-10-09/README.md`）。
-> **阻塞**：无外部阻塞（U9 已解除；平板在线；凭证 3 家在机）。**待拍板 1 项**：`codemode` 声明的 token 成本 vs D12「零额外 token」（见 §5）。
+> **状态**：🟢 **已立项（2026-10-09）**；**U9 探针 PASS**（真机运行时可跑，证据 `_scratch/u9-probe-2026-10-09/README.md`）；
+> **设备级激活 A/B PASS**（`defaultTools` 加 `"codemode"` ⇒ 请求 tools 数组 8→9，实测 **+2,112 B/请求**，证据 `_scratch/codemode-activation-probe-2026-10-09/README.md`）；
+> **App 侧代码已改**（`settings_merge.dart` 纯函数 + `settings_manager.dart` 委托 + 设置页说明；`dart analyze` 0 / 逻辑测试 **28/28**）。
+> **阻塞**：无外部阻塞。**待拍板已定**：用户 2026-10-09 选 **(a) 接受 token 增量、但默认关闭、由用户手动开**（实测增量 ≈0.5–0.7k token/请求，只在开启后产生）。
+> **仍未验证**：设置页开关的**真机 UI 链路**（待装机截图）；端到端脚本执行（模型 → `codemode` → 脚本内调工具）。
 > **定位**：pi 0.99.0 起 codemode / tool_search 为**内置扩展**（`dist/extensions/index.js:9-11`），
-> **注册但默认不激活**（`dist/extensions/codemode/index.js:5-7`）；App 现为降级态——默认工具集 8 项不含二者。
+> **注册但默认不激活**（`dist/extensions/codemode/index.js:5-7`）；App 原为降级态——默认工具集 8 项不含二者。
 > **来源**：用户 2026-10-09 选定（根 `TODO.md` §7 F1）；`RESEARCH.md` R13/R16-U9；功能书 §5.2:520-527、§6.3:607-620。
 
 ---
@@ -40,7 +43,8 @@
 
 ## 3. 【验收标准】
 
-- [ ] 设置页可开/关 `codemode`，写入 `settings.json` 的 `defaultTools`；**重启引擎后**该工具真的进入活跃工具集（设备级证据，不是只看 UI 开关态）
+- [ ] 设置页可开/关 `codemode`，写入 `settings.json` 的 `defaultTools`；**重启引擎后**该工具真的进入活跃工具集
+      （**引擎级已证**：设备 A/B 实测 tools 8→9，见 §5 与 `_scratch/codemode-activation-probe-2026-10-09/`；**App UI 链路待装机截图**）
 - [ ] **A/B 对照**：开 → 真机会话内一次 codemode 工具调用成功（工具卡显示脚本与输出）；关 → 同一会话链路下该工具不再出现（F-016「开关必须配能证伪的对照」）
 - [ ] 回归：关闭态下既有 8 项工具行为不变（read/bash/edit/write/grep/find/ls/powershell 至少各 1 次可用证据）
 - [ ] 失败态：脚本语法错 / 超时 / 沙箱错误各有一条可读回执（截图或工具卡原文）
@@ -52,27 +56,31 @@
 - **无外部阻塞**。唯一前置 U9 已 PASS。
 - 需用户知悉的成本项：端到端验收需要 **≥1 次真实模型调用**（会走用户凭证计费；按 F-018 教训，先标价、限次）。
 
-## 5. 待拍板：token 成本 vs D12
+## 5. token 成本（**已拍板 (a)**，含实测）
 
-- **FACT**：`codemode` 激活后其工具描述进入请求上下文；`codemode.inlineBudget` 默认约 **3000 估算 token**（功能书 §6.3:619），
-  装不下的工具靠 `searchTools()` 找。
+- **FACT**：`codemode` 激活后其工具描述进入请求上下文；`codemode.inlineBudget` 默认约 **3000 估算 token**（功能书 §6.3:619）。
 - **冲突**：D12（2026-09-24）写「引入第三方包的前提是**任何功能零额外 token 消耗**」。codemode 是 pi 内置扩展（非第三方包），
-  但它确实**增加每轮请求的 prompt token**（`inlineBudget` 控制上限）。
-- **选项**：(a) 接受增量、默认关闭由用户手动开（推荐，成本可控且默认零变化）；
-  (b) 首版同时暴露 `codemode.mode: "only"`（隐藏已声明工具、全部走脚本，可能**净减** token）；
-  (c) 暂不做（保持降级态）。
-- **验收判据**：拍板后按选项实现；若选 (a)/(b)，交付记录须给出「开启前后同一会话的 prompt token 估算对照」。
+  但它确实**增加每轮请求的 prompt token**。
+- **用户拍板（2026-10-09）**：选 **(a) 接受增量、但默认关闭、由用户手动开启**。
+- **实测对照（假 key + 设备本地 mock provider，零真实调用）**：`defaultTools` 8 项 → 9 项（加 codemode）时
+  `bodyBytes` **9,026 → 11,138（+2,112 B）**、`systemPromptBytes` 2,776 → 2,963；按 3.5–4 B/token 粗估 ≈ **0.5–0.7k token/请求**，
+  **远低于** `inlineBudget` 默认 3000。默认关闭 ⇒ 不开启时该增量为 0。
+  证据 `_scratch/codemode-activation-probe-2026-10-09/README.md`。
 
 ## 6. 未知 / 残余（不得当结论引用）
 
-- [ ] 端到端（模型 → `codemode` 工具 → 脚本 → 真实工具）**未跑过**：本轮只验运行时与工具桥。
-- [ ] `defaultTools` 含 `codemode` 时引擎**真的激活**，目前只有源码语义证据，缺设备级 A/B 回执。
+- [ ] 端到端（模型 → `codemode` 工具 → 脚本 → 真实工具）**未跑过**：本轮只验运行时 + 工具桥 + 引擎级激活。
+- [x] ~~`defaultTools` 含 `codemode` 时引擎是否真的激活~~ → **已证（2026-10-09 设备 A/B）**：请求 tools 数组 8→9 含 `codemode`（`_scratch/codemode-activation-probe-2026-10-09/`）。
+- [ ] **App UI 链路未验证**：设置页开关 → `settings.json` → 引擎生效，需装机截图 + 诊断包 settings.json 双证据。
 - [ ] `tool_search` 与 codemode 的**协同**（`deferred` 暴露的 MCP 工具经 `tool_search` 载入）未验。
 - [ ] codemode 工具卡在 Flutter 侧的实际渲染形态未知（需一次真实调用才能定稿）。
 
 ## 7. 证据
 
-- 探针与 raw 输出：`_scratch/u9-probe-2026-10-09/README.md`、`u9_probe.mjs`
+- 运行时探针（U9）：`_scratch/u9-probe-2026-10-09/README.md`、`u9_probe.mjs`（真机 529ms / 本地基线 216ms）
+- **激活 A/B + token 实测**：`_scratch/codemode-activation-probe-2026-10-09/README.md`、`mock_openai.mjs`
 - 资产解包实证：`pi.tgz`（9,224,210 B，assetVersion 7）→ `pi-apk/dist/extensions/{index.js,codemode/*}`、
   `node_modules/{quickjs-wasi,@earendil-works/pi-codemode}`、`dist/bundle/chunks/codemode-worker.js`
 - 引擎侧语义：`dist/core/agent-session.js`（`initialActiveToolNames` / `usesDefaultTools`）、`dist/core/settings-manager.js`（`DEFAULT_TOOL_NAMES`）
+- App 侧代码：`app/lib/settings_merge.dart`（纯函数 `toolStatesFrom`/`toggleTool`）、`app/lib/settings_manager.dart`（委托）、
+  `app/lib/settings_page.dart`（工具组说明文案）、`app/test/logic/tool_list_test.dart`（22 断言）

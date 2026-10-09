@@ -40,3 +40,59 @@ const legacyFactoryDefaultModel = 'deepseek-v4-flash';
 bool isLegacyFactoryDefault(Map<String, dynamic> cur) =>
     cur['defaultProvider'] == legacyFactoryDefaultProvider &&
     cur['defaultModel'] == legacyFactoryDefaultModel;
+
+// ---------- ISSUE-081 / F1：`defaultTools` 工具开关（纯函数） ----------
+
+/// 原生工具（App 既有 8 项；pi 1.0.4 侧 `DEFAULT_TOOL_NAMES` 只有 read/bash/edit/write，
+/// App 另含 powershell，且显式列全 8 项 ⇒ 走「plain 列表替换」分支）。
+const List<String> kNativeToolNames = [
+  'read',
+  'bash',
+  'powershell',
+  'edit',
+  'write',
+  'grep',
+  'find',
+  'ls',
+];
+
+/// pi 1.0.4 的**内置扩展工具**：注册但不默认激活（`dist/extensions/codemode/index.js:5-7`）。
+/// 开启方式 = 把名字放进 `settings.json` 的 `defaultTools`（App 不传 `--tools`）。
+/// **默认关闭**（用户 2026-10-09 拍板 (a)：接受其工具说明占用的 prompt token，但只在用户手动开启后产生）。
+const List<String> kExtensionToolNames = ['codemode', 'tool_search'];
+
+/// 设置页展示的全量工具清单（原生在前、扩展在后，顺序稳定便于比对）。
+const List<String> kAllToolNames = [...kNativeToolNames, ...kExtensionToolNames];
+
+/// `defaultTools` 缺省时默认开启的工具（与改动前的硬编码 `defaults` 逐字一致）。
+const List<String> kDefaultEnabledToolNames = [
+  'read',
+  'bash',
+  'powershell',
+  'edit',
+  'write',
+];
+
+/// `defaultTools`（settings.json 原始值）→ 每工具开关态。
+/// 键缺失/类型不对 ⇒ 回落 [kDefaultEnabledToolNames]（扩展工具因此默认关）。
+Map<String, bool> toolStatesFrom(Object? defaultTools) {
+  final list = defaultTools is List
+      ? defaultTools.map((e) => e.toString()).toList()
+      : null;
+  return {
+    for (final t in kAllToolNames)
+      t: list?.contains(t) ?? kDefaultEnabledToolNames.contains(t),
+  };
+}
+
+/// 切换单个工具，返回要写回 `defaultTools` 的**完整列表**（整体重写语义，与改动前一致）。
+/// 未知条目（用户手写的 `+name`/`-name` 或其他工具名）**原样保留**，不静默丢弃。
+List<String> toggleTool(List<String>? current, String tool, bool on) {
+  final list = [...(current ?? kDefaultEnabledToolNames)];
+  if (on) {
+    if (!list.contains(tool)) list.add(tool);
+  } else {
+    list.removeWhere((e) => e == tool);
+  }
+  return list;
+}
