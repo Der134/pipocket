@@ -70,6 +70,8 @@ void main() {
         s.stripPrimary);
     check(s.stripSecondary == '1.1k tok · 缓存命中 0.0%', '底栏副串（截图格式）',
         s.stripSecondary);
+    check(s.stripSecondaryShort == '1.1k tok · 0.0%', '窄屏短副串（省标签不省数值）',
+        s.stripSecondaryShort);
   }
 
   // ── 4. 缺实测样本 ⇒ 一律 null/`—`，绝不猜 ────────────────────────────

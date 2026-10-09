@@ -1603,11 +1603,10 @@ class _ChatPageState extends State<ChatPage>
           const SizedBox(width: 4),
           Text(s.stripPrimary,
               style: piText(t, size: 10.5, mono: true, color: t.text2)),
-          if (!compact) ...[
-            const SizedBox(width: 8),
-            Text(s.stripSecondary,
-                style: piText(t, size: 10.5, mono: true, color: t.text3)),
-          ],
+          const SizedBox(width: 8),
+          // ISSUE-090 收口：手机不隐藏副串，只省掉「缓存命中」标签（数值仍可见）。
+          Text(compact ? s.stripSecondaryShort : s.stripSecondary,
+              style: piText(t, size: 10.5, mono: true, color: t.text3)),
         ]),
       ),
     );
@@ -1655,7 +1654,7 @@ class _ChatPageState extends State<ChatPage>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 section('会话统计'),
-                kv('轮次 · 步数', '${s.rounds} 轮 · ${s.steps} 步'),
+                kv('轮次 · 步数（模型推进）', '${s.rounds} 轮 · ${s.steps} 步'),
                 kv('工具调用', '${s.toolCalls} 次'),
                 kv('模型用时', fmtDuration(s.modelSeconds)),
                 kv('工具调用用时', fmtDuration(s.toolSeconds)),

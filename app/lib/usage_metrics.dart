@@ -92,6 +92,16 @@ class LiveStats {
     return '${fmtTokensCompact(totals.total)} tok · 缓存命中 '
         '${r == null ? '—' : '${r.toStringAsFixed(1)}%'}';
   }
+
+  /// 窄屏（手机）用的短副串：省掉「缓存命中」四字，语义不变 —— `1.6M tok · 95.2%`。
+  ///
+  /// 为什么手机不直接隐藏副串：缓存命中率是这条状态条最有信息量的数值之一，
+  /// 而窄屏放不下的是**标签**而不是数值。
+  String get stripSecondaryShort {
+    final r = totals.cacheHitRate;
+    return '${fmtTokensCompact(totals.total)} tok · '
+        '${r == null ? '—' : '${r.toStringAsFixed(1)}%'}';
+  }
 }
 
 /// 事件驱动累加器。**时间一律由调用方传入**（不读系统时钟）⇒ 纯函数式、可离线单测。
