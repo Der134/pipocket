@@ -2989,3 +2989,21 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - 花费：≈$0.005 以内（1 次成功压缩 + 1 次中止；两次 429 未计费）。
 - 设备还原：诊断帧 OFF、自动压缩 ON、探针会话 4 个删除、107 个临时文件清理、引擎重启。
 - 交付记录 `releases/VERSIONS-v1.2.11.md`；证据 `_scratch/a3-cross-2026-10-10/`。
+
+
+---
+
+## phase-129（2026-10-10）— ISSUE-090 会话统计状态条 + 统计面板（v1.2.12 / 201）
+
+- **需求**（用户附三张截图）：聊天输入框底部、与「Enter 发送 …」**同一行**加状态条，点开显示会话统计面板。
+- **口径**（回源 `dist/modes/interactive/components/footer.js`）：用量按 `usage` 累加；缓存命中 = `cacheRead/(input+cacheRead+cacheWrite)`；
+  时延类（模型用时/TTFT/TPS）**只能实时观测**（pi 不落时长）⇒ 历史会话显 `—`。需求截图自带算术已核：
+  `1,296,748+401,350,400+688,483 = 403,335,631`、`401,350,400/402,647,148 = 99.7%`。
+- **实现**：新纯模块 `usage_metrics.dart`（36 断言）；`chat_reducer` 加 `usage`/`liveStats` + 计时钩子 +
+  **新增 `tool_execution_start` 处理**；`PiComposer.statsBar`（与 hintLine 同行）；`chat_page._statsBar()/_openStatsPanel()`。
+- **真机（FACT）**：历史会话 `4 轮 · 52 步 · —` + `1.6M tok · 缓存命中 95.2%`，面板 1,621,621 tok 算术自洽；
+  实时会话（1 次真实调用）`1 轮 · 1 步 · 4 tok/s`，模型用时 1 秒 / TTFT 802 毫秒 / TPS 4 tok/s；空会话全 0/—。
+- 闸门：analyze 0；逻辑测试 32 → **33 文件**；单包构建；产物 72,292,054 B sha256 `87F9375B…8A78`（双次哈希 + zip）；平板装机 1.2.12。
+- 花费：**1 次真实调用 ≈ $0.0002**（面板自证）。
+- 设备还原：测试会话删除、搜索框清空、61 个临时文件清理。
+- 交付记录 `releases/VERSIONS-v1.2.12.md`；证据 `_scratch/stats-ui-2026-10-10/`。

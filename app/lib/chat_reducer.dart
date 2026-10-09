@@ -15,6 +15,8 @@ library;
 
 import 'dart:convert';
 
+import 'usage_metrics.dart';
+
 /// 逐帧揭示多少字符（ISSUE-025，原 `_ChatPageState._revealStep`）。
 ///
 /// 两条约束决定这个公式：
@@ -224,10 +226,42 @@ class ChatReducer {
 
   ChatMessage? get curAssistant => _curAssistant;
 
+  /// 实时用量/时延累加器（底栏状态条与统计面板的数据源；口径见 `usage_metrics.dart`）。
+  final LiveStatsAccumulator usage = LiveStatsAccumulator();
+
+  /// 助手消息起始时刻（算模型用时/TTFT）；`_firstDeltaAt` 为本次消息首个文本增量时刻。
+  DateTime? _assistantStartedAt;
+  DateTime? _firstDeltaAt;
+
+  /// 工具调用起始时刻（按 toolCallId；`tool_execution_start → end` 得工具用时）。
+  final Map<String, DateTime> _toolStartedAt = {};
+
+  /// 当前会话实时统计快照：轮/步/工具数**从渲染层消息数出**（单一事实源，不双计）。
+  LiveStats get liveStats {
+    var rounds = 0;
+    var steps = 0;
+    var tools = 0;
+    for (final m in msgs) {
+      if (m.role == 'user') {
+        rounds++;
+      } else if (m.role == 'assistant') {
+        steps++; // 一条助手消息 = 一次模型推进（与 pi 侧「步」同量级）
+        for (final b in m.blocks) {
+          if (b.kind == 'tool') tools++;
+        }
+      }
+    }
+    return usage.snapshot(rounds: rounds, steps: steps, toolCalls: tools);
+  }
+
   /// 全量重建前调用（会话切换 / 引擎重启后的 get_entries）。
   void reset() {
     msgs.clear();
     _curAssistant = null;
+    usage.reset();
+    _assistantStartedAt = null;
+    _firstDeltaAt = null;
+    _toolStartedAt.clear();
   }
 
   /// 用户按停止：把所有运行中的工具块标记为「已中止」（UI 立即反馈；
@@ -246,6 +280,10 @@ class ChatReducer {
   /// 把一条 pi message（get_entries 或 message_end）转换为渲染消息
   void absorbMessage(Map<String, dynamic>? m) {
     if (m == null) return;
+    // 用量累加（口径见 usage_metrics.dart：assistant / toolResult 的 usage 同并一组 totals）。
+    if (m['usage'] is Map) {
+      usage.addMessageUsage((m['usage'] as Map).cast<String, dynamic>());
+    }
     final role = m['role'] as String? ?? '';
     final content = m['content'];
     final msg = ChatMessage(role == 'user' ? 'user' : 'assistant');
@@ -405,6 +443,11 @@ class ChatReducer {
     if (type == 'message_start') {
       // 用户消息回显（ISSUE-012）：本地已加的跳过；steer/followUp 排队的正式吸收
       final m = (e['message'] as Map?)?.cast<String, dynamic>();
+      if (m?['role'] == 'assistant') {
+        // 实时统计：记下本轮模型调用的起点（用于模型用时与 TTFT）。
+        _assistantStartedAt = DateTime.now();
+        _firstDeltaAt = null;
+      }
       if (m?['role'] == 'user') {
         final txt = contentText(m?['content']);
         final i = _matchPendingEcho(txt);
@@ -436,6 +479,13 @@ class ChatReducer {
           if (b.text.isEmpty) b.reveal = 0;
         case 'text_delta':
           _blockAt(idx).text += (ev['delta'] ?? '') as String;
+          // 实时统计：首个文本增量 = 首 token（TTFT），每条消息只记一次。
+          final started = _assistantStartedAt;
+          if (started != null && _firstDeltaAt == null) {
+            final now = DateTime.now();
+            _firstDeltaAt = now;
+            usage.addTtft(now.difference(started));
+          }
         case 'toolcall_start':
           // 工具卡不参与打字机：参数是 JSON，逐字蹦出来反而难读，整段给
           final b = _blockAt(idx)
@@ -464,6 +514,13 @@ class ChatReducer {
     if (type == 'message_end') {
       final m = (e['message'] as Map?)?.cast<String, dynamic>();
       if (m?['role'] == 'assistant') {
+        // 实时统计：一条助手消息 = 一次模型调用 ⇒ 计入模型用时。
+        final started = _assistantStartedAt;
+        if (started != null) {
+          usage.addModelDuration(DateTime.now().difference(started));
+          _assistantStartedAt = null;
+          _firstDeltaAt = null;
+        }
         // message_end 为权威终稿：丢弃增量，直接吸收
         // ISSUE-025：先把还没揭示完的字符直接放全 —— 终稿是权威内容，
         // 不能因为动画还没跑完就少显示几个字。
@@ -490,7 +547,19 @@ class ChatReducer {
       }
       return o;
     }
+    if (type == 'tool_execution_start') {
+      // 实时统计：与 tool_execution_end 配对得出工具调用用时（此前该事件被忽略）。
+      final id = (e['toolCallId'] as String?) ?? '';
+      if (id.isNotEmpty) _toolStartedAt[id] = DateTime.now();
+      return o;
+    }
     if (type == 'tool_execution_end') {
+      // 实时统计：工具用时。
+      final tid = (e['toolCallId'] as String?) ?? '';
+      final tStarted = _toolStartedAt.remove(tid);
+      if (tStarted != null) {
+        usage.addToolDuration(DateTime.now().difference(tStarted));
+      }
       final result = (e['result'] as Map?)?.cast<String, dynamic>();
       _fillToolResult(
         id: (e['toolCallId'] as String?) ?? '',

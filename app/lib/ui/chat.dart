@@ -896,6 +896,7 @@ class PiComposer extends StatelessWidget {
     this.dense = false,
     this.enabled = true,
     this.hintLine,
+    this.statsBar,
     this.canSend,
   });
 
@@ -908,6 +909,10 @@ class PiComposer extends StatelessWidget {
   final String hint;
   final bool dense, enabled;
   final String? hintLine;
+
+  /// 底栏状态条（会话统计；ISSUE-090）。与 [hintLine] **同一行**：左＝状态条，右＝提示。
+  /// 由页面构建（含点击开统计面板），本组件只负责排版。
+  final Widget? statsBar;
 
   /// 外部传入的发送可用态（页面在输入变化时 setState）；缺省按当前文本推断。
   final bool? canSend;
@@ -979,7 +984,27 @@ class PiComposer extends StatelessWidget {
                 ),
         ]),
       ),
-      if (hintLine != null && !dense)
+      // ISSUE-090：底栏状态条（会话统计）与提示行**同一行** —— 左＝可点统计条，右＝提示（窄屏省略提示）。
+      if (statsBar != null)
+        Padding(
+          padding: EdgeInsets.only(top: dense ? 5 : 7),
+          child: Row(children: [
+            statsBar!,
+            if (!dense && hintLine != null) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  hintLine!,
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 10.5, color: t.text3),
+                ),
+              ),
+            ],
+          ]),
+        )
+      else if (hintLine != null && !dense)
         Padding(
           padding: const EdgeInsets.only(top: 7),
           child: Text(
