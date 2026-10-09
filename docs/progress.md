@@ -2899,3 +2899,18 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   **产物复核按 AGENTS §5.2**（双次哈希 + zip 校验）；平板覆盖安装数据保留。
 - 真机：确认框逐字显示四行提示（截图 + uiautomator 结构）；**点取消退出、未执行安装**（`packages` 仍 0 项、无 node 进程）。
 - 交付记录 `releases/VERSIONS-v1.2.6.md`；证据 `_scratch/f6-verify-2026-10-09/README.md`。
+
+---
+
+## phase-124（2026-10-10）— A5 会话类 RPC 成功位 + A1 真机收尾（v1.2.7 / 196）
+
+- **A5（ISSUE-075 同族）**：`exportHtml` / `forkPoints` / `forkFrom` / `cloneSession` / `renameCurrent` 五处补
+  `_ensureRpcOk`（`export_html` / `get_fork_messages` / `fork` / `clone` / `set_session_name`），**先校验后副作用**；
+  修掉「导出/克隆/分叉/改名失败仍弹成功」「forkPoints 失败被说成没有可分叉消息」五类假成功。
+  调用点本来就有 catch+toast/snackbar ⇒ 未改 UI。契约测试 +19 条断言，全量 30/30。
+  真机（停引擎）：克隆「克隆失败：引擎未运行」、导出「导出失败：引擎未运行」；验证后引擎恢复。
+- **A1（ISSUE-068 收尾）**：空会话首条实跑成功（`A1CHECKOK`，无 410）；出厂默认留空已生效；
+  根因复核 `model-resolver.js:40` = `"opencode-go": "kimi-k3"` ⇒ 内置默认表过期根因随换代消除；**1 次真实调用 <$0.01**。
+- 闸门：analyze 0；逻辑测试 30/30；单包构建；产物 72,280,498 B sha256 `6CE5DA19…B839AE`（双次哈希 + zip 校验）；平板装机 1.2.7。
+- **设备状态（如实）**：A11 手机侧 22 套主题复核做到「主题 02」即被用户取走手机 ⇒ 手机实装 v1.2.6、主题停在 02，
+  03–07 那批是否已应用 = **UNKNOWN**，待回退到 21 并续做。

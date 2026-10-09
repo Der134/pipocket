@@ -136,3 +136,26 @@
 - `[未验证]` **widget 级测试**（本机 `flutter test` 起不来）；现为**源码契约断言**
   （变异验证 2 处实测 FAIL 后已还原）。
 - `[未验证]` 同会话 toast 与「长按菜单 → 继续此会话」（`sessions_page.dart:395` 菜单项 → `:417` 调 `_continue`）的路径一致性未单独实测。
+
+---
+
+## 11. A5 收尾：同族五处已修（2026-10-10，v1.2.7 / 196，代码 HEAD `309a4a8`）
+
+§「未修（同族缺口仍在）」列的五处**全部补齐**（外加把 `forkPoints` 一并纳入 —— 它属同一类「把失败说成没有」）：
+
+| 方法 | RPC type 校验 | 原坏行为（已消） |
+|---|---|---|
+| `exportHtml` | `export_html` | 失败仍返回路径 ⇒ 弹「已导出」而文件不存在 |
+| `forkPoints` | `get_fork_messages` | 失败返回空表 ⇒ UI 说「没有可分叉的用户消息」 |
+| `forkFrom` | `fork` | 失败仍弹「已分叉到新会话」 |
+| `cloneSession` | `clone` | 失败仍弹「已克隆为新会话」 |
+| `renameCurrent` | `set_session_name` | 空名回 `success:false` ⇒ 弹「已重命名」而名字没变 |
+
+- **实现口径**：统一走既有 `_ensureRpcOk(r, <type>)`；**先校验、后副作用**（`_syncSessionFile()` / `sessionChanged++` 在校验之后）；
+- **可见性**：五个方法的调用点（`sessions_page.dart` / `chat_page.dart` / `ui/engine_page.dart`）**本来就有** `catch` + `_toast`/`showSnackBar` ⇒ 抛异常即用户可见，未改 UI；
+- **测试**：`app/test/logic/rpc_result_guard_test.dart` 新增 **19 条**契约断言（五方法的存在性/顺序 + 四个调用点 toast 文本存在性）；全量 **30/30 文件**绿；
+- **真机（FACT）**：停引擎后「克隆」⇒ **「克隆失败：引擎未运行」**、「导出 HTML」⇒ **「导出失败：引擎未运行」**（原为假成功）；
+  证据 `_scratch/a5-verify-2026-10-10/`（截图 3 张 + dump），验证后引擎已恢复运行。
+
+**仍未修 / 未验证（如实）**：① 回执里 `cancelled: true` 仍不区分（`success:true`+`cancelled:true` 视为成功）；
+② 「引擎运行中 pi 回 `success:false`」的真机样本未构造（本机验的是「引擎未运行」路径）⇒ 该分支由契约断言覆盖。

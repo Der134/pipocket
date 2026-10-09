@@ -186,3 +186,18 @@ deepseek-v4.1-flash / glm-5.1`，与 phase-81 逐屏 dump 的 screen 1 **逐项�
 - ISSUE-034 / ISSUE-061 同轮 phase-83 取证（D2(c) 错误行落盘 FAIL、B9 跨供应商 compact stall），但**均与本 issue 独立**
 - `docs/acceptance.md` §6 的 O 系列未闭环清单（本文对应新增 O13，补丁见 `_scratch/ph3_docpatch.md` §1.6）
 - `docs/progress.md` phase-82 段（I2 行）/ phase-83 段（B10 行）、`issues/INDEX.md`（待加 ISSUE-068 行）
+
+---
+
+## 11. A1 收尾：换代后空会话首条实跑（2026-10-10，v1.2.7 / 196）
+
+- **FACT**：设置页「默认供应商 / 模型」= 「（未设置 · 由引擎按可用凭证自动选择）」⇒ 出厂「不设默认模型」口径生效（ISSUE-074 同批产物）；
+- **FACT**：新建空会话（`0 条` / `上下文 0%` / chip `deepseek · deepseek-v4-pro`）首条消息
+  `reply with exactly A1CHECKOK` ⇒ 回复 **`A1CHECKOK`**，**无错误卡、无 410**；
+- **FACT（根因复核，零成本）**：随包资产 `dist/core/model-resolver.js:40` = `"opencode-go": "kimi-k3"`
+  （旧 0.87.1 内置表为 `kimi-k2.6` = 被网关 410 的那个）⇒ **「内置默认表过期」根因已随 ISSUE-079 换代消除**；
+- **成本（F-018 纪律）**：**仅 1 次真实调用**，会话列表显示 `<$0.01`；
+- **UNKNOWN**：`kimi-k3` 在 `opencode-go` 网关的实际可用性 —— 本机未配该供应商凭证（命中的是用户已配置的 `deepseek`）；
+  判定方式：在该网关配一次凭证后用空会话实跑（会产生真实调用）；
+- **仍开放**：本文 §7 候选处置 ②「App 侧 410 友好归因 + 一键切」**未拍板**（原判为可选、不阻塞）。
+- 证据：`_scratch/a1-verify-2026-10-10/`（README + 截图 + dump）。
