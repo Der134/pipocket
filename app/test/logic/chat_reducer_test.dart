@@ -387,7 +387,60 @@ void main() {
     check(PiImagePart.fromContent({'type': 'text', 'text': 'x'}) == null, '非图片块 ⇒ null');
   }
 
-  // ── 9. friendlyError 映射表 ─────────────────────────────────────────
+  // ── 9. ISSUE-088：带附图消息的回显去重（pi 追加 [Image: …] 注记）──────
+  {
+    const pend = '（附件：图片 a12c.png，已作为视觉输入）\n\nTranscribe the exact text of the top tool card.';
+    const note =
+        '\n\n[Image: original 2136x3200, displayed at 1335x2000. Multiply coordinates by 1.60 to map to original image.]';
+
+    // ① 精确匹配仍然有效（回归）
+    final a = ChatReducer();
+    a.pendingUserEcho.add({'text': pend, 'mode': 'local'});
+    final oa = a.handleEvent({
+      'type': 'message_start',
+      'message': {'role': 'user', 'content': pend},
+    });
+    check(a.msgs.isEmpty && !oa.structural, '精确匹配仍被跳过（不回归）');
+
+    // ② 带附件：引擎回显 = 本地文本 + pi 的图片注记 ⇒ 必须认作同一条（否则两条气泡）
+    final b = ChatReducer();
+    b.pendingUserEcho.add({'text': pend, 'mode': 'local'});
+    final ob = b.handleEvent({
+      'type': 'message_start',
+      'message': {'role': 'user', 'content': '$pend$note'},
+    });
+    check(b.msgs.isEmpty && !ob.structural, 'ISSUE-088：附图消息的引擎回显被认作同一条（无重复气泡）');
+    check(b.pendingUserEcho.isEmpty, 'ISSUE-088：匹配后待抑制项被消费');
+
+    // ③ absorb 模式（steer/followUp）带注记同样要吸收
+    final c = ChatReducer();
+    c.pendingUserEcho.add({'text': pend, 'mode': 'absorb'});
+    final oc = c.handleEvent({
+      'type': 'message_start',
+      'message': {'role': 'user', 'content': '$pend$note'},
+    });
+    check(c.msgs.length == 1 && oc.structural && oc.scroll, 'ISSUE-088：absorb 模式带注记仍被吸收');
+
+    // ④ 负例：只是「以旧文本开头」的**新**消息不得被吞掉
+    final d = ChatReducer();
+    d.pendingUserEcho.add({'text': 'hi', 'mode': 'local'});
+    final od = d.handleEvent({
+      'type': 'message_start',
+      'message': {'role': 'user', 'content': 'hi there'},
+    });
+    check(d.msgs.length == 1 && od.structural, '负例：前缀相同但非图片注记 ⇒ 当作新消息吸收（不误吞）');
+    check(d.pendingUserEcho.length == 1, '负例：未消费待抑制项（留给真正的那条回显）');
+
+    final e2 = ChatReducer();
+    e2.pendingUserEcho.add({'text': 'hi', 'mode': 'local'});
+    e2.handleEvent({
+      'type': 'message_start',
+      'message': {'role': 'user', 'content': 'hi\nno image note here'},
+    });
+    check(e2.msgs.length == 1, '负例：换行后不是 [Image: …] ⇒ 也当新消息');
+  }
+
+  // ── 10. friendlyError 映射表 ─────────────────────────────────────────
   check(friendlyError(null).contains('未给出具体原因'), '空错误兜底文案');
   check(friendlyError('').contains('未给出具体原因'), '空串兜底');
   check(friendlyError('402 insufficient balance').contains('充值'), '402 → 充值指引');

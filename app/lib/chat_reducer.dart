@@ -376,16 +376,38 @@ class ChatReducer {
     return a.blocks[index];
   }
 
+  /// 找出与「引擎回显文本」匹配的待抑制项下标（回显去重，ISSUE-012；[pendingUserEcho] 见下）。
+  ///
+  /// ① **精确相等**：常规路径。
+  /// ② **带附件时的前缀匹配（ISSUE-088）**：pi 会把图片归一化注记
+  ///    `[Image: original 2136x3200, displayed at 1335x2000. Multiply coordinates by …]`
+  ///    **追加**到用户消息文本之后，于是本地回显（`（附件：图片 x.png，已作为视觉输入）\n\n<prompt>`）
+  ///    与引擎回显不再逐字相等 ⇒ 精确比对失配 ⇒ 同一句话在聊天页出现**两条气泡**（2026-10-10 真机实测）。
+  ///
+  /// 只在「多出来的那段**确为** pi 的 `[Image: …]` 注记」时才认作同一条 ——
+  /// 否则会把「先发 hi、紧接着真的又发 hi there」误判成回显而吞掉一条用户消息。
+  int _matchPendingEcho(String txt) {
+    final exact = pendingUserEcho.indexWhere((r) => r['text'] == txt);
+    if (exact >= 0) return exact;
+    final imgNote = RegExp(r'^\s*\[Image:[^\]]*\]');
+    for (var i = 0; i < pendingUserEcho.length; i++) {
+      final pending = pendingUserEcho[i]['text'] ?? '';
+      if (pending.isEmpty || txt.length <= pending.length) continue;
+      if (!txt.startsWith(pending)) continue;
+      if (imgNote.hasMatch(txt.substring(pending.length))) return i;
+    }
+    return -1;
+  }
+
   /// 处理一条引擎事件，返回页面需要做的 UI 副作用。
-  EventOutcome handleEvent(Map<String, dynamic> e) {
-    final o = EventOutcome();
+  EventOutcome handleEvent(Map<String, dynamic> e) {    final o = EventOutcome();
     final type = e['type'] as String?;
     if (type == 'message_start') {
       // 用户消息回显（ISSUE-012）：本地已加的跳过；steer/followUp 排队的正式吸收
       final m = (e['message'] as Map?)?.cast<String, dynamic>();
       if (m?['role'] == 'user') {
         final txt = contentText(m?['content']);
-        final i = pendingUserEcho.indexWhere((r) => r['text'] == txt);
+        final i = _matchPendingEcho(txt);
         if (i >= 0) {
           final mode = pendingUserEcho.removeAt(i)['mode'];
           if (mode == 'local') return o;
