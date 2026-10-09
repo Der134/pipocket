@@ -25,6 +25,7 @@ import 'ui/engine_page.dart' show engineSelfTestReceipt;
 import 'ui/mcp_page.dart';
 import 'ui/primitives.dart';
 import 'ui/providers_page.dart';
+import 'ui/resources_page.dart';
 import 'ui/theme_picker.dart';
 import 'ui/theme_signature.dart';
 import 'workspace_manager.dart';
@@ -1069,6 +1070,12 @@ class _SettingsPageState extends State<SettingsPage> {
           _valueRow('themes（主题文件路径）',
               '${((_s['themes'] as List?) ?? const []).length} 项',
               () => _editStringList('themes', 'themes（每行一条）')),
+          const Divider(height: 18),
+          // ISSUE-084（F4）：只读资源页 —— 看清实际装载了什么（技能/提示模板来自 get_commands，主题来自 <pihome>/themes）
+          _valueRow('资源（技能 / 提示模板 / 主题）', '查看 →',
+              () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const ResourcesPage())),
+              sub: '清单来自 pi 的 get_commands（技能/提示模板）与 <pihome>/themes；只读不写，见 ISSUE-084'),
           const Divider(height: 18),
           _cliPanel(),
           _note('上面三项按钮通过内嵌 node 执行 `pi install / remove / list`（ISSUE-023）。'
