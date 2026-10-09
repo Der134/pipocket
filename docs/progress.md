@@ -2829,3 +2829,22 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   重开抽屉覆盖仍在（持久）；保存按钮变 disabled（`_dirty` 正确）。验完删除探针服务器（回到未配置）。
 - 坑：**软键盘弹出时 `uiautomator dump` 坐标与截图错位 ≈320px** ⇒ 有 IME 时必须截图量测互校。
 - 交付记录 `releases/VERSIONS-v1.2.1.md`；证据 `_scratch/f2-verify-2026-10-09/README.md`。
+
+---
+
+## phase-120（2026-10-09）— F3 会话命令面补齐 `/import` + `/tree`（ISSUE-083；v1.2.2 / 191）
+
+- 回源（`_scratch/pi-dist-inspect-2026-10-09/`）：`core/slash-commands.js:5,9` 有 `tree`/`import` 两个内置命令；
+  RPC 33 命令表**没有**同名命令，但有 `get_tree` / `get_entries` / `get_fork_messages` / `fork` / `switch_session`；
+  **`navigateTree` 只经 `commandContextActions` 给扩展**（`modes/rpc/rpc-mode.js:240-248`）⇒ TUI 的「就地切分支」不可达。
+- 实现：`session_files.dart`（纯 Dart：`parseSessionHeader` / `importTargetPath`（slug + 重名 -2…）/ `summarizeSessionTree` +
+  `sessionTreeText`）；`session_manager.dart`（`importSessionFile`：校验 → 落位 sessions 目录 → `switch_session` → 工作区链路同步；
+  `treeOverview`）；`local_commands.dart` + `chat_page.dart`（两条零 token 本地命令）。
+- 闸门：`dart analyze` 0；逻辑测试 **29/29 文件**（新增 `session_files_test`，46 断言）；单包构建；
+  产物 72,237,550 B sha256 `5486018E…818874`（与 v1.2.1 不同）；平板覆盖安装数据保留。
+- 真机：`/tree` 空会话 `2/1/0/2`；导入手工构造的含分叉 fixture ⇒ `/tree` `4/2/1/3/1`、会话上屏（3 条）、`$0.00`；
+  `/import` 不存在文件 ⇒ 可读回执；跨工作区导入（header.cwd=`/sdcard/Download`）⇒ 头部路径与回执「（已同步）」均命中；
+  会话列表置顶可见；验完删除探针会话 + `/sdcard` fixture（设备还原）。
+- 坑（可复用）：`adb shell input text` 的空格必须写 `%s`；平板导航是左侧 rail（x≈95）而非手机底部导航（y≈2924）；
+  `input keyevent 66` 可当发送键。
+- 交付记录 `releases/VERSIONS-v1.2.2.md`；证据 `_scratch/f3-verify-2026-10-09/README.md`。
