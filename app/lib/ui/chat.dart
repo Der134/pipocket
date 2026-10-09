@@ -2,14 +2,138 @@
 library;
 
 import 'dart:async';
+import 'dart:convert' show base64Decode;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../chat_reducer.dart' show PiImagePart;
 import '../error_attribution.dart';
 import '../syntax_lexer.dart';
 import '../theme.dart';
 import 'primitives.dart';
+
+/// 图片条（ISSUE-085 F5）：把 pi 的 `{type:"image",data,mimeType}` 块渲染成图。
+///
+/// 出现位置：① 工具结果的图片（`read` 读图片文件、MCP 图片资源、codemode `image()`）；
+/// ② 消息内容里的图片块（用户附图被 pi 规范化进 content）；③ codemode 里 `models.generateImages()` 的结果。
+///
+/// **失败必须可见**（不静默）：超限（> [PiImagePart.maxRenderBytes]）不解码只说明；坏 base64/解码失败给错误行。
+class PiImageStrip extends StatelessWidget {
+  const PiImageStrip({super.key, required this.images, this.dense = false});
+
+  final List<PiImagePart> images;
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final img in images) ...[
+          _one(context, t, img),
+          const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+
+  Widget _one(BuildContext context, PiTokens t, PiImagePart img) {
+    final kb = (img.approxBytes / 1024).toStringAsFixed(1);
+    final mime = img.mime.isEmpty ? 'image' : img.mime;
+    Widget body;
+    if (img.tooLarge) {
+      body = Text('图片过大（约 $kb KB > ${PiImagePart.maxRenderBytes ~/ (1024 * 1024)} MB），已跳过渲染以免占用内存。',
+          style: piText(t, size: 11.5, color: t.errText, height: 1.4));
+    } else {
+      try {
+        final bytes = base64Decode(img.data);
+        body = ClipRRect(
+          borderRadius: BorderRadius.circular(t.cardRadius),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: dense ? 200 : 280),
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.contain,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => _broken(t, mime, kb),
+            ),
+          ),
+        );
+      } catch (e) {
+        body = _broken(t, mime, kb, detail: 'base64 解码失败：$e');
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: img.tooLarge ? null : () => _openFull(context, img, mime, kb),
+          child: body,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '图片 · $mime · 约 $kb KB'
+          '${img.note.isEmpty ? '' : ' · ${img.note}'}'
+          '${img.tooLarge ? '' : '（点图放大）'}',
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: piText(t, size: 10.5, mono: true, color: t.text3, height: 1.4),
+        ),
+      ],
+    );
+  }
+
+  Widget _broken(PiTokens t, String mime, String kb, {String detail = ''}) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: t.errBg,
+          borderRadius: BorderRadius.circular(t.cardRadius),
+          border: Border.all(color: t.border),
+        ),
+        child: Text('图片无法显示（$mime · 约 $kb KB）${detail.isEmpty ? '' : '\n$detail'}',
+            style: piText(t, size: 11.5, color: t.errText, height: 1.4)),
+      );
+
+  void _openFull(BuildContext context, PiImagePart img, String mime, String kb) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final t = PiTokens.of(ctx);
+        Widget content;
+        try {
+          content = InteractiveViewer(
+            maxScale: 6,
+            child: Image.memory(base64Decode(img.data),
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) =>
+                    Text('图片无法显示（$mime · 约 $kb KB）', style: piText(t, size: 12, color: t.errText))),
+          );
+        } catch (_) {
+          content = Text('图片无法显示（$mime · 约 $kb KB）',
+              style: piText(t, size: 12, color: t.errText));
+        }
+        return Dialog(
+          insetPadding: const EdgeInsets.all(16),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: content),
+              const SizedBox(height: 8),
+              Text('图片 · $mime · 约 $kb KB${img.note.isEmpty ? '' : ' · ${img.note}'}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: piText(t, size: 11, mono: true, color: t.text3)),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
 
 /// 语法 token → 主题色。
 Color synColor(PiSyntax s, SynKind kind, Color fallback) {
@@ -316,6 +440,7 @@ class PiToolCallCard extends StatefulWidget {
     required this.toolName,
     required this.args,
     required this.output,
+    this.images = const <PiImagePart>[],
     this.seconds,
     this.running = false,
     this.aborted = false,
@@ -324,6 +449,9 @@ class PiToolCallCard extends StatefulWidget {
   });
 
   final String toolName, args, output;
+
+  /// 工具结果里的图片（ISSUE-085 F5；`read` 图片文件 / MCP 图片资源 / codemode `image()`）。
+  final List<PiImagePart> images;
   final String? seconds;
   final bool running;
   final bool aborted;
@@ -502,6 +630,15 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
                         style: piText(t, size: 10.5, mono: true, color: t.text3)),
                 ],
               ),
+            ),
+          ],
+          // ISSUE-085（F5）：工具结果里的图片 —— **折叠态也显示**（否则「只有图片没有文本」的结果
+          // 在卡片上看起来像空输出，等于静默丢失）。
+          if (widget.images.isNotEmpty) ...[
+            Container(height: 1, color: t.border),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+              child: PiImageStrip(images: widget.images, dense: widget.dense),
             ),
           ],
           if (outLines.isNotEmpty) ...[

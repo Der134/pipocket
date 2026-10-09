@@ -1793,6 +1793,9 @@ class _ChatPageState extends State<ChatPage>
       return _SystemNote(text: m.blocks.first.text);
     }
     if (m.role == 'user') {
+      // ISSUE-085（F5）：用户附图被 pi 规范化进 content（`core/agent-session.js:1499`）
+      // ⇒ 图片块与文本块并存，气泡下方补渲染，否则附图在历史里不可见。
+      final userImages = m.blocks.expand((b) => b.images).toList();
       return LayoutBuilder(builder: (ctx, c) {
         return Align(
           alignment: Alignment.centerRight,
@@ -1818,6 +1821,14 @@ class _ChatPageState extends State<ChatPage>
                     size: metrics.bodySize, color: t.userBubbleFg, height: 1.6),
               ),
             ),
+            if (userImages.isNotEmpty)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: c.maxWidth * metrics.bubbleMax),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: PiImageStrip(images: userImages, dense: metrics.compact),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.only(top: 2, right: 2),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1862,6 +1873,8 @@ class _ChatPageState extends State<ChatPage>
                   toolName: b.toolName.isEmpty ? 'tool' : b.toolName,
                   args: b.args.isEmpty ? '…' : b.args.replaceAll('\n', ' '),
                   output: b.output,
+                  // ISSUE-085（F5）：工具结果里的图片（此前被静默丢弃）
+                  images: b.images,
                   seconds: b.seconds,
                   running: b.runningTool,
                   aborted: b.aborted,
@@ -1869,6 +1882,11 @@ class _ChatPageState extends State<ChatPage>
                   // 手机判定同 layout_breakpoints：宽度 < 700 ⇒ PiDensity.phone。
                   dense: metrics.compact || MediaQuery.sizeOf(context).width < 700,
                   onStop: _stop,
+                ),
+              // ISSUE-085（F5）：独立图片块（消息内容里的 image 块，此前被静默丢弃）
+              'image' => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: PiImageStrip(images: b.images, dense: metrics.compact),
                 ),
               // ISSUE-025：正文用 visible —— 打字机揭示到哪就渲染到哪。
               // 渲染层：markdown 子集本地渲染（零 token，对齐桌面 TUI）。

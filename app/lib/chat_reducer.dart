@@ -30,13 +30,53 @@ int revealStep(int backlog) {
   return s < 6 ? 6 : s;
 }
 
+/// 一张图片块（ISSUE-085 F5）。pi 的规范形状（回源 `tools/.../read.js:27,38`、
+/// `core/agent-session.js:1499`）：`{ type:"image", data:<base64>, mimeType:"image/png", note?:string }`。
+///
+/// 来源有三处：① `read` 工具读图片文件；② 用户附图被规范化进 content；③ codemode 内
+/// `models.generateImages()`（分类器/图像生成都在沙箱内跑，App 只消费结果）。
+class PiImagePart {
+  const PiImagePart({required this.data, required this.mime, this.note = ''});
+
+  /// base64（**不含** `data:` 前缀）。
+  final String data;
+  final String mime;
+
+  /// `read` 工具附带的说明文字（图片文件时为路径等）。
+  final String note;
+
+  /// 解析一个 content 块；不是图片块 ⇒ null。
+  static PiImagePart? fromContent(Map<String, dynamic> m) {
+    if (m['type'] != 'image') return null;
+    final d = m['data'];
+    if (d is! String || d.isEmpty) return null;
+    return PiImagePart(
+      data: d,
+      mime: '${m['mimeType'] ?? m['mime_type'] ?? ''}',
+      note: '${m['note'] ?? ''}',
+    );
+  }
+
+  /// 解码后的粗略字节数（base64 → 3/4）；无效 base64 可能偏小，仅作护栏用。
+  int get approxBytes => data.length * 3 ~/ 4;
+
+  /// 是否超过渲染护栏（8 MB；`attach.dart` 的输入上限是 6 MB，同族）。
+  static const int maxRenderBytes = 8 * 1024 * 1024;
+  bool get tooLarge => approxBytes > maxRenderBytes;
+}
+
 /// 一条渲染块（与 pi 的 content 块一一对应）
 class ChatBlock {
-  String kind; // text | thinking | tool | error
+  String kind; // text | thinking | tool | error | image
   String text = '';
   String toolName = '';
   String args = '';
   String output = '';
+
+  /// 图片（ISSUE-085 F5）：
+  /// - `kind == 'image'` ⇒ 独立图片块（消息内容里的 image 块），通常 1 张；
+  /// - `kind == 'tool'` ⇒ 工具结果里的图片（可多张），与 [output] 并存。
+  final List<PiImagePart> images = [];
 
   /// 工具调用 id（`toolcall_start.id` / `toolcall_end.toolCall.id` /
   /// `tool_execution_end.toolCallId`）。用它把执行结果精确配对到对应工具卡；
@@ -218,13 +258,15 @@ class ChatReducer {
         name: (m['toolName'] as String?) ?? 'tool',
         output: contentText(content),
         isError: (m['isError'] as bool?) ?? false,
+        images: imageParts(content),
       )) {
         return;
       }
       final b = ChatBlock('tool')
         ..toolName = (m['toolName'] as String?) ?? 'tool'
         ..isError = (m['isError'] as bool?) ?? false
-        ..output = contentText(content);
+        ..output = contentText(content)
+        ..images.addAll(imageParts(content));
       msg.blocks.add(b);
     } else if (content is String) {
       msg.blocks.add(ChatBlock('text')..text = content);
@@ -241,6 +283,12 @@ class ChatReducer {
               ..id = (cm['id'] as String?) ?? ''
               ..toolName = (cm['name'] as String?) ?? ''
               ..args = const JsonEncoder.withIndent('  ').convert(cm['arguments'] ?? {}));
+          // ISSUE-085（F5）：图片块独立成一屏块（此前被静默丢弃）。
+          case 'image':
+            final img = PiImagePart.fromContent(cm);
+            if (img != null) {
+              msg.blocks.add(ChatBlock('image')..images.add(img));
+            }
         }
       }
     }
@@ -261,14 +309,15 @@ class ChatReducer {
     required String name,
     required String output,
     required bool isError,
+    List<PiImagePart> images = const <PiImagePart>[],
   }) {
     ChatBlock? byName;
     ChatBlock? anyEmpty;
     for (final msg in msgs.reversed) {
       for (final b in msg.blocks.reversed) {
-        if (b.kind != 'tool' || b.output.isNotEmpty) continue;
+        if (b.kind != 'tool' || b.output.isNotEmpty || b.images.isNotEmpty) continue;
         if (id.isNotEmpty && b.id == id) {
-          _applyToolResult(b, output, isError);
+          _applyToolResult(b, output, isError, images);
           return true;
         }
         if (byName == null && name.isNotEmpty && b.toolName == name) byName = b;
@@ -277,16 +326,36 @@ class ChatReducer {
     }
     final target = byName ?? anyEmpty;
     if (target == null) return false;
-    _applyToolResult(target, output, isError);
+    _applyToolResult(target, output, isError, images);
     return true;
   }
 
-  void _applyToolResult(ChatBlock b, String output, bool isError) {
+  void _applyToolResult(ChatBlock b, String output, bool isError,
+      [List<PiImagePart> images = const <PiImagePart>[]]) {
     b.output = output;
+    b.images.addAll(images);
     b.isError = isError;
     b.runningTool = false;
   }
 
+  /// 从 content（List 或单块）里抽出全部图片块（ISSUE-085 F5）；非图片内容忽略。
+  List<PiImagePart> imageParts(dynamic content) {
+    if (content is! List) return const <PiImagePart>[];
+    final out = <PiImagePart>[];
+    for (final c in content) {
+      if (c is Map) {
+        final img = PiImagePart.fromContent(c.cast<String, dynamic>());
+        if (img != null) out.add(img);
+      }
+    }
+    return out;
+  }
+
+  /// 文本化 content。
+  ///
+  /// ⚠️ **刻意不含图片占位符**（ISSUE-085 决策）：本函数参与用户消息**回显去重**
+  /// （`pendingUserEcho` 按文本比对），加 `[图片]` 会让带图消息的回显匹配失败 ⇒ 重复气泡。
+  /// 图片走 [ChatBlock.images]，由渲染层显示。
   String contentText(dynamic content) {
     if (content is List) {
       return content
@@ -400,11 +469,14 @@ class ChatReducer {
       return o;
     }
     if (type == 'tool_execution_end') {
+      final result = (e['result'] as Map?)?.cast<String, dynamic>();
       _fillToolResult(
         id: (e['toolCallId'] as String?) ?? '',
         name: (e['toolName'] as String?) ?? '',
-        output: contentText((e['result'] as Map?)?['content']),
+        output: contentText(result?['content']),
         isError: (e['isError'] as bool?) ?? false,
+        // ISSUE-085（F5）：实时路径同样要带走图片（此前只取文本 ⇒ 图片静默丢失）
+        images: imageParts(result?['content']),
       );
       o.structural = true;
       return o;

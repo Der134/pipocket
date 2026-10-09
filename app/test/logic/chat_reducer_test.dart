@@ -290,7 +290,104 @@ void main() {
     check(r.msgs.isEmpty && r.curAssistant == null, 'reset 清空消息与进行中状态');
   }
 
-  // ── 8. friendlyError 映射表 ─────────────────────────────────────────
+  // ── 8. ISSUE-085（F5）：图片块（此前被静默丢弃）────────────────────
+  {
+    const png1x1 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/AL+3wAAAABJRU5ErkJggg==';
+    final r = ChatReducer();
+    r.absorbMessage({'role': 'user', 'content': '看看这张图'});
+    r.absorbMessage({
+      'role': 'assistant',
+      'content': [
+        {'type': 'text', 'text': '我读一下。'},
+        {'type': 'toolCall', 'id': 'tc1', 'name': 'read', 'arguments': {'path': '/sdcard/a.png'}},
+      ],
+    });
+    r.absorbMessage({
+      'role': 'toolResult',
+      'toolCallId': 'tc1',
+      'toolName': 'read',
+      'isError': false,
+      'content': [
+        {'type': 'image', 'data': png1x1, 'mimeType': 'image/png', 'note': '/sdcard/a.png'},
+      ],
+    });
+    final card = r.msgs.last.blocks.last;
+    check(card.kind == 'tool', '工具卡仍在');
+    check(card.images.length == 1, '工具结果里的图片挂到同一张卡', '实际 ${card.images.length}');
+    check(card.images.first.mime == 'image/png' && card.images.first.note == '/sdcard/a.png',
+        '图片 mime/note 解析');
+    check(card.images.first.data == png1x1, 'base64 逐字保留');
+    check(!card.images.first.tooLarge && card.images.first.approxBytes > 0, '尺寸护栏与估算');
+    check(card.output.isEmpty, '纯图片结果没有文本（渲染层改为看图，不再像空输出）');
+
+    // 独立 image 块（消息 content 里的图片）：用户附图被 pi 规范化进 content
+    final r2 = ChatReducer();
+    r2.absorbMessage({
+      'role': 'user',
+      'content': [
+        {'type': 'text', 'text': '这张'},
+        {'type': 'image', 'data': png1x1, 'mimeType': 'image/jpeg'},
+      ],
+    });
+    final ub = r2.msgs.first.blocks;
+    check(ub.length == 2 && ub[1].kind == 'image', 'content 里的 image 块独立成块', '实际 ${ub.length}');
+    check(ub[1].images.single.mime == 'image/jpeg', '独立块 mime');
+    check(
+        r2.contentText([
+              {'type': 'text', 'text': '这张'},
+              {'type': 'image', 'data': png1x1, 'mimeType': 'image/jpeg'},
+            ]) ==
+            '这张',
+        'contentText 语义**不变**（不加 [图片] 占位：它参与回显去重）');
+
+    // 实时路径：tool_execution_end 也要带图
+    final r3 = ChatReducer();
+    r3.absorbMessage({
+      'role': 'assistant',
+      'content': [
+        {'type': 'toolCall', 'id': 'tc9', 'name': 'read', 'arguments': <String, dynamic>{}},
+      ],
+    });
+    r3.handleEvent({
+      'type': 'tool_execution_end',
+      'toolCallId': 'tc9',
+      'toolName': 'read',
+      'isError': false,
+      'result': {
+        'content': [
+          {'type': 'text', 'text': 'ok'},
+          {'type': 'image', 'data': png1x1, 'mimeType': 'image/webp'},
+        ],
+      },
+    });
+    final live = r3.msgs.last.blocks.last;
+    check(live.output == 'ok' && live.images.length == 1, '实时路径文本+图片并存',
+        'out=${live.output} imgs=${live.images.length}');
+    check(live.images.single.mime == 'image/webp', '实时路径 mime');
+    check(!live.runningTool, '实时路径回填后结束运行态');
+
+    // 坏数据：无 data / 空 data 的 image 块被跳过（不崩、不空块）
+    final r4 = ChatReducer();
+    r4.absorbMessage({
+      'role': 'assistant',
+      'content': [
+        {'type': 'image', 'mimeType': 'image/png'},
+        {'type': 'image', 'data': '', 'mimeType': 'image/png'},
+        {'type': 'text', 'text': '仍然有文本'},
+      ],
+    });
+    check(r4.msgs.first.blocks.length == 1 && r4.msgs.first.blocks.first.kind == 'text',
+        '无 data / 空 data 的 image 块被跳过');
+
+    // 超限护栏
+    final huge = PiImagePart(data: 'A' * (12 * 1024 * 1024), mime: 'image/png');
+    check(huge.tooLarge, '>8MB 估算 ⇒ tooLarge（渲染层只说明，不解码）');
+    check(!PiImagePart(data: png1x1, mime: 'image/png').tooLarge, '小图不拦');
+    check(PiImagePart.fromContent({'type': 'text', 'text': 'x'}) == null, '非图片块 ⇒ null');
+  }
+
+  // ── 9. friendlyError 映射表 ─────────────────────────────────────────
   check(friendlyError(null).contains('未给出具体原因'), '空错误兜底文案');
   check(friendlyError('').contains('未给出具体原因'), '空串兜底');
   check(friendlyError('402 insufficient balance').contains('充值'), '402 → 充值指引');
