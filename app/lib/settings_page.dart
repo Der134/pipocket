@@ -1042,6 +1042,19 @@ class _SettingsPageState extends State<SettingsPage> {
               await _reload();
             },
           ),
+          const Divider(height: 18),
+          // B15（ISSUE-061）：compact 诊断帧开关。此前只能手改 engine_args.json（App 私有目录）
+          // ⇒ 普通用户在 App 里开不了诊断面，A3 的「请求已发出 → 收到响应帧」时间差因此拿不到。
+          _switch(
+            'compact 诊断帧（diagCompactFrames）',
+            _args['diagCompactFrames'] == true,
+            (v) async {
+              await _settings.setDiagCompactFrames(v);
+              await _reload();
+            },
+            sub: '重启引擎生效。开启后 compact 的「→ 请求已发出 / ← 收到响应帧」两类帧（脱敏后）落引擎日志，'
+                '用于排查长时间卡顿与客户端中止（ISSUE-061）。',
+          ),
           _valueRow(
             '最大重试次数（maxRetries）',
             '${_n('retry', 'maxRetries', 3)}',
@@ -1236,7 +1249,8 @@ class _SettingsPageState extends State<SettingsPage> {
           _switch('阻止图片发送（images.blockImages）',
               _bn('images', 'blockImages', false),
               (v) => _setNestedBool('images', 'blockImages', v)),
-          _note('图片/文件附件输入（聊天页相册/拍照）属 ISSUE-010 余项，批次3后排期。'),
+          _note('聊天页「＋」已可附图/文件（相册或文件选择器）。模型侧收图上限由模型目录决定：'
+              '当前为 2000×2000 / ≤4.5 MB，pi 会自动缩放并追加 [Image: …] 注记。'),
         ]),
         _group('外观', [
           Row(children: [

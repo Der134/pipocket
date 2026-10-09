@@ -196,3 +196,47 @@ stall 场景按真机默认 idle=300s 换算：4×300s + 退避(2+4+8s) ≈ **20
 - 代码级事实（本次 grep 复核）：`diagCompactFrames` 全仓仅出现在
   `engine_service.dart:268`、`:443`（注释）与契约测试 `app/test/logic/compact_diag_frame_test.dart:132`
   ⇒ **设置页没有任何 UI 写入入口**，打开它只能改源码重打包或 `run-as` 改 `engine_args.json`（见上）。
+
+
+---
+
+## A3 收尾（2026-10-10，v1.2.10 / 199）：**拿到逐帧时间差；本轮未复现 stall**
+
+### 1. 前置：诊断开关终于有 UI 了（B15）
+
+Phase-4 诊断帧的开关是 `engine_args.json` 的**自定义键** `diagCompactFrames`
+（`EngineService._diagFrames = extra['diagCompactFrames'] == true`，`engine_service.dart:268`），
+而 `SettingsManager` 只能写 `args`/`namedArgs`/`extensions` ⇒ **App 里没有任何路径能开它**（release 版私有目录 adb 也不可写）
+⇒ A3 一直「够不着」。本轮把它做成「设置 → 压缩与重试 → compact 诊断帧」（**重启引擎生效**）。
+
+### 2. 第一次真正用上诊断面（FACT）
+
+- 会话：合成 JSONL（51 条 ≈ **30.6k tokens**）经 F3 的 `/import` 导入（零成本建上下文）；
+- 动作：聊天页「更多 → 立即压缩上下文 → 压缩」（**1 次真实调用**）；
+- 引擎日志（脱敏后）里的诊断帧：
+
+```
+02:49:46 [diag →] type=compact            frame={"type":"compact","id":"r22"}
+02:49:46 [diag ←] type=compaction_start   reason=manual      ← 请求→首帧 **12.68 ms**
+02:49:53 [diag ←] type=compaction_end     reason=manual（含真实摘要） ← 请求→完成 **7,206 ms ≈ 7.2 s**
+```
+
+⇒ **A3 验收（「请求已发出 → 收到响应帧」的端到端时间差）达成**：**12.7 ms / 7.2 s**；
+**未复现 stall**（成功完成并产出摘要）。
+
+### 3. 与历史现象的对照（FACT + INFERENCE）
+
+- **FACT**：v1.2.9（无诊断面）那轮，compact 触发后 App 侧**完全无痕** —— 完整引擎日志（400 行）里**一行 compact 都没有**，
+  logcat 也无 ⇒ 这**直接解释**了 phase-84 的「3 次 abort 在 logcat/诊断包均无痕」。
+- **INFERENCE**：上一轮「≥11 分钟无回执」**不能**作为 stall 证据（当时无诊断帧，无法证明请求是否已发出/是否回包）；
+  本轮有帧作证：同一量级会话 **7.2 秒**完成 ⇒ 上一轮更可能是**回执 toast 未被抓到**（或压缩未真正触发）。
+
+### 4. 仍未做 / 未判定（如实）
+
+① 诊断帧**未落 RPC response 帧** ⇒ `elapsedMs=` 本次未出现（只能按时间戳相减）；
+② 只测了**单次成功压缩**：**跨供应商对照**与**客户端中止（abort）**样本仍未做 —— 要做可用同一夹具 + 诊断面（每次约 $0.002）；
+③ 大会话**首次**导入后聊天页停在「正在导入」>5 分钟不刷新（重试即成功）根因未定位。
+
+### 5. 证据
+
+`_scratch/a3-diag-2026-10-10/`（诊断帧截图 + 开关开启/还原各步 dump）、`_scratch/a3-stall-2026-10-10/`（夹具 + 上一轮计时）。

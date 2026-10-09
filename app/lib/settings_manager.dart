@@ -100,6 +100,28 @@ class SettingsManager {
     await f.writeAsString(jsonEncode(j), flush: true);
   }
 
+  /// ISSUE-061 / B15：**compact 诊断帧**开关（`engine_args.json` 的**自定义键** `diagCompactFrames`）。
+  ///
+  /// 为什么需要 UI：逐帧时间差（「请求已发出」→「收到响应帧」）只在开启后落引擎日志
+  /// （`EngineService._diagFrames = extra['diagCompactFrames'] == true`，`engine_service.dart:268`；
+  /// 帧格式见 `engine_log.dart` 的 `diagFrameLine`，落盘前已脱敏）。
+  /// 此前只能手改 App 私有目录里的 `engine_args.json` ⇒ 普通用户在 App 里**无法开启** ⇒ 卡住 A3（ISSUE-061）。
+  /// **重启引擎生效**（与其它启动参数一致）。
+  Future<void> setDiagCompactFrames(bool on) async {
+    final j = await engineArgs();
+    if (on) {
+      j['diagCompactFrames'] = true;
+    } else {
+      j.remove('diagCompactFrames');
+    }
+    await _writeEngineArgs(j);
+  }
+
+  Future<bool> diagCompactFrames() async {
+    final j = await engineArgs();
+    return j['diagCompactFrames'] == true;
+  }
+
   /// 开关型启动参数（--offline / --no-context-files 等），重启引擎生效。
   Future<void> setEngineFlag(String flag, bool on) async {
     final j = await engineArgs();
