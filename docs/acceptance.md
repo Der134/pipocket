@@ -434,3 +434,20 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 8 | rail 图标「压根不对」 | 图标装入圆角方块（选中=主题浅底方块+主题色） | 同上 | OK 同上 |
 | 9 | 导航项 | `MCP 协议生态` 加 `NEW` 徽标 + `(1.0.4)` 副行 | `pipoc_tablet_portrait.png` | OK |
 | 10 | 数据真实性 | 遥测值为**真实测量**（RPC 往返 / 进程 RSS / MCP 数），**不复刻渲染图演示值**（D20） | `VERSIONS-v1.1.20.md` §3 | 注意：与稿中演示值不同（有意） |
+
+## 20. F2 工具暴露管理（ISSUE-082，phase-119，2026-10-09，v1.2.1 / 190）
+
+> 范围 = MCP **4 级** `exposure`（第五级 `model-only` 真机拒绝）+ 服务器级/工具级 `toolExposure`，
+> 读写均**直读/直写** `<pihome>/mcp.json`（归口 `SettingsManager`）。交付件 `releases/pipocket-v1.2.1-arm64-release.apk`。
+
+| # | 验收项 | 判据 | 结果 |
+|---|--------|------|------|
+| 1 | 纯函数保留其他字段 | 逻辑测试（command/args/env/headers/description/timeout/其他服务器/顶层键） | ✅ |
+| 2 | 写回语义对齐 pi | `codemode` 写非覆盖项 ⇒ 删键；别名归一；缩进保留 | ✅ |
+| 3 | 失败闭合 | 未知服务器 / 非法值（含 `model-only`）/ 坏 JSON ⇒ 抛错不落盘 | ✅ |
+| 4 | 真机写入生效 | 抽屉改 `deferred` + 覆盖 `special_tool=hidden` ⇒ 卡片 `deferred · 工具级覆盖 ×1` | ✅ `_scratch/f2-verify-2026-10-09/j_card.png` |
+| 5 | **pi 自身回读** | `pi mcp list --json`：`"exposure": "deferred"` + `"errors": []` | ✅ `k_diag.png` |
+| 6 | 持久 | 引擎重启 + 页面重载后重开抽屉，覆盖仍在；保存按钮 disabled | ✅ `l_sheet2.png` / `ui20.xml` |
+| 7 | 设备还原 | 删除探针服务器 ⇒ 回到「未配置 MCP 服务器」 | ✅ `m_clean.png` |
+| 8 | 闸门 | analyze 0 / 逻辑测试 28-28 文件 / 单包构建 / 装机 / 非白比 ≫0 | ✅ |
+| — | **未验证（不计 PASS）** | `toolExposure` 的**生效**暴露（无可用 MCP 端点）；通配式真机匹配；手机侧装机 | ⚠️ |

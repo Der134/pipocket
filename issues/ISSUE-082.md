@@ -1,6 +1,12 @@
 # ISSUE-082 F2：MCP 工具暴露管理（4 级 `exposure` + `toolExposure`，直读写 `<pihome>/mcp.json`）
 
-> **状态**：🟢 **已立项（2026-10-09，用户指令「完全了解项目进度，先进行F2」）**。
+> **状态**：✅ **已落地 + 真机验证（2026-10-09，v1.2.1 / 190；代码 HEAD `4f5290d`）**。
+> 闸门：`dart analyze` 0 / 逻辑测试 **28/28 文件**（本文件新增 44 条断言）/ 单包前台构建 `√ Built … (68.9MB)` /
+> 平板覆盖安装 `Success`（数据保留）/ 截图非白比 0.8556–0.9995（11 张，无整页空白）。
+> 真机链路：抽屉改 `exposure=deferred` + 覆盖 `special_tool=hidden` ⇒ 卡片 `deferred · 工具级覆盖 ×1`；
+> **`pi mcp list --json` 回显 `"exposure": "deferred"` 且 `"errors": []`**（pi 自身配置加载器 = 独立判据）；
+> 引擎重启 + 页面重载后重开抽屉覆盖仍在（持久）；验完已删除探针服务器（设备还原）。
+> 证据 `_scratch/f2-verify-2026-10-09/README.md`（11 张截图 + 非白比 + CLI 原文）；交付记录 `releases/VERSIONS-v1.2.1.md`。
 > **范围定案（真机实验后）**：原候选「工具暴露**五级** UI」⇒ **修正为「MCP 4 级 `exposure` + 服务器级/工具级 `toolExposure`」**
 > —— 第五级 `model-only` 在 MCP 上**不可达**（真机 `EXIT=1`：`exposure must be one of "codemode", "deferred", "direct", "hidden"`）。
 > 证据 `_scratch/mcp-exposure-probe-2026-10-09/README.md`；范围同步见根 `TODO.md` §7 / §7.1。
@@ -53,15 +59,17 @@
 
 ## 3. 【验收标准】
 
-- [ ] 纯函数：写 exposure/toolExposure 后**其余字段（command/args/url/env/headers/description/enabled/timeout/auth）
+- [x] 纯函数：写 exposure/toolExposure 后**其余字段（command/args/url/env/headers/description/enabled/timeout/auth）
       与其他服务器、顶层键逐字保留**（逻辑测试断言）
-- [ ] 与 pi 语义对齐：`codemode` 写入非覆盖项 ⇒ **删键**（回默认）；`codemode-deferred` ⇒ 落盘为 `codemode`；
+- [x] 与 pi 语义对齐：`codemode` 写入非覆盖项 ⇒ **删键**（回默认）；`codemode-deferred` ⇒ 落盘为 `codemode`；
       非法值/未知服务器/坏 JSON ⇒ **抛错且不落盘**
-- [ ] 真机：卡片可改 exposure ⇒ 重启引擎后 **`pi mcp list --json` 回显该值**（pi 自身配置加载器 = 独立判据）
-- [ ] 真机：工具级覆盖写入后**回读持久**（重进抽屉仍在），且 `pi mcp list --json` **`errors` 为空**（pi 校验通过）
-- [ ] 项目级覆盖/项目级服务器：编辑入口禁用且写明原因（不改项目文件）
-- [ ] `dart analyze` 0 问题；`tools/run-logic-tests.ps1` 全绿；单包前台构建 + 覆盖 `releases/`；
+- [x] 真机：卡片可改 exposure ⇒ 重启引擎后 **`pi mcp list --json` 回显该值**（pi 自身配置加载器 = 独立判据）
+- [x] 真机：工具级覆盖写入后**回读持久**（重进抽屉仍在），且 `pi mcp list --json` **`errors` 为空**（pi 校验通过）
+- [x] 项目级覆盖/项目级服务器：编辑入口禁用且写明原因（不改项目文件）
+- [x] `dart analyze` 0 问题；`tools/run-logic-tests.ps1` 全绿；单包前台构建 + 覆盖 `releases/`；
       平板装机 + 截图验页（非白比 > 0）
+
+> 未勾选项：无。**未验证项**见 §6（`toolExposure` 生效暴露 / 通配式真机匹配 / 手机侧装机）——**不计入 PASS**。
 
 ## 4. 【被什么阻塞】
 
@@ -80,9 +88,11 @@ D19（2026-10-08）明确 **Rejected ②「App 直接读写 mcp.json 文件」**
 ## 6. 未知 / 残余（不得当结论引用）
 
 - [ ] `toolExposure` **生效**暴露未验证（需可连接的 MCP 端点；`pi mcp list --json` 不直出配置值）。
+      已证的是：**写入持久 + pi 校验无错（`errors: []`）**。
 - [ ] 通配式（含 `*`）在真机的实际匹配行为未验证（源码级已回源：`toolPatternRegExp`，精确名优先）。
 - [ ] 写文件与 pi 自身写文件（`/mcp` TUI）并发时的竞态未测（App 侧无并发写入口）。
 - [ ] `autoEnableCodemode`（顶层键）未纳入 UI（本项不碰，保留用户原值）。
+- [ ] 手机侧（PMA110）装机未验（本轮未接入）。
 
 ## 7. 证据
 

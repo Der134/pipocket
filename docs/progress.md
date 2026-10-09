@@ -2809,3 +2809,23 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - 验证：_scratch/pixel-2026-10-08/composer_gap_fixed.png（上=渲染图 / 下=真机）——
   输入框与提示行之下只剩系统导航条；引擎页/设置页底部仍可点（v1.1.18 修复未回退）。
 - 交付：pipoc 72,180,578 B sha256 4d9980ff…1388；pipog 72,168,706 B sha256 2c549e05…b5a0。
+
+---
+
+## phase-119（2026-10-09）— F2 工具暴露管理（ISSUE-082；v1.2.1 / 190）
+
+- 用户指令「完全了解项目进度，先进行F2」；承接 2026-10-09 的真机实验定案（MCP **4 级** exposure + `toolExposure`）。
+- 源码回源（本机解包 `pi.tgz`，`_scratch/pi-dist-inspect-2026-10-09/`）：
+  `core/mcp-servers.js:37-39,126-136,141-159`（4 值 + `codemode-deferred` 别名 + 精确名/通配式解析顺序 + 校验）；
+  `extensions/mcp/config.js:36,64-82,123-147,181-193`（两级文件 + 覆盖型条目 + 写回语义 + 缩进保留）；
+  `extensions/mcp/cli.js:212-225,369-376`（**无** `--tool-exposure`；`list --json` 的 `toolExposure` 是反推值）。
+- 实现：`mcp_config.dart` 纯函数（`McpFileEntry`/`mcpFileEntries`/`setMcpExposureIn`/`setMcpToolExposureIn`，
+  失败闭合）；`settings_manager.dart` 归口（只写全局文件）；`ui/mcp_page.dart` 暴露策略抽屉
+  （服务器级 4 级 + 工具级覆盖增改删，保存直写 + 重启引擎）；`McpServer.overridePath` 支持「有项目级覆盖 ⇒ 只读」。
+- 闸门：`dart analyze` 0；逻辑测试 **28/28 文件**（`mcp_config_test` +44 断言）；单包构建 `√ Built … (68.9MB)`；
+  产物 72,229,526 B sha256 `CB074D30…086B7B`（与 v1.2.0 不同）；平板覆盖安装数据保留。
+- 真机：新增探针 HTTP 服务器 → 抽屉改 `deferred` + 覆盖 `special_tool=hidden` → 保存重启后卡片
+  `deferred · 工具级覆盖 ×1`；**`pi mcp list --json` 回显 `"exposure":"deferred"` + `"errors":[]`**（pi 校验通过）；
+  重开抽屉覆盖仍在（持久）；保存按钮变 disabled（`_dirty` 正确）。验完删除探针服务器（回到未配置）。
+- 坑：**软键盘弹出时 `uiautomator dump` 坐标与截图错位 ≈320px** ⇒ 有 IME 时必须截图量测互校。
+- 交付记录 `releases/VERSIONS-v1.2.1.md`；证据 `_scratch/f2-verify-2026-10-09/README.md`。
