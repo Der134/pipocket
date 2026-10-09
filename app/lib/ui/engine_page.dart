@@ -981,7 +981,8 @@ class _EnginePageState extends State<EnginePage> {
           decoration: BoxDecoration(
             // 稿（`*_tablet_wide_engine.png` 工作区卡）该框是**下沉面**：05/06/07/08/16 五套实测
             // ≈ 各自 `paneAlt`（08 逐字节命中 #DBE1EC；原来用 `soft` ⇒ 08 渲染成**粉色** #FDE2E4）。
-            color: t.bgPanel,
+            // 套级覆盖（15 稿 `#D8E0D0`）；null ⇒ F-24 的 `paneAlt`。
+            color: t.spec.workdirBg == null ? t.bgPanel : Color(t.spec.workdirBg!),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text(vm.workspacePath ?? '加载中…',

@@ -772,8 +772,9 @@ class PiComposer extends StatelessWidget {
         decoration: BoxDecoration(
           // 稿 12 套审计（`*_tablet_wide_4pane.png` 输入行底）：该 pill 底色 **canvas Δ0 于 7 套**
           // （07/09/12/16/19/21/22）、`input` Δ0–3 于 3 套（05/06/14）、`card` 1 套（08）
-          // ⇒ 按用户 2026-10-09 决策**按多数派**改用画布色（原 `bgInput`）。
-          color: t.bg,
+          // ⇒ 按用户 2026-10-09 决策**按多数派**改用画布色（原 `bgInput`）；
+          // 套级覆盖（05 稿白 `#FFFFFF` / 17 稿紫 `#41144B`）用 `spec.pillBg`，null ⇒ 画布色。
+          color: t.spec.pillBg == null ? t.bg : Color(t.spec.pillBg!),
           borderRadius: BorderRadius.circular(t.radiusInput),
           border: Border.all(color: t.border),
           boxShadow: t.shadow,

@@ -122,6 +122,8 @@ class PiThemeSpec {
     this.heroGradient,
     this.glowColor,
     this.syntax = PiSyntaxPreset.vsDark,
+    this.workdirBg,
+    this.pillBg,
     this.alt1,
     this.alt2,
     this.alt3,
@@ -171,6 +173,12 @@ class PiThemeSpec {
   final int? alt1;
   final int? alt2;
   final int? alt3;
+
+  /// 套级：工作区路径框底色（null ⇒ 用 `paneAlt`，即 F-24 默认；15 稿为 `#D8E0D0`）。
+  final int? workdirBg;
+
+  /// 套级：输入 pill 底色（null ⇒ 用画布色，即 v1.1.67 按多数派默认；05 稿白 / 17 稿紫）。
+  final int? pillBg;
 
   // ── 几何 ─────────────────────────────────────────────────────────────
   final double borderWidth;
@@ -479,6 +487,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     titleLetterSpacing: -2.5,
     titleUpper: true,
     codeBg: 0xFFF1F1F1,
+    pillBg: 0xFFFFFFFF,
     codeHead: 0xFFE8E8E8,
     inlineCode: 0xFF3B5BFD,
     syntax: PiSyntaxPreset.vsLight,
@@ -975,6 +984,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     alt2: 0xFFC86D51,
     alt3: 0xFF212B22,
     codeBg: 0xFF212B22,
+    workdirBg: 0xFFD8E0D0,
     codeHead: 0xFF2C3828,
     inlineCode: 0xFFDDA15E,
     fontLabel: 'Recraft Sans / Outfit',
@@ -1079,6 +1089,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     btnStyle: PiButtonStyle.bevel,
     glowColor: 0xFF01CDFE,
     codeBg: 0xFF1B0B2E,
+    pillBg: 0xFF41144B,
     codeHead: 0xFF000080,
     inlineCode: 0xFF05FFA1,
     syntax: PiSyntaxPreset.neonDark,
