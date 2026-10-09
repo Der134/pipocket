@@ -2914,3 +2914,23 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - 闸门：analyze 0；逻辑测试 30/30；单包构建；产物 72,280,498 B sha256 `6CE5DA19…B839AE`（双次哈希 + zip 校验）；平板装机 1.2.7。
 - **设备状态（如实）**：A11 手机侧 22 套主题复核做到「主题 02」即被用户取走手机 ⇒ 手机实装 v1.2.6、主题停在 02，
   03–07 那批是否已应用 = **UNKNOWN**，待回退到 21 并续做。
+
+
+---
+
+## phase-125（2026-10-10）— ISSUE-087 工具卡失败态徽标（+ A12 残余/B11 引擎级验证；v1.2.8 / 197）
+
+- **方法（零成本，L36 再复用）**：设备本地 **stdio MCP 服务器**（`server.mjs`，只暴露 `echo_text`）+ 假 key mock 驱动工具调用；
+  配置写在**临时 agent 目录**的 `mcp.json`（**不碰用户 MCP 配置**），再用 F3 的 `/import` 把真实会话回放到 App。
+- **引擎级结论（FACT）**：`exposure=direct` ⇒ pi 走完 `initialize → notifications/initialized → tools/list → tools/call`（回执 `MCPMOCK:A12PROBE`）；
+  `exposure=hidden` ⇒ 仅 `initialize`，**不再 list/call**，模型调用得到 `Tool … not found` + `isError:true`
+  ⇒ **B11「进程级启停」语义坐实**（hidden = 从模型可见面移除，不是杀进程）⇒ ISSUE-080 该条残余关闭。
+- **App 侧（FACT）**：真实工具名 `mcp__mcpmock__echo_text` 渲染为 `⚡ [MCP] mcpmock · echo_text` + **`入参: { "text": "A12PROBE" }`**。
+- **顺带挖出真缺陷 ISSUE-087（FACT）**：那份 `isError:true` 的会话卡片徽标却是绿色「执行成功 · 0.0s ✓」——
+  `ChatBlock.isError` 被 reducer 正确记录，但 **UI 从不读它**（`ui/chat.dart` 的 `_badge()` 硬编码成功分支、`chat_page.dart` 未传参）。
+  修复：`PiToolCallCard` 增 `isError`，失败分支在成功分支前渲染 `执行失败 · <secs> ✗`（`t.errText`/`t.errBg`）；页面传 `isError: b.isError`；
+  新增 `tool_error_badge_test.dart`（11 条契约断言）⇒ 逻辑测试 **30 → 31 文件**。
+- **真机 A/B（FACT）**：同一 hidden 会话 v1.2.7 显示「执行成功 ✓」⇒ v1.2.8 显示「**执行失败 ✗**」；direct 会话仍「执行成功 ✓」（无回归）。
+- 闸门：analyze 0；逻辑测试 31/31；单包构建；产物 72,280,418 B sha256 `8651422E…CD1B26`（双次哈希 + zip 校验）；平板装机 1.2.8。
+- 设备还原：4 个探针会话删除（用户会话仍在）、`/sdcard` fixture 删除、mock kill、临时件清理、工作区切回。
+- 交付记录 `releases/VERSIONS-v1.2.8.md`；证据 `_scratch/a12-mcp-probe-2026-10-10/`。

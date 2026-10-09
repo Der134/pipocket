@@ -1878,6 +1878,8 @@ class _ChatPageState extends State<ChatPage>
                   seconds: b.seconds,
                   running: b.runningTool,
                   aborted: b.aborted,
+                  // ISSUE-087：失败回执必须走「执行失败」徽标（此前 isError 从不被 UI 读取）
+                  isError: b.isError,
                   // 设计稿两种视口写法不同：手机竖屏 `1.7s ✓`（窄）／平板四栏 `执行成功 · 1.7s ✓`。
                   // 手机判定同 layout_breakpoints：宽度 < 700 ⇒ PiDensity.phone。
                   dense: metrics.compact || MediaQuery.sizeOf(context).width < 700,

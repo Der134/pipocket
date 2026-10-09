@@ -444,6 +444,7 @@ class PiToolCallCard extends StatefulWidget {
     this.seconds,
     this.running = false,
     this.aborted = false,
+    this.isError = false,
     this.dense = false,
     this.onStop,
   });
@@ -455,6 +456,9 @@ class PiToolCallCard extends StatefulWidget {
   final String? seconds;
   final bool running;
   final bool aborted;
+
+  /// 工具回执是失败（`toolResult.isError` / `tool_execution_end.isError`）⇒ 徽标显示「执行失败 ✗」（ISSUE-087）。
+  final bool isError;
   final bool dense;
   final VoidCallback? onStop;
 
@@ -708,6 +712,16 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
         bg: t.warnSoft,
         mono: false,
       );
+    }
+    // ISSUE-087：`isError` 必须显式渲染 —— 此前**从不读** `ChatBlock.isError`，
+    // 于是「Tool … not found」这类失败回执也顶着绿色「执行成功」（真机实测，2026-10-10）。
+    if (widget.isError) {
+      final secs = widget.seconds ?? _elapsed;
+      return PiBadge(
+          label: widget.dense ? '$secs ✗' : '执行失败 · $secs ✗',
+          fg: t.errText,
+          bg: t.errBg,
+          mono: false);
     }
     // 设计稿 §2.1：成功徽标为「耗时 ✓」（手机竖屏 `1.7s ✓`；平板四栏 `执行成功 · 1.7s ✓`）。
     final secs = widget.seconds ?? _elapsed;

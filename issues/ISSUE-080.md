@@ -102,3 +102,23 @@
 - HTTP 新增与 OAuth 登录复制（离线无可用 MCP/OAuth 端点）；
 - 连接成功后的 `mcp__<server>__<tool>` 工具卡与 `direct` 暴露等待策略（需真实 server）；
 - 手机侧（OPPO PMA110）与「双机真机证据」验收项。
+
+
+---
+
+## A12 残余收尾进展（2026-10-10，v1.2.8 / 197）
+
+**已验（FACT，设备本地 stdio MCP 服务器 + 假 key mock，零成本；证据 `_scratch/a12-mcp-probe-2026-10-10/`）**：
+
+- **进程级「启停」的语义已坐实**（原 B11 问题）：App 的暴露开关即服务器条目的 `exposure`，pi 侧语义实测为
+  - `direct`：`initialize → notifications/initialized → tools/list → tools/call`（工具真的被调用，回执 `MCPMOCK:A12PROBE`）；
+  - `hidden`：`initialize` 后**不再 `tools/list` / `tools/call`**，模型调用得到 `Tool … not found` + `isError:true`。
+  ⇒ 「hidden = 从模型可见面移除」成立；**不是**杀进程（服务器仍被拉起一次）。
+- **MCP 工具有可读名 + 入参条**：真实工具名 `mcp__mcpmock__echo_text` 在 App 里渲染为
+  `⚡ [MCP] mcpmock · echo_text` + `入参: { "text": "A12PROBE" }`（A13 交付的能力在真实 MCP 调用下工作正常）。
+
+**仍未验（如实）**：
+
+- **HTTP（Streamable HTTP）新增**：仍**无活的 HTTP 端点** ⇒ 未做（本轮只覆盖 stdio）。
+- **OAuth 登录复制**：同上，无端点未验。
+- App 侧本轮只回放了**会话文件**（F3 `/import`）；「App 实时发起 MCP 调用」的完整链路未取真机证据（渲染组件同一）。
