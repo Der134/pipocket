@@ -767,8 +767,11 @@ class PiComposer extends StatelessWidget {
     final sendable = canSend ?? controller.text.trim().isNotEmpty;
     return Column(mainAxisSize: MainAxisSize.min, children: [
       Container(
-        constraints: BoxConstraints(minHeight: dense ? 42 : 48),
-        padding: EdgeInsets.all(dense ? 5 : 8),
+        // 手机（dense）稿 `pipoc_phone_portrait_chat.png` 的 composer pill 外高 = **37 dp**
+        // （逐行扫描：填充 `#FFFFFF` / 边 `#E5E1D6`，y 716..753）；内容高由 32 dp 圆形按钮决定
+        // ⇒ padding 2.5、minHeight 32 ⇒ 32+5 = **37 dp**（真机原为 42+10 = 52 dp，Δ15）。
+        constraints: BoxConstraints(minHeight: dense ? 32 : 48),
+        padding: EdgeInsets.all(dense ? 2.5 : 8),
         decoration: BoxDecoration(
           // 稿 12 套审计（`*_tablet_wide_4pane.png` 输入行底）：该 pill 底色 **canvas Δ0 于 7 套**
           // （07/09/12/16/19/21/22）、`input` Δ0–3 于 3 套（05/06/14）、`card` 1 套（08）
@@ -807,7 +810,7 @@ class PiComposer extends StatelessWidget {
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                contentPadding: EdgeInsets.symmetric(vertical: dense ? 6 : 10),
                 hintText: hint,
                 hintStyle: piText(t, size: dense ? 13 : 14, color: t.text3),
               ),
