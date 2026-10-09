@@ -1,7 +1,9 @@
 # ISSUE-074 出厂默认模型 `deepseek/deepseek-v4-flash` 在官方目录中不存在（F5）——**已定性：无功能影响，仅显示不一致**
 
-> **状态**：✅ **已定性（2026-09-28 平板真机 task-10）**：**对功能没有影响**；遗留的是「设置页显示值 ≠ 实际生效模型」的**观感不一致**，
-> 属**建议修**（改出厂默认值或设置页回显），**未修**。
+> **状态**：✅ **已修（2026-10-06，代码级；真机待下一版 APK）** —— 用户拍板「**不设默认模型，留空**」：
+> 出厂 `settings.json` 删 `defaultProvider`/`defaultModel`；老设备旧出厂对由 `isLegacyFactoryDefault()`
+> 一次性迁移清除（用户改过的值不动）；设置页空态文案与手输示例同步换真实 id。提交 `d01afaa`。
+> **原状态（历史）**：✅ 已定性（2026-09-28 task-10）：**对功能没有影响**，仅「设置页显示值 ≠ 实际生效模型」观感不一致，建议修、**未修**。
 > **发现**：2026-09-28 平板侧静态审计（phase-84 前置）；**定性**：task-10 真机探针（v1.1.6/118）。
 > **与 ISSUE-068 不是同一件事**（见下「区别」）。
 
@@ -66,3 +68,18 @@
   `_scratch/tb81/asset-catalog-x/.../pi-ai/dist/providers/data/deepseek.json`
 - 真机：`_scratch/tb81/evidence3/TASK10_REPORT.md`、`p1_settings_top.xml`、`p2_new_session_chip.xml`、`p2_turn_1.xml`、`p3_settings_default_unchanged.xml`
 - 相关：**ISSUE-068**（下架 410，另一件事）、**ISSUE-071**（F2c/F2d-2 错误映射）
+
+## 处置落地（2026-10-06，提交 `d01afaa`；代码级）
+
+用户拍板（回答 C1）：「**不用设置默认模型，默认为空就好**」——以「留空」取代原建议的「改真实 id」。
+
+| 改动 | 文件 |
+|---|---|
+| 出厂设置删 `defaultProvider`/`defaultModel`（保留 `defaultThinkingLevel: off`） | `app/assets/engine/settings.json` |
+| 老设备一次性迁移：已存在的 `settings.json` 若两键**逐字**等于旧出厂对（`deepseek`/`deepseek-v4-flash`）则删除；用户改过不动、解析失败不动文件 | `app/lib/engine_setup.dart`（`_ensurePiHome`）+ `app/lib/settings_merge.dart`（`isLegacyFactoryDefault`） |
+| 设置页空态文案 →「未设置 · 由引擎按可用凭证自动选择」；手输示例 `deepseek-v4-flash` → `deepseek-v4-pro` | `app/lib/settings_page.dart` |
+| 新增逻辑测试（10 断言：命中 / 旁键 / JSON 往返 / 改过任一键 / 残缺 / 空表） | `app/test/logic/settings_migrate_test.dart` |
+
+验证：`dart analyze` 0 问题；逻辑测试 **25/25**（基线 24 + 新增 1）。
+**真机未验证**（新装与迁移路径需下一版 APK）——验收 = 设置显示值 = 新建会话 chip 实际生效值。
+另：本条第 5 点提到的 `chat_page.dart:183` **注释**里的示例 id 未改（仅注释、非用户可见，避免扩大改动面）。
