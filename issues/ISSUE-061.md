@@ -240,3 +240,28 @@ Phase-4 诊断帧的开关是 `engine_args.json` 的**自定义键** `diagCompac
 ### 5. 证据
 
 `_scratch/a3-diag-2026-10-10/`（诊断帧截图 + 开关开启/还原各步 dump）、`_scratch/a3-stall-2026-10-10/`（夹具 + 上一轮计时）。
+
+
+---
+
+## A3 收尾（二）（2026-10-10，v1.2.11 / 200）：跨供应商对照 + **客户端中止样本**
+
+同一份 ~30.6k tokens 合成会话（`/import` 导入，零成本），不同供应商触发手动压缩，取 Phase-4 诊断帧的时间差：
+
+| 供应商 / 模型 | 结果 | `elapsedMs` |
+|---|---|---|
+| `deepseek` · deepseek-v4-pro | 成功（真实摘要） | **7,206 ms** |
+| `moonshotai-cn` · kimi-k3 | 失败 429（账户余额不足/已暂停） | **807 ms** |
+| `opencode-go` · qwen3.8-max | 失败 429（Go 月度用量上限） | **1,039 ms** |
+| `deepseek` · deepseek-v4-pro（**中止样本**） | `aborted:true` / `willRetry:false` / `error:"Compaction cancelled"` | **7,078 ms** |
+
+**关键（FACT）**：客户端中止**第一次有痕** —— 日志留下完整链路
+`[diag →] compact` → `compaction_start` → `compaction_end(aborted:true)` → `response(success:false, error=Compaction cancelled)`，
+随后 `引擎退出：已停止 code=143`（我在触发后 2 秒手动停引擎）。历史现象「3 次 abort 在 logcat/诊断包均无痕」**至此可解释**：
+**诊断面没开**时 App 侧不落任何 compact/abort 行（v1.2.9 实测：400 行引擎日志零 compact 行）。
+
+**更正上一轮自己的两条结论**：
+① 诊断帧**确实**落 RPC response 帧且**带 `elapsedMs`**（上轮说「未落」是没滚到那一行）；
+② qwen3.8-max 那次**确实发出了请求**（id=r30，1,039 ms 失败），上轮读的是滞后日志视图。
+
+**仍开放**：App 侧压缩期间**没有停止按钮**（历史那种「用户点停止」路径本版不可达）；`aborted` 样本仅「停引擎」一种触发方式。

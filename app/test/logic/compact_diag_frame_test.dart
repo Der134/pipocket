@@ -116,6 +116,43 @@ void main() {
   check(!resp.contains('abcdefghijklmnop'), 'sk- token 被打码', resp);
   check(resp.contains('sk-abcd***'), 'sk- token 保留前 5 位便于辨认', resp);
 
+  // ── A2. ISSUE-089：非 sk- 前缀的密钥标识 / 平台标识符也必须脱敏 ─────────
+  //
+  // 真机样本（2026-10-10，引擎日志实采）：
+  //   Moonshot/Kimi 429:  "... org-038d9cf6df854204a9fef58f9e9bd55f <ak-fcqugx8chnc111cfmhd1> is suspended ..."
+  //   opencode-go 429:    "... \"metadata\":{\"workspace\":\"wrk_01M2MQTFGAC70S4F1DNB016XFA\", ...}"
+  final iss089 = EngineLog.diagFrameLine(
+    dir: '←',
+    at: DateTime.utc(2026, 10, 10, 3, 0, 38),
+    type: 'response',
+    frame: '{"error":"Your account org-038d9cf6df854204a9fef58f9e9bd55f '
+        '<ak-fcqugx8chnc111cfmhd1> is suspended; workspace wrk_01M2MQTFGAC70S4F1DNB016XFA"}',
+  );
+  check(!iss089.contains('ak-fcqugx8chnc111cfmhd1'), 'ISSUE-089：ak- 密钥标识被打码', iss089);
+  check(iss089.contains('ak-fcqu***'), 'ISSUE-089：ak- 保留前缀+4 位便于辨认', iss089);
+  check(!iss089.contains('org-038d9cf6df854204a9fef58f9e9bd55f'), 'ISSUE-089：org- 账号标识被打码', iss089);
+  check(iss089.contains('org-***'), 'ISSUE-089：org- 只留前缀', iss089);
+  check(!iss089.contains('wrk_01M2MQTFGAC70S4F1DNB016XFA'), 'ISSUE-089：wrk_ 工作区标识被打码', iss089);
+  check(iss089.contains('wrk-***'), 'ISSUE-089：wrk_ 只留前缀', iss089);
+  // `<id>` 形态：密钥类已在上面被打码（保留前缀）；**裸 id** 走 `<***>`
+  final angle = EngineLog.diagFrameLine(
+    dir: '←', at: DateTime.utc(2026, 10, 10, 3, 0, 38), type: 'response',
+    frame: '{"error":"tenant <abcdef1234567890> rejected"}',
+  );
+  check(!angle.contains('abcdef1234567890'), 'ISSUE-089：<裸 id> 被打码', angle);
+  check(angle.contains('<***>'), 'ISSUE-089：<裸 id> 归一为 <***>', angle);
+
+  // 负例：正常文本不得被误伤（避免把日志打得读不出）
+  final neg = EngineLog.diagFrameLine(
+    dir: '←',
+    at: DateTime.utc(2026, 10, 10, 3, 0, 38),
+    type: 'response',
+    frame: '{"message":"compaction_start reason=manual user-agent pi/1.0.4 key-value pairs ok"}',
+  );
+  check(neg.contains('compaction_start'), '负例：普通字段名不被误伤', neg);
+  check(neg.contains('user-agent'), '负例：user-agent 这类短词不误伤', neg);
+  check(neg.contains('key-value pairs ok'), '负例：短 key-value 不误伤', neg);
+
   // 无帧文本时不留空壳字段（最小集原则）
   final bare = EngineLog.diagFrameLine(
       dir: '←', at: DateTime.utc(2026, 9, 29, 1, 2, 3), type: 'compaction_start');

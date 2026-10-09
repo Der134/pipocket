@@ -95,8 +95,22 @@ class EngineLog {
 
   // ── 脱敏（只在导出诊断包时使用）────────────────────────────────────
 
-  /// `sk-` 开头的长 token：保留前 5 位便于辨认供应商，其余打码。
-  static final _tokenRe = RegExp(r'(sk-[A-Za-z0-9_\-]{4})[A-Za-z0-9_\-]{6,}');
+  /// 密钥前缀族（`sk-`/`ak-`/`pk-`/`rk-`/`api-`/`key-`/`tok_`…）：保留「前缀+4 位」便于辨认供应商，其余打码。
+  ///
+  /// ISSUE-089（2026-10-10 真机）：provider 的错误文本会原样回显**非 `sk-` 前缀**的密钥标识 ——
+  /// 实测 Moonshot/Kimi 的 429 里带 `ak-fcqugx8chnc111cfmhd1` ⇒ 只认 `sk-` 会把它放进引擎日志与诊断包。
+  static final _tokenRe = RegExp(
+      r'\b((?:sk|ak|pk|rk|api|key|tok|token)[-_][A-Za-z0-9_\-]{4})[A-Za-z0-9_\-]{6,}');
+
+  /// 平台侧标识符（账号/组织/工作区/租户）：`org-<hex>`、`wrk_<base32>`、`acct_…` 等。
+  ///
+  /// 同批真机实测：Moonshot 回 `org-038d9cf6df854204a9fef58f9e9bd55f`、opencode-go 回 `wrk_01M2MQTFGAC70S4F1DNB016XFA`
+  /// ⇒ 诊断包里一旦带上就等于把账号/工作区标识交出去（AGENTS §5.4「宁可误伤不可漏」）。
+  static final _platformIdRe = RegExp(
+      r'\b(?:org|wrk|acct|account|team|project|workspace|tenant|user|uid)[-_][A-Za-z0-9]{8,}');
+
+  /// `<...>` 包裹的 id（provider 常用 `<key-id>` 形态）。
+  static final _angleIdRe = RegExp(r'<([A-Za-z0-9_\-]{8,})>');
 
   /// `Bearer <token>` / `Authorization` 头。
   static final _bearerRe = RegExp(r'(Bearer\s+)\S+', caseSensitive: false);
@@ -109,6 +123,14 @@ class EngineLog {
   static String redactLine(String s) {
     var r = s.replaceAllMapped(_jsonSecretRe, (m) => '${m.group(1)}***${m.group(3)}');
     r = r.replaceAllMapped(_tokenRe, (m) => '${m.group(1)}***');
+    // 平台标识符：只留前缀（org-/wrk_…），其余打码。
+    r = r.replaceAllMapped(_platformIdRe, (m) {
+      final v = m.group(0)!;
+      final i = v.indexOf(RegExp(r'[-_]'));
+      return i > 0 ? '${v.substring(0, i)}-***' : '***';
+    });
+    // `<id>` 形态（放在 token/platform 之后：`<sk-…>` 已被前两条处理）
+    r = r.replaceAllMapped(_angleIdRe, (m) => '<***>');
     r = r.replaceAllMapped(_bearerRe, (m) => '${m.group(1)}***');
     return r;
   }
