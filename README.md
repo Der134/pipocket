@@ -1,15 +1,14 @@
-# PiPocket（v2 双风格：PiPoC / PiPoG）
+# PiPocket（单 App，22 套主题：21 PiPoC / 22 PiPoG）
 
 安卓平板与手机上的图形界面 [pi coding agent](https://github.com/earendil-works/pi-coding-agent)
-客户端。**纯本机运行（双风格两个 APK：PiPoC / PiPoG）**——pi 与 Node 引擎内嵌在 App 里，不需要电脑、不需要 Termux、
+客户端。**纯本机运行（单 APK）**——pi 与 Node 引擎内嵌在 App 里，不需要电脑、不需要 Termux、
 不依赖任何远程服务。
 
-> **v2 UI 重构（2026-09-26）**：按 `pipocket-ui-redesign/` 方案重构为两套独立 App：
-> - **PiPoC**（`com.pipocket.pipoc`，暖白 Claude 风，`--flavor pipoc`）——默认先行
-> - **PiPoG**（`com.pipocket.pipog`，深色 Codex 风，`--flavor pipog`）
+> **单 App 双风格（2026-10-09 合并，`DECISIONS.md` D22）**：包名 `com.pipocket.pipoc`、应用标签 **PiPocket**；
+> 22 套主题**运行时可切换**（**21 PiPoC 暖白为默认** / 22 PiPoG 深色），不再有 pipoc / pipog 两个安装包。
 >
-> 两者可同时安装、**数据各自独立**（会话/凭证/工作区不互通）。四档自适应布局、
-> 自绘导航、token 主题、内置 Noto Sans/Serif SC + JetBrains Mono 子集字体。
+> **历史（v2 UI 重构 2026-09-26 ~ 2026-10-09）**：曾按 `pipocket-ui-redesign/` 重构为两套独立 App
+> （PiPoC `--flavor pipoc` / PiPoG `--flavor pipog`，可同时安装、数据各自独立）——**该形态已作废**。
 
 > 非官方客户端：基于 MIT 开源项目 pi 构建，与 pi 官方无关，不使用官方 logo。
 > API Key 只存在本 App 私有目录，永不外传、界面永不回显。
@@ -36,16 +35,16 @@
 ## 2. 三步上手
 
 ```text
-1. 安装 releases/pipoc-v1.1.10-arm64-release.apk（73,747,214 B ≈ 70.3MiB / 73.7MB，arm64-v8a，Android 7.0+）
-   （深色风格装 pipog-v1.1.10-arm64-release.apk，73,735,398 B ≈ 70.3MiB；两者可共存、数据独立）
+1. 安装 releases/pipocket-v1.2.0-arm64-release.apk（72,216,786 B ≈ 68.9MiB，arm64-v8a，Android 7.0+）
 2. 引擎页：点「安装引擎资产」→「启动引擎」；设置 → 供应商凭证里录一家 API Key
 3. 聊天页：新建会话 → 提问 → 看工具调用跑起来
 ```
 
-> 当前交付 **v1.1.10 (122)** 双 flavor（同签名 `450abf95…10b556`，可覆盖升级、数据保留）；
-> 手机（OPPO PMA110）与平板（Xiaomi Pad 7S Pro）均已真机复验（phase-86：ISSUE-069 / ISSUE-075 修复 PASS、
-> 内置 npm 端到端 PASS、诊断面 PASS），验收明细见 [`docs/acceptance.md`](docs/acceptance.md)
-> 与 [`docs/progress.md`](docs/progress.md) 的 phase-86 段。
+> 当前交付 **v1.2.0 (189) 单包**（同签名 `450abf95…10b556`，可覆盖升级、数据保留）；
+> 平板（Xiaomi Pad 7S Pro）已真机复验（覆盖安装 `Success`、版本位 1.2.0、设置页 10 个工具开关、
+> F1 codemode/tool_search 开关默认关、非白比 0.9995）；**手机（OPPO PMA110）本轮未接入**。
+> 验收明细见 [`docs/acceptance.md`](docs/acceptance.md)、[`docs/progress.md`](docs/progress.md)
+> 与 `releases/VERSIONS-v1.2.0.md`。
 > ⚠️ 本轮 `assetVersion` 由 5 升到 6：**覆盖安装新 APK 后首次启动会提示「引擎资产已过期」**，
 > 需在引擎页点「重装引擎资产」，下次启动才生效（既有防线的预期行为）。
 
@@ -58,7 +57,7 @@
 
 ```mermaid
 flowchart LR
-    subgraph APK["PiPocket 双风格 APK（PiPoC / PiPoG）"]
+    subgraph APK["PiPocket 单 App（22 套主题运行时可切换）"]
         UI["Flutter UI"]
         BR["内嵌桥接（node，绑 127.0.0.1）"]
         NODE["libnode.so（ARM64 26.4.0）"]
@@ -114,16 +113,16 @@ pipocket/
 ```powershell
 # Windows / PowerShell（注意：必须前台运行，后台任务会让 Gradle 文件锁失败）
 # ⚠️ 必须先钉 JDK 22：PATH 上的 Oracle JDK 27 会打断 Gradle 的 jlink/JdkImageTransform，
-#    两个 flavor 都会构建失败（横幅只给一段 AGP 提示，容易误判）。phase-81 真机交付轮踩过。
+#    构建会失败（横幅只给一段 AGP 提示，容易误判）。phase-81 真机交付轮踩过。
 $env:JAVA_HOME="C:\Program Files\Java\jdk-22"
 $env:GRADLE_OPTS="-Dorg.gradle.workers.max=1 -Dorg.gradle.vfs.watch=false"
 cd app
 
-# v2：必须带 flavor（两个独立 App，包名/图标/默认风格不同）
-flutter build apk --release --flavor pipoc --target-platform=android-arm64   # PiPoC 暖白
-flutter build apk --release --flavor pipog --target-platform=android-arm64   # PiPoG 深色
+# 合并后（2026-10-09 起）：单包构建，**不再带 --flavor**
+flutter build apk --release --target-platform=android-arm64
 
-# 产物：build/app/outputs/flutter-apk/app-<flavor>-release.apk（约 70.3MiB / 73.7MB：子集字体 ~16MB + 内置 npm 资产 3.39MB）
+# 产物：build/app/outputs/flutter-apk/app-release.apk（约 68.9MiB / 72.2MB：子集字体 ~16MB + 内置 npm 资产 3.39MB）
+# 镜像构建若报 pub.dev 不可达：先 `flutter pub get --offline`，之后加 `--no-pub`
 ```
 
 debug 构建把 `--release` 换成 `--debug`。签名配置读 `app/android/key.properties`
