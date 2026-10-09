@@ -65,7 +65,27 @@ dart analyze        → No issues found!                                  ✅
   页面**不得**用单一 `$_piHome/themes/<name>.json` 兜底 —— 那就是编造路径（v1.2.3 实测缺陷，见 §5）。
 - **清单取 pi 的 `get_commands`，不自己解析资源文件**：pi 已做扫描与校验，重复实现=漂移风险。
 
-## 5. 遗留（如实）
+## 5. 交付物复核（2026-10-09 收尾发现并处置，如实）
+
+**FACT**：本轮收尾复核时发现 `releases/pipocket-v1.2.4-arm64-release.apk` **不是合法 zip**（`zipfile.testzip()` → `BadZipFile`），
+逐字节比对显示**前 48 MiB 与构建镜像一致、自偏移 50,331,648（= 48 MiB 整）起至末尾全部不同**（21,786,462 字节差异），
+但**体积与 mtime 与镜像完全相同**（复制时 `File.Copy` 保留了源时间戳）；复制当场比对的哈希是**正确**的（`6536A7FF…`）。
+
+**FACT（三条同向反证 ⇒ 交付物本体无恙）**：
+① 构建镜像 `…\pipocket-rel-build\app\build\app\outputs\flutter-apk\app-release.apk` = `6536A7FF…73FCC4`，zip 合法（440 条目，`testzip()` 通过）；
+② **设备实装** `pm path com.pipocket.pipoc` 拉回的 `base.apk` = **同一哈希** `6536A7FF…73FCC4`、同样 72,248,402 B、zip 合法；
+③ `git` 未跟踪该文件（`pipocket/.gitignore: releases/*.apk`）⇒ 不是版本控制碰坏的。
+
+**处置**：从镜像**重拷**并**双次读取复核**（相隔数秒两次 `sha256` 均 = `6536A7FF…`）+ `zipfile.testzip()` 通过；
+顺带复核近期四份交付物（v1.2.0 / v1.2.1 / v1.2.2 / v1.2.4）：**哈希与各自记录一致、zip 全部合法**（仅 v1.2.4 副本曾损坏）。
+
+**UNKNOWN（根因）**：无我方命令写入该路径；损坏时间窗临近一次工具调用被中断 + adb daemon 重启，但**未复现**
+⇒ 不能断言成因（文件系统回写异常 / 外部进程 / 复制工具），下次需在同一路径做大文件复制时加监控才能判定。
+**规则化**：[AGENTS.md](AGENTS.md) §5.2「收尾必须复核交付物本身」+ [LESSONS.md](LESSONS.md) **L35**。
+
+**INVARIANT（本版交付判据）**：交付物哈希 = **设备实装 `base.apk` 哈希 = 构建镜像哈希 = `6536A7FFF975459227196FEC7332C4D77630F647CD7B7022FC7541929C73FCC4`**（三处一致）。
+
+## 6. 遗留（如实）
 
 ① **themes 对 RPC 宿主是否生效 = UNKNOWN**（无 RPC 命令读主题；本项只做存在性展示）；
 ② `enableSkillCommands=false` 时命令表是否仍列 `skill:*` 未真机对照（本轮不动该开关）；
@@ -74,7 +94,7 @@ dart analyze        → No issues found!                                  ✅
 ⑤ 手机侧装机未验。
 ⑥ v1.2.3/192 为**中间构建**（主题假路径缺陷），产物已删除、未交付。
 
-## 6. 证据
+## 7. 证据
 
 - 真机：`_scratch/f4-verify-2026-10-09/README.md`（注入通道说明 + 5 步链路 + 4 张截图非白比 + fixture 哈希 + 3 条坑位）
 - 源码回源：`_scratch/pi-dist-inspect-2026-10-09/`（`core/skills.js`、`core/prompt-templates.js`、`core/config.js`、
