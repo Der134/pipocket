@@ -483,3 +483,19 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 5 | 闸门 | analyze 0 / 逻辑测试 30-30 文件 / 单包构建 / 装机 / 非白 ≫0 | ✅ |
 | 6 | 设备还原 | 三个路径列表回 0 项、`/sdcard` 样例删除 | ✅ `c3/c5/c7` |
 | — | **未验证（不计 PASS）** | themes 生效性（UNKNOWN）、`enableSkillCommands` 门控、项目级目录、写入能力（F4b）、手机侧装机 | ⚠️ |
+
+## 23. F5 输出侧图片渲染（ISSUE-085，phase-122，2026-10-09，v1.2.5 / 194）
+
+> 范围 = 工具结果 / 消息内容里的 image 块渲染（分类器、图像生成、虚拟模型在 pi 侧分别属 codemode 沙箱与扩展 API，
+> App 侧不可直接做，只消费结果）。交付件 `releases/pipocket-v1.2.5-arm64-release.apk`。
+
+| # | 验收项 | 判据 | 结果 |
+|---|--------|------|------|
+| 1 | 真实图片块取证（零成本） | 假 key + 本地 mock ⇒ pi 真调 `read` 读 PNG ⇒ 会话第 7 条 entry 含 `image/png` 块（base64 2,236 字符） | ✅ `_scratch/f5-verify-2026-10-09/session_raw.jsonl` |
+| 2 | A/B：修复前 | v1.2.4 导入同一会话 ⇒ 工具卡只有 `Read image file [image/png]` 文本 | ✅ `a_before_v124.png` |
+| 3 | A/B：修复后 | v1.2.5 导入同一会话 ⇒ **图片渲染** + caption `图片 · image/png · 约 1.6 KB` | ✅ `b_after_v125.png` |
+| 4 | 放大交互 | 点图 ⇒ 弹窗（InteractiveViewer）+ caption | ✅ `c_zoom.png` |
+| 5 | 纯层语义 | 图片块解析两条路径；`contentText` 语义不回归（回显去重） | ✅ 单测 16 断言 |
+| 6 | 闸门 | analyze 0 / 逻辑测试 30-30 / 单包构建 / 产物双次哈希+zip 校验 / 装机 / 非白 ≫0 | ✅ |
+| 7 | 设备还原 | 探针会话删除、fixture 删除、工作区切回、mock kill | ✅ |
+| — | **未验证（不计 PASS）** | codemode 内 `generateImages()/classify()` 端到端（需真实图像凭证 ⇒ 计费）、大图解码性能、虚拟模型条目显示、手机侧装机、实时路径真机 | ⚠️ |

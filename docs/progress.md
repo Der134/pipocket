@@ -2866,3 +2866,21 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   `/sdcard/Download/f4themes/`）⇒ `themeEntriesFrom(..., dir:)` 按实际目录填路径，未传 dir 则 `path=null`；
   v1.2.3/192 作废为**中间构建**、产物删除（处置同 v1.1.14/126）。
 - 交付记录 `releases/VERSIONS-v1.2.4.md`；证据 `_scratch/f4-verify-2026-10-09/README.md`。
+
+---
+
+## phase-122（2026-10-09）— F5 输出侧图片渲染（ISSUE-085；v1.2.5 / 194）
+
+- 回源定范围（功能书 §6.1:588-592 + `_scratch/pi-dist-inspect-2026-10-09/`）：分类器 = codemode 内
+  `models.classify()`；图像 = codemode 内 `models.generateImages()`；虚拟模型 = 扩展 API `registerVirtualModel()`
+  ⇒ 三者 App 侧不可直接做（只消费结果）⇒ 真缺口 = **输出侧图片渲染**（输入侧 attach.dart 早已具备）。
+  图片块形状：`{type:"image",data,mimeType,note?}`（`tools/…/read.js:27,38,105`）。
+- 实现：`chat_reducer.dart`（新增 `PiImagePart`/`ChatBlock.images`；content `case 'image'`；历史 + 实时两条工具结果路径
+  都提取图片；`contentText` 刻意不加 `[图片]` 占位——它参与用户回显去重）；`ui/chat.dart` 新增 `PiImageStrip`
+  （限高、失败可见、>8MB 只说明、点图放大）；`PiToolCallCard` 增 `images`（折叠态可见）；`chat_page.dart` 接块分派与用户气泡附图。
+- 闸门：`dart analyze` 0；逻辑测试 **30/30 文件**（`chat_reducer_test` +16 断言）；单包构建；
+  产物 72,280,826 B sha256 `70440E1E…D9F5F`；产物复核（双次哈希 + zip 校验）按 AGENTS §5.2 新规执行；平板覆盖安装数据保留。
+- 真机 A/B（**零真实调用**：假 key + 设备本地 mock，让 pi 真调 `read` 读 PNG ⇒ 真实 image 块会话，再用 F3 的 `/import` 导入）：
+  v1.2.4 只见 `Read image file [image/png]` 文本、无图；v1.2.5 图片渲染 + caption + 放大；`$0.00` 全程未变。
+- 设备已还原：两个探针会话删除（用户会话逐条仍在）、`/sdcard` fixture 删除、工作区切回、mock kill、临时件清理。
+- 交付记录 `releases/VERSIONS-v1.2.5.md`；证据 `_scratch/f5-verify-2026-10-09/README.md`。
