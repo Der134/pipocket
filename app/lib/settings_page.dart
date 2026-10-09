@@ -508,13 +508,38 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('确认安装目标', style: TextStyle(fontSize: 16)),
-        content: Text('将对 pi 执行：\n\ninstall $target',
-            style: const TextStyle(fontSize: 13.5)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('将对 pi 执行：\n\ninstall $target', style: const TextStyle(fontSize: 13.5)),
+            const SizedBox(height: 12),
+            // ISSUE-086（F6）安全提示：安装 = 引入可执行代码，且在 pi 进程内与引擎同权限。
+            // 事实依据（回源 pi 1.0.4）：扩展在进程内加载（package-manager.js:1506-1509）；
+            // npm 参数无 --ignore-scripts（:1525）⇒ 依赖包的安装脚本会被执行；
+            // 落点 = <agentDir>/npm（:1730-1741）与凭证同处 App 私有目录。
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.errorContainer.withValues(alpha: .5),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                '⚠ 安全提示\n'
+                '• 扩展包 = 可执行代码：它在 pi 进程内运行，可读写 App 私有目录（含 API 凭证）、联网、调用工具。\n'
+                '• 安装过程本身就会执行依赖包的安装脚本（pi 未禁用 npm 脚本）。\n'
+                '• 只装你信任的来源；技能 / 提示词类（数据包）没有执行风险，优先选它们。\n'
+                '• 无签名与来源校验：包一旦装入，与引擎同权限。',
+                style: TextStyle(fontSize: 11.5, height: 1.45),
+              ),
+            ),
+          ],
+        ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx, true), child: const Text('确认安装')),
+              onPressed: () => Navigator.pop(ctx, true), child: const Text('我已了解，安装')),
         ],
       ),
     );
