@@ -195,8 +195,11 @@ class SessionManager {
     final dir = Directory('${home.path}/exports');
     if (!dir.existsSync()) dir.createSync(recursive: true);
     final out = '${dir.path}/$sessionId.html';
-    await _svc.rpc({'type': 'export_html', 'outputPath': out},
+    final r = await _svc.rpc({'type': 'export_html', 'outputPath': out},
         timeout: const Duration(seconds: 30));
+    // ISSUE-075 同族（A5）：`EngineService.rpc()` 对任何 response 帧都正常返回 ⇒ 必须自己看 success，
+    // 否则「导出失败但界面说已导出」= 静默假成功（比无反应更坏）。
+    _ensureRpcOk(r, 'export_html');
     return out;
   }
 
@@ -204,6 +207,8 @@ class SessionManager {
   Future<List<Map<String, dynamic>>> forkPoints() async {
     final r = await _svc.rpc({'type': 'get_fork_messages'},
         timeout: const Duration(seconds: 15));
+    // ISSUE-075 同族（A5）：失败时原来返回空表 ⇒ UI 显示「没有可分叉的用户消息」（把失败说成"没有"）。
+    _ensureRpcOk(r, 'get_fork_messages');
     return ((r['data']?['messages'] as List?) ?? const [])
         .whereType<Map<dynamic, dynamic>>()
         .map((m) => m.cast<String, dynamic>())
@@ -212,15 +217,17 @@ class SessionManager {
 
   /// 从指定用户消息分叉（实测：fork 落盘为新会话文件并切换，见 ISSUE-006 #7）。
   Future<void> forkFrom(String entryId) async {
-    await _svc.rpc({'type': 'fork', 'entryId': entryId},
+    final r = await _svc.rpc({'type': 'fork', 'entryId': entryId},
         timeout: const Duration(seconds: 20));
+    _ensureRpcOk(r, 'fork');
     await _syncSessionFile();
     sessionChanged.value++;
   }
 
   /// 克隆当前分支到新会话（RPC clone 无参；ISSUE-012）。
   Future<void> cloneSession() async {
-    await _svc.rpc({'type': 'clone'}, timeout: const Duration(seconds: 20));
+    final r = await _svc.rpc({'type': 'clone'}, timeout: const Duration(seconds: 20));
+    _ensureRpcOk(r, 'clone');
     await _syncSessionFile();
     sessionChanged.value++;
   }
@@ -322,8 +329,11 @@ class SessionManager {
 
   /// 重命名当前会话（聊天页入口；set_session_name 作用于引擎当前会话）。
   Future<void> renameCurrent(String name) async {
-    await _svc.rpc({'type': 'set_session_name', 'name': name},
+    final r = await _svc.rpc({'type': 'set_session_name', 'name': name},
         timeout: const Duration(seconds: 10));
+    // ISSUE-075 同族（A5）：pi 对空名回 success:false（"Session name cannot be empty"），
+    // 不校验就会显示「已重命名」而名字没变。
+    _ensureRpcOk(r, 'set_session_name');
     sessionChanged.value++;
   }
 

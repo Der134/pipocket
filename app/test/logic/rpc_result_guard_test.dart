@@ -133,6 +133,49 @@ void main() {
   check(cont.contains("_toast('切换失败：\$e')"),
       '_continue 失败路径仍有 toast（切换失败提示保留）');
 
+  // ── ④ A5（ISSUE-075 同族）：导出/分叉/克隆/重命名的服务层也要过成功位 ──
+  //
+  // 为什么必须在这里断言：这些方法原来是 `await _svc.rpc(...)` 直接返回 ⇒
+  // pi 回 `success:false` 时**页面照样弹「已导出 / 已分叉」**（假成功），
+  // 或 `forkPoints` 返回空表让 UI 说「没有可分叉的用户消息」（把失败说成"没有"）。
+  final ex = bodyAfter(sm, 'Future<String> exportHtml(');
+  check(ex.contains('final r = await _svc.rpc('), 'exportHtml 接住回执（不再丢弃 success）');
+  check(ex.contains("_ensureRpcOk(r, 'export_html')"), 'exportHtml 校验 export_html 成功位');
+  check(ex.indexOf("_ensureRpcOk(r, 'export_html')") < ex.indexOf('return out;'),
+      'exportHtml 在返回路径**之前**校验（失败不返回"已导出"的路径）');
+
+  final fp = bodyAfter(sm, 'Future<List<Map<String, dynamic>>> forkPoints(');
+  check(fp.contains("_ensureRpcOk(r, 'get_fork_messages')"),
+      'forkPoints 校验成功位（否则失败被显示成「没有可分叉的用户消息」）');
+
+  final ff = bodyAfter(sm, 'Future<void> forkFrom(');
+  check(ff.contains("_ensureRpcOk(r, 'fork')"), 'forkFrom 校验 fork 成功位');
+  check(ff.indexOf("_ensureRpcOk(r, 'fork')") < ff.indexOf('_syncSessionFile()'),
+      'forkFrom 在校验通过后才同步会话文件');
+
+  final cl = bodyAfter(sm, 'Future<void> cloneSession(');
+  check(cl.contains("_ensureRpcOk(r, 'clone')"), 'cloneSession 校验 clone 成功位');
+  check(cl.indexOf("_ensureRpcOk(r, 'clone')") < cl.indexOf('_syncSessionFile()'),
+      'cloneSession 在校验通过后才同步会话文件');
+
+  final rn = bodyAfter(sm, 'Future<void> renameCurrent(');
+  check(rn.contains("_ensureRpcOk(r, 'set_session_name')"),
+      'renameCurrent 校验 set_session_name 成功位（空名 pi 回 success:false）');
+
+  // ── ⑤ 失败必须**可见**：上面抛出的异常在各调用点都有 toast/snackbar ──
+  check(sp.contains("_toast('克隆失败："), 'sessions_page 克隆失败有 toast');
+  check(sp.contains("_toast('分叉失败："), 'sessions_page 分叉失败有 toast');
+  check(sp.contains("_toast('导出失败："), 'sessions_page 导出失败有 toast');
+  check(sp.contains("_toast('没有可分叉的用户消息')"), 'sessions_page 空分叉点有提示');
+  final cp = readLib('chat_page.dart');
+  check(cp.isNotEmpty, 'chat_page.dart 可定位');
+  check(cp.contains("_toast('读取分叉点失败: "), 'chat_page 读分叉点失败有 toast');
+  check(cp.contains("_toast('分叉失败: "), 'chat_page 分叉失败有 toast');
+  check(cp.contains("_toast('失败: "), 'chat_page 重命名/克隆/导出失败有 toast');
+  final ep = readLib('ui/engine_page.dart');
+  check(ep.isNotEmpty, 'engine_page.dart 可定位');
+  check(ep.contains('导出失败：'), 'engine_page 导出失败有 snackbar');
+
   if (failures > 0) {
     print('\nrpc_result_guard_test: $failures 项失败');
     exit(1);
