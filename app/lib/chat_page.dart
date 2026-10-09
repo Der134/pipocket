@@ -784,6 +784,13 @@ class _ChatPageState extends State<ChatPage>
       case 'cd':
         return _cmdCd(cmd.arg);
 
+      // ISSUE-083（F3）：/import 与 /tree —— 都是本地执行，零模型调用。
+      case 'import':
+        return _cmdImport(cmd.arg);
+
+      case 'tree':
+        return _cmdTree();
+
       case '':
         final extCmds = _svc.piCommands
             .where((c) => c['source'] != null)
@@ -818,6 +825,51 @@ class _ChatPageState extends State<ChatPage>
             '\n${helpText()}');
         return true;
     }
+  }
+
+  /// `/import <文件路径>`（ISSUE-083 F3）：导入 pi 会话 JSONL 并切过去。零模型调用。
+  ///
+  /// 与 `/cd` 同口径：流式输出中拒绝（`switch_session` 会把引擎 runtime 整个换掉）。
+  Future<bool> _cmdImport(String arg) async {
+    if (arg.isEmpty) {
+      final cur = await WorkspaceManager.instance.currentPath() ??
+          await WorkspaceManager.instance.defaultPath();
+      _note('用法：`/import <会话文件.jsonl>`\n'
+          '例如：`/import /sdcard/Download/2026-10-09T13-15-29-232143Z_xxx.jsonl`\n'
+          '也支持相对路径（相对当前工作区 $cur）。\n'
+          '导入会把文件复制到会话目录并按文件里的工作区切过去，过程中不调用模型。');
+      return true;
+    }
+    if (_streaming) {
+      _note('引擎正在输出，暂时不能导入会话。\n'
+          '先点停止（或等这一轮结束）再 `/import`。');
+      return true;
+    }
+    final cur = await WorkspaceManager.instance.currentPath() ??
+        await WorkspaceManager.instance.defaultPath();
+    final target = resolveToAbsolute(arg, cur);
+    _note('正在导入：$target');
+    try {
+      final r = await _sess.importSessionFile(target);
+      _note(r.ok ? '✔ ${r.message}' : '✘ 导入失败：${r.message}');
+    } catch (e) {
+      _note('✘ 导入失败：$e');
+    }
+    return true;
+  }
+
+  /// `/tree`（ISSUE-083 F3）：会话树只读概览。零模型调用。
+  Future<bool> _cmdTree() async {
+    if (!_svc.isRunning) {
+      _note('引擎未运行，读不到会话树。先启动引擎。');
+      return true;
+    }
+    try {
+      _note(await _sess.treeOverview());
+    } catch (e) {
+      _note('✘ 读会话树失败：$e');
+    }
+    return true;
   }
 
   Future<bool> _cmdCd(String arg) async {

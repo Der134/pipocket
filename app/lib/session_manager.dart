@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 
 import 'engine_service.dart';
 import 'engine_setup.dart';
+import 'session_files.dart';
 import 'workspace_manager.dart';
 
 /// ISSUE-075：RPC 回执的「成功位」判定。
@@ -224,6 +225,101 @@ class SessionManager {
     sessionChanged.value++;
   }
 
+  // ── ISSUE-083（F3）：/import 与 /tree ─────────────────────────────
+
+  /// 导入一份 `.jsonl` 会话文件并**切过去**（等价 pi TUI 的 `/import`；零模型调用）。
+  ///
+  /// 链路（RPC 无 import 命令 ⇒ 拼出来，依据 ISSUE-083 §1.2）：
+  /// ① 校验首行是 pi 会话头（`{"type":"session",…,"cwd"}`）；
+  /// ② 不在 pihome/sessions 里就**复制**到 `<pihome>/sessions/<slug(cwd)>/`（落位规则必须与 pi 一致）；
+  /// ③ `switch_session` —— pi 会采用目标文件头行的 `cwd` 重建 runtime（既有「机制 1」）；
+  /// ④ 目标 cwd ≠ 当前工作区时同步 `WorkspaceManager` 与 `cwdOverride`（[AGENTS.md](AGENTS.md) §5.1 不许漂移）。
+  Future<ImportResult> importSessionFile(String srcPath) async {
+    final f = File(srcPath);
+    if (!f.existsSync()) {
+      return ImportResult(ok: false, message: '文件不存在：$srcPath');
+    }
+    String first;
+    try {
+      first = await f
+          .openRead()
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .transform(const LineSplitter())
+          .first;
+    } catch (e) {
+      return ImportResult(ok: false, message: '读不了这个文件：$e');
+    }
+    final header = parseSessionHeader(first);
+    if (header == null) {
+      return ImportResult(
+          ok: false,
+          message: '不是 pi 会话文件（首行必须是 {"type":"session",…,"cwd":…}）：$srcPath');
+    }
+    if (!_svc.isRunning) {
+      return ImportResult(ok: false, message: '引擎未运行，先启动引擎再导入（导入需要 switch_session）。');
+    }
+
+    final home = await EngineSetup.piHome();
+    final root = '${home.path}/sessions';
+    String target;
+    var copied = false;
+    final abs = f.absolute.path;
+    if (abs.startsWith('$root/')) {
+      target = abs; // 已经在会话目录里，原地使用
+    } else {
+      target = importTargetPath(
+        sessionsRoot: root,
+        cwd: header.cwd,
+        sourceName: f.uri.pathSegments.isEmpty ? '' : f.uri.pathSegments.last,
+        exists: (p) => File(p).existsSync(),
+      );
+      try {
+        await Directory(File(target).parent.path).create(recursive: true);
+        await f.copy(target);
+        copied = true;
+      } catch (e) {
+        return ImportResult(ok: false, message: '复制到会话目录失败：$e');
+      }
+    }
+
+    try {
+      await switchSession(target);
+    } catch (e) {
+      return ImportResult(
+          ok: false, message: '已落位但切换失败：$e${copied ? '\n文件：$target' : ''}');
+    }
+    // 工作区链路同步（§5.1）：目标会话的 cwd 与当前工作区不同 ⇒ 一起切。
+    var wsChanged = false;
+    try {
+      final cur = await _ws.currentPath();
+      if (header.cwd != cur) {
+        await _ws.setCurrentPath(header.cwd);
+        _svc.cwdOverride = header.cwd;
+        _enteredPath = header.cwd;
+        wsChanged = true;
+      }
+    } catch (_) {}
+    return ImportResult(
+      ok: true,
+      message: '已导入并切换：${header.id.isEmpty ? target : header.id}\n'
+          '工作区：${header.cwd}${wsChanged ? '（已同步）' : ''}'
+          '${copied ? '\n已复制到会话目录：$target' : '\n文件已在会话目录内，原地使用。'}',
+      path: target,
+    );
+  }
+
+  /// `/tree`：会话树只读概览（`get_tree` → 纯函数汇总，ISSUE-083）。
+  Future<String> treeOverview() async {
+    final r = await _svc.rpc({'type': 'get_tree'},
+        timeout: const Duration(seconds: 15));
+    _ensureRpcOk(r, 'get_tree');
+    final s = summarizeSessionTree(r['data']);
+    if (s == null) {
+      throw const RpcException('会话树不可读（get_tree 返回结构不符）');
+    }
+    return sessionTreeText(s);
+  }
+
   /// 重命名当前会话（聊天页入口；set_session_name 作用于引擎当前会话）。
   Future<void> renameCurrent(String name) async {
     await _svc.rpc({'type': 'set_session_name', 'name': name},
@@ -291,6 +387,16 @@ class SessionManager {
   /// 上一次通过 [enterWorkspace] 成功进入的目录（UI 提示用）。
   String? _enteredPath;
   String? get enteredPath => _enteredPath;
+}
+
+/// [SessionManager.importSessionFile] 的结果（失败也走返回值：路径打错/文件不是会话是常规结果）。
+class ImportResult {
+  const ImportResult({required this.ok, required this.message, this.path});
+  final bool ok;
+  final String message;
+
+  /// 落位后的会话文件绝对路径（失败时为 null）。
+  final String? path;
 }
 
 /// [SessionManager.enterWorkspace] 的结果。故意不用异常表达"校验失败"——

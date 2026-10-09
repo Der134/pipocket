@@ -29,6 +29,9 @@ const kLocalCommands = <LocalCommand>[
       '进入工作区：切到指定目录（会话按目录分组保存）。不带参数则打开目录选择器。'),
   LocalCommand('pwd', '', '显示当前工作区目录。'),
   LocalCommand('ws', '', '列出最近用过的工作区。'),
+  LocalCommand('import', '<会话文件.jsonl>',
+      '导入一份 pi 会话文件（JSONL）并切过去；跨工作区的会话会连工作区一起切。'),
+  LocalCommand('tree', '', '显示会话树概览（分支端点/分叉点/当前分支）；切分支用长按消息 →「分叉」。'),
   LocalCommand('help', '', '显示这份本地命令列表。'),
 ];
 
