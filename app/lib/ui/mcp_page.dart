@@ -1,4 +1,8 @@
 // ISSUE-080（MCP 管理 UI）— 设置页「MCP 协议生态」组的落地页。
+// ISSUE-082（F2）— 「工具暴露管理」：卡片上的「暴露策略」行可点 ⇒ 抽屉里改服务器级 4 级 exposure +
+// 工具级 toolExposure 覆盖；保存**直写 `<pihome>/mcp.json`**（归口 SettingsManager）+ 重启引擎生效。
+// 为什么不像新增那样走 `pi mcp`：CLI 没有 `--tool-exposure`，且 `mcp add` 同名会整体替换条目（丢配置），
+// 见 `mcp_config.dart` 顶部与 `pipocket/issues/ISSUE-082.md` §1/§5。
 //
 // 三页对齐设计稿 `renders/*_phone_portrait_mcp_{hub,drawer,oauth}.png`：
 //   hub    = 服务器卡片（名称 / 命令或 URL / 暴露策略 / 连接状态徽标）+ 右上「＋ 添加 Server」
@@ -12,6 +16,7 @@ import 'package:flutter/services.dart';
 
 import '../mcp_config.dart';
 import '../mcp_manager.dart';
+import '../settings_manager.dart';
 import '../theme.dart';
 import 'primitives.dart';
 
@@ -28,6 +33,10 @@ class _McpPageState extends State<McpPage> {
   String _log = '';
   ({String path, String? text})? _project;
 
+  /// 全局 `pihome/mcp.json` 的配置视图（exposure/toolExposure 的**权威值**——
+  /// `pi mcp list --json` 不回显用户配置的 toolExposure，见 mcp_config.dart 注释）。
+  Map<String, McpFileEntry> _global = const <String, McpFileEntry>{};
+
   @override
   void initState() {
     super.initState();
@@ -38,10 +47,12 @@ class _McpPageState extends State<McpPage> {
     setState(() => _busy = true);
     try {
       final r = await McpManager.list();
+      final entries = await SettingsManager.instance.mcpEntries();
       final p = await McpManager.projectConfig();
       if (!mounted) return;
       setState(() {
         _servers = r.servers;
+        _global = entries;
         _log = r.result.output.trim();
         _project = p;
       });
@@ -80,6 +91,45 @@ class _McpPageState extends State<McpPage> {
       await McpManager.restartEngine();
       await _reload();
       if (mounted) _snack('已保存并重启引擎：${spec.name}');
+    } catch (e) {
+      if (mounted) _snack('保存失败：$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// ISSUE-082（F2）：改**既有**服务器的暴露策略 —— 直写 `<pihome>/mcp.json` + 重启引擎生效。
+  ///
+  /// 不走 `pi mcp add`：同名会整体替换条目 ⇒ 丢 url/command/args/env/headers（ISSUE-082 §1）。
+  Future<void> _editExposure(McpServer s) async {
+    final entry = _global[s.name];
+    final writable = s.scope == 'global' && s.overridePath == null && entry != null;
+    final changed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _ExposureSheet(
+        server: s.name,
+        entry: entry ??
+            const McpFileEntry(
+                exposure: 'codemode', toolExposure: <String, String>{}, isOverride: false),
+        writable: writable,
+        reason: writable
+            ? null
+            : (s.overridePath != null
+                ? '该项目级 .pi/mcp.json 覆盖了暴露策略 ⇒ 项目文件只读，这里只展示生效值。'
+                : (s.scope != 'global'
+                    ? '项目级服务器（.pi/mcp.json）⇒ 首版项目文件只读。'
+                    : '全局 mcp.json 里没有该条目（读取失败或配置在别处）⇒ 只展示，不改写。')),
+      ),
+    );
+    if (changed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      _snack('已保存暴露策略，正在重启引擎…');
+      await McpManager.restartEngine();
+      await _reload();
+      if (mounted) _snack('已保存并重启引擎：${s.name}');
     } catch (e) {
       if (mounted) _snack('保存失败：$e');
     } finally {
@@ -248,9 +298,7 @@ class _McpPageState extends State<McpPage> {
               overflow: TextOverflow.ellipsis,
               style: piText(t, size: 12, mono: true, color: t.text2, height: 1.45)),
           const SizedBox(height: 4),
-          Text('暴露策略: ${s.exposure}${s.exposure == 'hidden' ? '（不暴露 = 停用）' : ''}'
-              '${s.tools.isEmpty ? '' : ' · 工具 ×${s.tools.length}'}',
-              style: piText(t, size: 12, color: t.text2)),
+          _exposureRow(t, s),
           if (s.error != null) ...[
             const SizedBox(height: 6),
             Text(s.error!, maxLines: 2, overflow: TextOverflow.ellipsis,
@@ -271,6 +319,35 @@ class _McpPageState extends State<McpPage> {
             ),
           ]),
         ],
+      ),
+    );
+  }
+
+  /// 暴露策略行（ISSUE-082）：值取**配置文件**（`pi mcp list --json` 不回显用户配置的
+  /// toolExposure ⇒ 文件才是权威；读不到时才退回 CLI 值）；点击打开编辑抽屉。
+  Widget _exposureRow(PiTokens t, McpServer s) {
+    final entry = _global[s.name];
+    final exposure = entry?.exposure ?? s.exposure;
+    final overrides = entry?.overrideCount ?? 0;
+    final sub = <String>[
+      if (exposure == 'hidden') '不暴露 = 停用',
+      if (overrides > 0) '工具级覆盖 ×$overrides',
+      if (s.tools.isNotEmpty) '运行态工具 ×${s.tools.length}',
+    ];
+    return InkWell(
+      onTap: _busy ? null : () => _editExposure(s),
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(children: [
+          Expanded(
+            child: Text(
+              '暴露策略: $exposure${sub.isEmpty ? '' : ' · ${sub.join(' · ')}'}',
+              style: piText(t, size: 12, color: t.text2),
+            ),
+          ),
+          Icon(Icons.chevron_right, size: 16, color: t.text3),
+        ]),
       ),
     );
   }
@@ -341,6 +418,257 @@ class _McpPageState extends State<McpPage> {
 
 /// 新增抽屉的返回值。
 typedef _AddSpec = ({String name, String target, List<String> args, String exposure});
+
+/// ISSUE-082（F2）：暴露策略抽屉 —— 服务器级 4 级 `exposure` + 工具级 `toolExposure` 覆盖（增/改/删）。
+///
+/// 保存 = 依次调用 `SettingsManager.setMcpExposure` / `setMcpToolExposure`（每次「读 → 改 → 写」整份
+/// `mcp.json`）；保存成功后 pop(true)，由页面负责重启引擎并重载。
+class _ExposureSheet extends StatefulWidget {
+  const _ExposureSheet({
+    required this.server,
+    required this.entry,
+    required this.writable,
+    this.reason,
+  });
+
+  final String server;
+  final McpFileEntry entry;
+  final bool writable;
+  final String? reason;
+
+  @override
+  State<_ExposureSheet> createState() => _ExposureSheetState();
+}
+
+class _ExposureSheetState extends State<_ExposureSheet> {
+  late String _exposure = widget.entry.exposure;
+  late final Map<String, String> _overrides =
+      Map<String, String>.from(widget.entry.toolExposure);
+  bool _saving = false;
+  String? _err;
+
+  bool get _dirty {
+    if (_exposure != widget.entry.exposure) return true;
+    if (_overrides.length != widget.entry.toolExposure.length) return true;
+    for (final e in _overrides.entries) {
+      if (widget.entry.toolExposure[e.key] != e.value) return true;
+    }
+    return false;
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _err = null;
+    });
+    try {
+      final sm = SettingsManager.instance;
+      if (_exposure != widget.entry.exposure) {
+        await sm.setMcpExposure(widget.server, _exposure);
+      }
+      // 先删（原文有、现在没有），再写（新增或改值）——每次调用都重读整份文件，顺序无关。
+      for (final k in widget.entry.toolExposure.keys) {
+        if (!_overrides.containsKey(k)) {
+          await sm.setMcpToolExposure(widget.server, k, null);
+        }
+      }
+      for (final e in _overrides.entries) {
+        if (widget.entry.toolExposure[e.key] != e.value) {
+          await sm.setMcpToolExposure(widget.server, e.key, e.value);
+        }
+      }
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _err = '保存失败：$e';
+        });
+      }
+    }
+  }
+
+  Future<void> _addOverride() async {
+    final spec = await showDialog<({String pattern, String exposure})>(
+      context: context,
+      builder: (_) => const _OverrideDialog(),
+    );
+    if (spec == null || !mounted) return;
+    setState(() => _overrides[spec.pattern] = spec.exposure);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    final patterns = _overrides.keys.toList();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(18, 0, 18, 18 + bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('暴露策略 · ${widget.server}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: piTitle(t, size: 17, weight: FontWeight.w700, applyScale: false)),
+            const SizedBox(height: 5),
+            Text('写入全局 mcp.json（pihome）；**重启引擎生效**。',
+                style: piText(t, size: 11.5, color: t.text3)),
+            if (!widget.writable) ...[
+              const SizedBox(height: 8),
+              Text(widget.reason ?? '只读展示。', style: piText(t, size: 11.5, color: t.errText)),
+            ],
+            const SizedBox(height: 14),
+            Text('服务器级 exposure：', style: piText(t, size: 12.5, color: t.text2)),
+            const SizedBox(height: 5),
+            if (widget.writable)
+              DropdownButtonFormField<String>(
+                initialValue: _exposure,
+                decoration: const InputDecoration(isDense: true),
+                items: mcpExposures
+                    .map((m) => DropdownMenuItem(value: m, child: Text(mcpExposureLabel(m))))
+                    .toList(),
+                onChanged: _saving
+                    ? null
+                    : (v) => setState(() => _exposure = v ?? _exposure),
+              )
+            else
+              Text('${mcpExposureLabel(_exposure)}（当前生效值）',
+                  style: piText(t, size: 12.5, color: t.text2)),
+            const SizedBox(height: 14),
+            Divider(height: 1, color: t.border),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(
+                child: Text('工具级覆盖（toolExposure）：',
+                    style: piText(t, size: 12.5, color: t.text2)),
+              ),
+              if (widget.writable)
+                TextButton(
+                  onPressed: _saving ? null : _addOverride,
+                  child: const Text('＋ 添加'),
+                ),
+            ]),
+            if (patterns.isEmpty)
+              Text('无覆盖 ⇒ 该服务器的工具都按上面的服务器级 exposure 生效。',
+                  style: piText(t, size: 11.5, color: t.text3))
+            else
+              ...patterns.map((p) => _overrideRow(t, p)),
+            if (_err != null) ...[
+              const SizedBox(height: 8),
+              Text(_err!, style: piText(t, size: 12, color: t.errText)),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: (!widget.writable || _saving || !_dirty) ? null : _save,
+                child: const Text('保存并重启引擎生效'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 一条工具级覆盖：`匹配式 | exposure 下拉 | 删除`。
+  Widget _overrideRow(PiTokens t, String pattern) {
+    final value = _overrides[pattern] ?? 'codemode';
+    final shown = mcpExposures.contains(value) ? value : 'codemode';
+    return Row(children: [
+      Expanded(
+        child: Text(pattern,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: piText(t, size: 12.5, mono: true, color: t.text)),
+      ),
+      DropdownButton<String>(
+        value: shown,
+        isDense: true,
+        underline: const SizedBox.shrink(),
+        style: piText(t, size: 12.5, color: t.text2),
+        items: mcpExposures
+            .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+            .toList(),
+        onChanged: (!widget.writable || _saving)
+            ? null
+            : (v) => setState(() => _overrides[pattern] = v ?? shown),
+      ),
+      IconButton(
+        tooltip: '删除该覆盖',
+        onPressed: (!widget.writable || _saving)
+            ? null
+            : () => setState(() => _overrides.remove(pattern)),
+        icon: Icon(Icons.close, size: 16, color: t.errText),
+      ),
+    ]);
+  }
+}
+
+/// ISSUE-082：新增一条工具级覆盖（工具名 / 含 `*` 的匹配式 + exposure）。
+class _OverrideDialog extends StatefulWidget {
+  const _OverrideDialog();
+
+  @override
+  State<_OverrideDialog> createState() => _OverrideDialogState();
+}
+
+class _OverrideDialogState extends State<_OverrideDialog> {
+  final _pattern = TextEditingController();
+  String _exposure = 'direct';
+
+  @override
+  void dispose() {
+    _pattern.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    final p = _pattern.text.trim();
+    if (p.isEmpty) return;
+    Navigator.pop(context, (pattern: p, exposure: _exposure));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PiTokens.of(context);
+    return AlertDialog(
+      title: Text('添加工具级覆盖',
+          style: piTitle(t, size: 16, weight: FontWeight.w700, applyScale: false)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _pattern,
+            autofocus: true,
+            decoration: const InputDecoration(
+                isDense: true, hintText: '工具名或匹配式（* 通配，如 mcp_*）'),
+            style: piText(t, size: 13.5, mono: true),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: _exposure,
+            decoration: const InputDecoration(isDense: true),
+            items: mcpExposures
+                .map((m) => DropdownMenuItem(value: m, child: Text(mcpExposureLabel(m))))
+                .toList(),
+            onChanged: (v) => setState(() => _exposure = v ?? 'direct'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        FilledButton(onPressed: _ok, child: const Text('添加')),
+      ],
+    );
+  }
+}
+
 
 /// 设计稿 `mcp_drawer`：底部抽屉表单（字段名与按钮文案逐字对齐）。
 class _AddDrawer extends StatefulWidget {

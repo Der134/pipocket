@@ -1,7 +1,10 @@
 // ISSUE-080：MCP 配置层纯逻辑测试（`pi mcp` CLI 参数构造 / list --json 解析 / OAuth URL 提取）。
+// ISSUE-082（F2）：mcp.json 的 exposure / toolExposure 读写纯函数（保留字段、pi 写回语义、失败闭合）。
 // 运行：powershell -File tools\run-logic-tests.ps1（本机 flutter test 起不来，走纯 dart）。
 //
-// 样本取自 pi 1.0.4 真机同源实测（2026-10-08，本地 CLI 输出逐字复制）。
+// 样本取自 pi 1.0.4 真机同源实测（2026-10-08，本地 CLI 输出逐字复制）；
+// mcp.json 写回语义回源 `dist/extensions/mcp/config.js:123-147,181-193`（2026-10-09 本机解包复核）。
+import 'dart:convert';
 import 'dart:io' show exit;
 
 import '../../lib/mcp_config.dart';
@@ -134,6 +137,132 @@ void main() {
   check(mcpExposures.join(',') == 'codemode,deferred,direct,hidden', '模式集合与 CLI 一致');
   check(mcpExposureLabel('hidden').contains('停用'), 'hidden 文案标明停用');
   check(mcpExposureLabel('weird') == 'weird', '未知模式原样返回');
+
+  // ---------- ISSUE-082（F2）：mcp.json 读写 ----------
+
+  /// 4 空格缩进 + 各类字段齐全的样本（用于验证「写 exposure 不动别的字段」）。
+  const String sampleFile = '''
+{
+    "autoEnableCodemode": true,
+    "mcpServers": {
+        "demo-http": {
+            "url": "https://example.com/mcp",
+            "headers": {"Authorization": "Bearer X"},
+            "description": "demo",
+            "timeout": 30,
+            "exposure": "direct",
+            "toolExposure": {"*": "hidden", "special_tool": "direct"}
+        },
+        "demo-stdio": {
+            "command": "node",
+            "args": ["server.js", "--port=1"],
+            "env": {"FOO": "bar"}
+        },
+        "proj-only": {"exposure": "hidden"}
+    }
+}
+''';
+
+  Map<String, dynamic> serversOf(String text) =>
+      (jsonDecode(text) as Map<String, dynamic>)['mcpServers'] as Map<String, dynamic>;
+  Map<String, dynamic> serverOf(String text, String name) =>
+      serversOf(text)[name] as Map<String, dynamic>;
+  bool throws(Object? Function() fn) {
+    try {
+      fn();
+      return false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  print('== mcp.json 配置视图（ISSUE-082）==');
+  final view = mcpFileEntries(sampleFile);
+  check(view.length == 3, '解析出 3 个条目', '实际 ${view.length}');
+  check(view['demo-http']?.exposure == 'direct', '读取服务器级 exposure');
+  check(view['demo-http']?.isOverride == false, 'url 条目 = 定义型');
+  check(view['demo-http']?.overrideCount == 2, 'toolExposure 计数');
+  check(view['demo-stdio']?.exposure == 'codemode', '缺省 exposure = codemode');
+  check(view['proj-only']?.isOverride == true, '无 command/url/type = 覆盖型');
+  check(mcpFileEntries('{ bad json').isEmpty, '坏 JSON ⇒ 空 map（展示层不猜）');
+  check(mcpFileEntries('{"mcpServers":[]}').isEmpty, 'mcpServers 非对象 ⇒ 空 map');
+  check(isMcpExposure('codemode-deferred') && !isMcpExposure('model-only'),
+      '别名合法、model-only 非法（MCP 只有 4 级）');
+
+  print('== setMcpExposureIn：保留字段（ISSUE-082）==');
+  final t1 = setMcpExposureIn(sampleFile, 'demo-stdio', 'deferred');
+  final s1 = serverOf(t1, 'demo-stdio');
+  check(s1['exposure'] == 'deferred', '写入 exposure');
+  check(s1['command'] == 'node' && (s1['args'] as List).length == 2,
+      'command/args 保留（走 CLI add 会丢）');
+  check((s1['env'] as Map)['FOO'] == 'bar', 'env 保留');
+  check((jsonDecode(t1) as Map)['autoEnableCodemode'] == true, '顶层键保留');
+  final h1 = serverOf(t1, 'demo-http');
+  check((h1['headers'] as Map)['Authorization'] == 'Bearer X' && h1['timeout'] == 30,
+      '其他服务器逐字保留');
+  check(t1.endsWith('\n') && RegExp(r'\n {4}"mcpServers"').hasMatch(t1),
+      '保留原缩进 + 末尾换行（对齐 pi editMcpServers）');
+
+  print('== setMcpExposureIn：pi 写回语义（ISSUE-082）==');
+  check(!serverOf(setMcpExposureIn(sampleFile, 'demo-http', 'codemode'), 'demo-http')
+          .containsKey('exposure'),
+      'codemode 写非覆盖项 ⇒ 删键（回默认，pi config.js:139-144）');
+  check(serverOf(setMcpExposureIn(sampleFile, 'proj-only', 'codemode'), 'proj-only')['exposure'] ==
+          'codemode',
+      'codemode 写覆盖项 ⇒ 保留键');
+  check(!serverOf(setMcpExposureIn(sampleFile, 'proj-only', null), 'proj-only')
+          .containsKey('exposure'),
+      'null ⇒ 删键');
+  check(serverOf(setMcpExposureIn(sampleFile, 'proj-only', 'codemode-deferred'), 'proj-only')[
+          'exposure'] ==
+      'codemode',
+      '别名 codemode-deferred 落盘为 codemode');
+  check(!serverOf(setMcpExposureIn(sampleFile, 'demo-stdio', 'codemode-deferred'), 'demo-stdio')
+          .containsKey('exposure'),
+      '别名经规范化后同属「写默认 ⇒ 删键」');
+
+  print('== setMcpExposureIn：失败闭合（ISSUE-082）==');
+  check(throws(() => setMcpExposureIn(sampleFile, 'nope', 'direct')), '未知服务器 ⇒ 抛错');
+  check(throws(() => setMcpExposureIn(sampleFile, 'demo-http', 'model-only')),
+      'model-only ⇒ 抛错（第五级在 MCP 不可达）');
+  check(throws(() => setMcpExposureIn('{ bad json', 'demo-http', 'direct')), '坏 JSON ⇒ 抛错');
+  check(throws(() => setMcpExposureIn('{"mcpServers":[]}', 'demo-http', 'direct')),
+      'mcpServers 非对象 ⇒ 抛错');
+  check(throws(() => setMcpExposureIn('{}', 'demo-http', 'direct')), '空文件里无该服务器 ⇒ 抛错');
+
+  print('== setMcpToolExposureIn（ISSUE-082）==');
+  final t5 = setMcpToolExposureIn(sampleFile, 'demo-stdio', 'search', 'direct');
+  final e5 = serverOf(t5, 'demo-stdio')['toolExposure'] as Map;
+  check(e5['search'] == 'direct' && e5.length == 1, '新增工具级覆盖');
+  check(serverOf(t5, 'demo-stdio')['command'] == 'node', '未动同条目其他字段');
+  check(!serverOf(setMcpToolExposureIn(t5, 'demo-stdio', 'search', null), 'demo-stdio')
+          .containsKey('toolExposure'),
+      '删最后一条 ⇒ 删 toolExposure 键');
+  final t7 = setMcpToolExposureIn(sampleFile, 'demo-stdio', 'mcp_*', 'hidden');
+  check((serverOf(t7, 'demo-stdio')['toolExposure'] as Map)['mcp_*'] == 'hidden',
+      '允许写含 * 的匹配式');
+  final t8 = setMcpToolExposureIn(sampleFile, 'demo-http', '*', 'direct');
+  final e8 = serverOf(t8, 'demo-http')['toolExposure'] as Map;
+  check(e8['*'] == 'direct' && e8['special_tool'] == 'direct', '覆盖同键、保留其他覆盖');
+  final t9 = setMcpToolExposureIn(sampleFile, 'demo-http', 'x_tool', 'codemode-deferred');
+  check((serverOf(t9, 'demo-http')['toolExposure'] as Map)['x_tool'] == 'codemode',
+      '覆盖值同样走别名归一');
+  final t10 = setMcpToolExposureIn(t9, 'demo-http', 'x_tool', null);
+  check(!(serverOf(t10, 'demo-http')['toolExposure'] as Map).containsKey('x_tool'),
+      '删除单条覆盖后其余保留');
+  check(throws(() => setMcpToolExposureIn(sampleFile, 'demo-stdio', '  ', 'direct')),
+      '空工具名 ⇒ 抛错');
+  check(throws(() => setMcpToolExposureIn(sampleFile, 'demo-stdio', 't', 'bogus')),
+      '非法 exposure ⇒ 抛错');
+  check(
+      throws(() => setMcpToolExposureIn(
+          '{"mcpServers":{"s":{"command":"x","toolExposure":[]}}}', 's', 't', 'direct')),
+      'toolExposure 结构坏 ⇒ 抛错（不覆盖）');
+  check(throws(() => setMcpToolExposureIn(sampleFile, 'nope', 't', 'direct')), '未知服务器 ⇒ 抛错');
+  check(serverOf(setMcpToolExposureIn(sampleFile, 'proj-only', 't', 'direct'), 'proj-only')
+          .containsKey('toolExposure'),
+      '覆盖型条目同样可写工具级覆盖');
+  check(throws(() => setMcpToolExposureIn('{ bad json', 'demo-http', 't', 'direct')), '坏 JSON ⇒ 抛错');
 
   print('');
   if (failures > 0) {

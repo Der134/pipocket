@@ -13,6 +13,7 @@ import 'dart:io';
 
 import 'engine_service.dart';
 import 'engine_setup.dart';
+import 'mcp_config.dart';
 import 'settings_merge.dart';
 
 class SettingsManager {
@@ -235,6 +236,46 @@ class SettingsManager {
     }
     await writeSettings({'followUpMode': mode});
   }
+
+  // ---------- MCP 服务器配置（pihome/mcp.json，ISSUE-082 F2） ----------
+  //
+  // 为什么**直读写文件**而不走 `pi mcp` CLI（实测证据 `_scratch/mcp-exposure-probe-2026-10-09/`）：
+  // ① CLI **无** `--tool-exposure` 选项；② `pi mcp add <同名>` 会**整体替换**条目 ⇒ 改 exposure 走 CLI
+  // 会丢 url/command/args/env/headers；③ `pi mcp list --json` 的 `toolExposure` 是**从已连接工具反推**的，
+  // 读不回用户配置。只写**全局**文件；项目级 `.pi/mcp.json` 仍只读（D19 该部分不变，→ DECISIONS D23）。
+
+  Future<File> _mcpFile() async {
+    final home = await EngineSetup.piHome();
+    return File('${home.path}/mcp.json');
+  }
+
+  /// 读全局 mcp.json 原文（不存在 / 读失败 ⇒ `{}`，调用方按空配置处理）。
+  Future<String> readMcpText() async {
+    try {
+      final f = await _mcpFile();
+      if (!f.existsSync()) return '{}';
+      return await f.readAsString();
+    } catch (_) {
+      return '{}';
+    }
+  }
+
+  /// 全局 mcp.json 的服务器配置视图（`服务器名 → 暴露配置`）。
+  Future<Map<String, McpFileEntry>> mcpEntries() async => mcpFileEntries(await readMcpText());
+
+  Future<void> _writeMcpText(String text) async {
+    final home = await EngineSetup.piHome();
+    await home.create(recursive: true);
+    await (await _mcpFile()).writeAsString(text, flush: true);
+  }
+
+  /// 设置某服务器的 exposure（`null` = 回到 pi 默认）。非法值 / 服务器不存在 ⇒ 抛错且**不落盘**。
+  Future<void> setMcpExposure(String server, String? exposure) async =>
+      _writeMcpText(setMcpExposureIn(await readMcpText(), server, exposure));
+
+  /// 设置 / 删除某服务器的单条工具级覆盖（`exposure == null` = 删除该条）。
+  Future<void> setMcpToolExposure(String server, String pattern, String? exposure) async =>
+      _writeMcpText(setMcpToolExposureIn(await readMcpText(), server, pattern, exposure));
 
   // ---------- auth.json 凭证管理 ----------
 
