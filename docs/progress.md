@@ -2884,3 +2884,18 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   v1.2.4 只见 `Read image file [image/png]` 文本、无图；v1.2.5 图片渲染 + caption + 放大；`$0.00` 全程未变。
 - 设备已还原：两个探针会话删除（用户会话逐条仍在）、`/sdcard` fixture 删除、工作区切回、mock kill、临时件清理。
 - 交付记录 `releases/VERSIONS-v1.2.5.md`；证据 `_scratch/f5-verify-2026-10-09/README.md`。
+
+---
+
+## phase-123（2026-10-09）— F6 Pi Packages 选型 + 安全评估（ISSUE-086；v1.2.6 / 195）
+
+- 安全评估（回源 `_scratch/pi-dist-inspect-2026-10-09/`）：落点 `<agentDir>/npm`（与 `auth.json` 同处私有目录，
+  `package-manager.js:1730-1741`）；`install … --prefix … --legacy-peer-deps` **无 `--ignore-scripts`**（`:1525`）⇒
+  安装即执行依赖包脚本；扩展在 pi 进程内加载（`:1506-1509`）⇒ 与引擎同权限；包类型 extensions/skills/prompts/themes。
+- 选型：按「真实缺口 / 数据包 vs 代码包 / token 增量 / D16 / 沙盒可行性」五判据逐条给结论 —— **本批不预装任何第三方包**；
+  三项列「待评」（`pi-web-access`、`rpiv-ask-user-question`、`rpiv-todo`）⇒ RESEARCH **R17** + **U14**。
+- 代码（唯一改动）：`settings_page.dart` 安装确认框加四行安全提示 + 按钮「我已了解，安装」。
+- 闸门：`dart analyze` 0；逻辑测试 30/30；单包构建；产物 72,280,350 B sha256 `0641E481…486B6`；
+  **产物复核按 AGENTS §5.2**（双次哈希 + zip 校验）；平板覆盖安装数据保留。
+- 真机：确认框逐字显示四行提示（截图 + uiautomator 结构）；**点取消退出、未执行安装**（`packages` 仍 0 项、无 node 进程）。
+- 交付记录 `releases/VERSIONS-v1.2.6.md`；证据 `_scratch/f6-verify-2026-10-09/README.md`。
