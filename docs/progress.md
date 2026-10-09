@@ -3053,3 +3053,21 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   **外层锚点与到底态全同 = 外层零位移** ✓。半个判据如实留白：该位置内层**无滚动空间**（950 px 全可见）⇒「内层真的滚了」未复现。
 - **Test B 第三次复现**：卡外起点回顶 ×10 ⇒ 锚点精确回到顶态（`1050`/`1545`）⇒ **回顶在展开态同样成立**。
 - 无代码改动 ⇒ 无版本变更；证据 `_scratch/a10-landscape-2026-10-10/a10-part5.ps1` + 各步 dump。
+
+
+---
+
+## phase-133（2026-10-10）— A12 残余补验：HTTP 通道 + OAuth 登录（v1.2.13 / 202，无代码改动）
+
+- **方法（零成本，可复用）**：host 侧最小 **Streamable HTTP MCP 服务器** + **`adb reverse tcp:8899 tcp:8899`** ⇒
+  设备侧获得真实 HTTP MCP 端点；**不碰用户 MCP 配置**（只写 `/data/local/tmp/u9probe/agentH/`），假 key + mock provider 驱动工具调用。
+- **HTTP 通道（FACT）**：pi 1.0.4 走完 `initialize(protocolVersion=2025-11-25, capabilities={roots:{}}) → notifications/initialized
+  → GET /mcp（405，**可容忍、非必需**）→ tools/list → tools/call（带 `_meta.progressToken`）→ DELETE`；
+  会话文件 `MCPHTTP:A12PROBE` + `isError:false`。**配置形状**：`{"mcpServers":{"n":{"url":…,"exposure":"direct"}}}`（HTTP 无 `type` 字段）。
+- **hidden 同语义（FACT）**：只 `initialize` + `DELETE`（无 initialized/list/call）；会话文件 `not found` + `isError:true`
+  ⇒ **HTTP 与 stdio 的启停语义一致**。
+- **OAuth（FACT）**：401 + `WWW-Authenticate(resource_metadata)` → RFC 9728 / RFC 8414 发现 → DCR 注册 →
+  pi 打印 **PKCE(S256) + loopback redirect + state + resource** 授权 URL（随后 `OAuth callback timed out`，探针无浏览器回调，符合预期）。
+  **App 侧印证**：`mcp_manager.dart:82` = `mcp login <name> --timeout 90`（Dart 120s 上限）+ 注释「复制授权 URL 兜底」+ `openInBrowser` ⇒ 设计匹配 pi 的阻塞行为。
+- **未验证**：App UI 点击链路（需写用户 `mcp.json`，按纪律不做）；OAuth 成功态；实时链路。
+- 无代码改动 ⇒ 无版本变更；证据 `_scratch/a12-http-2026-10-10/`（服务器脚本、host 日志、两份会话文件、设备侧探针脚本、README）。

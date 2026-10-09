@@ -122,3 +122,83 @@
 - **HTTP（Streamable HTTP）新增**：仍**无活的 HTTP 端点** ⇒ 未做（本轮只覆盖 stdio）。
 - **OAuth 登录复制**：同上，无端点未验。
 - App 侧本轮只回放了**会话文件**（F3 `/import`）；「App 实时发起 MCP 调用」的完整链路未取真机证据（渲染组件同一）。
+
+
+---
+
+## A12 残余补验（二）：**HTTP 通道 + OAuth 登录**（2026-10-10，v1.2.13 同批，**零成本**）
+
+> 上轮（v1.2.8）只验了 stdio；本轮把「HTTP 新增」与「OAuth 登录」两项 `[未验证]` 补上。
+> **方法（可复用）**：host 侧起一个最小 **Streamable HTTP MCP 服务器**（`_scratch/a12-http-2026-10-10/mcp_http_server.mjs`）
+> + **`adb reverse tcp:8899 tcp:8899`**（把设备 `127.0.0.1:8899` 接到 host）⇒ 设备侧得到**真实可用的 HTTP MCP 端点**，
+> 全程**不碰用户 MCP 配置**（只写临时 agent 目录 `/data/local/tmp/u9probe/agentH/`），模型调用由**假 key + mock provider** 驱动。
+
+### 1. 配置形状（FACT，由设备上的 pi 自己写出）
+
+`pi mcp add mcphttp --url http://127.0.0.1:8899/mcp --exposure direct` 落盘为：
+
+```json
+{ "mcpServers": { "mcphttp": { "url": "http://127.0.0.1:8899/mcp", "exposure": "direct" } } }
+```
+
+⇒ **HTTP 服务器无 `type` 字段，靠 `url` 判别**（与 stdio 的 `command`/`args` 互斥）。
+
+### 2. 链路自检（FACT）
+
+设备侧 node 脚本直连 `http://127.0.0.1:8899/mcp`（走 adb reverse）：
+`initialize → tools/list → tools/call` 全 200/SSE，回执 `MCPHTTP:DEVLINK` ✓。
+
+### 3. pi 的真实 HTTP MCP 流程（FACT，host 侧服务器日志逐条）
+
+`exposure: direct`（`clientInfo: {"name":"pi","version":"1.0.4"}`）：
+
+```
+POST /mcp  initialize(protocolVersion=2025-11-25, capabilities={roots:{}})   → SSE
+POST /mcp  notifications/initialized (mcp-session-id: probe-session-1)      → 202（无响应体）
+GET  /mcp  (accept: text/event-stream, 长连通道)                            → 405（本探针不支持）
+POST /mcp  tools/list                                                        → SSE
+POST /mcp  tools/call {name:echo_text, arguments:{text:"A12PROBE"}, _meta:{progressToken:3}} → MCPHTTP:A12PROBE
+DELETE /mcp （会话拆除）
+```
+
+- 会话文件侧佐证：`MCPHTTP:A12PROBE` + `"isError":false` ✓
+- **FACT**：pi 会额外尝试 `GET /mcp` 打开 SSE 长连；本探针 405 拒绝后 **pi 照常完成全部流程** ⇒ 该流**非必需**（可作客户端兼容性参考）。
+- **FACT**：pi 用 `protocolVersion=2025-11-25` 发起（比常见 `2025-06-18` 新），并把 `_meta.progressToken` 带进 `tools/call`。
+
+`exposure: hidden`（同一 URL，只改 exposure）：
+
+```
+POST /mcp  initialize → SSE
+DELETE /mcp
+```
+⇒ **没有 `notifications/initialized`、没有 `tools/list`、没有 `tools/call`**；会话文件侧为 `not found` + `"isError":true`
+⇒ **HTTP 下的启停语义与 stdio 完全一致**：`hidden` = 从模型可见面移除（服务器仍被 initialize 探到）。
+
+### 4. OAuth 登录路径（FACT，engine 级）
+
+服务器在 `/mcp-auth` 返 `401 + WWW-Authenticate: Bearer resource_metadata="…"`，然后 `pi mcp login mcpauth` 的实际请求序列：
+
+```
+POST /mcp-auth                              → 401（带 resource_metadata）
+GET  /.well-known/oauth-protected-resource  → 200（RFC 9728）
+GET  /.well-known/oauth-authorization-server→ 200（RFC 8414）
+POST /oauth/register                        → 201（DCR / RFC 7591）
+→ pi 打印授权 URL（PKCE S256 + loopback redirect + state + resource）：
+  http://127.0.0.1:8899/oauth/authorize?response_type=code&client_id=probe-client
+    &code_challenge=mYIvBxRy0ogbSX1Ijo_IBt62nLxr17D9oonkneI4nAo&code_challenge_method=S256
+    &redirect_uri=http%3A%2F%2F127.0.0.1%3A32869%2Fcallback
+    &state=89728f3fcd30fcf830f165b90d60c6430d26b4d1560054289560bbb76f76cba0
+    &resource=http%3A%2F%2F127.0.0.1%3A8899%2Fmcp-auth
+→ 探针端无浏览器回调 ⇒ `Sign-in to MCP server "mcpauth" failed: OAuth callback timed out`
+```
+
+**FACT（对 App 设计的影响）**：`mcp login` 会**阻塞等待回调超时**；App 侧对应实现是
+`mcp_manager.dart:82` = `['mcp','login',name,'--timeout','90']`（Dart 侧 120s 上限）+ 注释「App 负责把输出里的 URL 复制给用户兜底」
++ `openInBrowser`（ACTION_VIEW，失败降级「已复制链接」）⇒ **设计匹配 pi 行为**。
+
+### 5. 未验证（如实，不计 PASS）
+
+- **App UI 点击链路未跑**：要让 App 的「登录」按钮指向本探针，必须把 `mcpauth` 写进**用户的** `mcp.json`
+  ⇒ 按纪律**不碰用户 MCP 配置**，故只做到 engine 级 + 代码级印证（`mcp_manager.dart:82`）。
+- **OAuth 成功态（拿到 token 后真正调用工具）未验**：探针未实现回调注入；`/oauth/token` 已就绪但未被走到。
+- 「App 发起 → 引擎执行 MCP 工具」的**实时链路**仍未取真机证据（本轮同前，仍是会话文件 + 引擎级驱动）。

@@ -640,3 +640,15 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 3 | Test B：展开态可正常回顶 | 卡外起点 ×10 ⇒ 锚点精确回到顶态（1050/1545），**第三次复现** | ✅ |
 | 4 | 方法学回写 | 「展开态跨重启保留」+ 形态判据改用**卡高度**（标记文本 `收起日志` 不是可靠判据） | ✅ |
 | — | **未验证（不计 PASS）** | 该位置**内层已无滚动空间** ⇒ 「内层真的滚了」的同帧证据在横屏未复现（竖屏有） | ⚠️ |
+
+
+## 35. A12 残余：HTTP MCP 通道 + OAuth 登录（phase-133，2026-10-10，v1.2.13 / 202，无代码改动）
+
+| # | 验收项 | 判据 | 结果 |
+|---|--------|------|------|
+| 1 | HTTP 通道走完协议 | host 日志依次出现 initialize / notifications/initialized / tools/list / tools/call | ✅ |
+| 2 | 真实回执 | 会话文件含 `MCPHTTP:A12PROBE` + `"isError":false` | ✅ |
+| 3 | HTTP 的 hidden 语义 | 只 initialize + DELETE；会话文件 `not found` + `"isError":true` | ✅ |
+| 4 | OAuth 发现与授权 URL | 401 → RFC 9728 → RFC 8414 → DCR → PKCE(S256)+state+resource 授权 URL | ✅ |
+| 5 | 配置形状 | `pi mcp add --url` 落盘为 `{url, exposure}`（无 `type`） | ✅ |
+| — | **未验证（不计 PASS）** | App UI「登录」点击（需写用户 `mcp.json`）；OAuth 成功态（token 后调用）；实时链路 | ⚠️ |

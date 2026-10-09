@@ -46,6 +46,14 @@ dart analyze        → No issues found!                                 ✅
   **外层锚点与到底态全同（零位移）**；③ **Test B 第三次复现**（卡外回顶 ⇒ 锚点精确回到 `1050`/`1545`）⇒ 回顶在**展开态**同样成立。
   ⚠️ 仍未达成的一半：该位置内层**无滚动空间**（内容 950 px 全可见）⇒ 「内层真的滚了」在横屏未复现，只有「外层收不到拖动」有证据。
 
+## 4bis. 同批补验：A12 残余 HTTP MCP 通道 + OAuth（**无版本变更**）
+
+host 侧 Streamable HTTP MCP 服务器 + `adb reverse tcp:8899 tcp:8899`（**不碰用户 MCP 配置**）⇒ pi 1.0.4 走完
+`initialize(2025-11-25) → notifications/initialized → GET /mcp(405 可容忍) → tools/list → tools/call(带 _meta.progressToken) → DELETE`，
+会话文件 `MCPHTTP:A12PROBE`/`isError:false`；`exposure=hidden` 只 `initialize`+`DELETE`、会话文件 `not found`/`isError:true`（**与 stdio 同语义**）；
+OAuth：401+`resource_metadata` → RFC 9728/8414 → DCR → pi 打印 **PKCE(S256)+loopback+state** 授权 URL（回调超时符合预期）。
+App 侧 `mcp_manager.dart:82` = `mcp login <name> --timeout 90` + 「复制授权 URL 兜底」⇒ 设计匹配。详见 ISSUE-080 末段。
+
 ## 5. 花费
 
 **零真实调用**（本批只有 UI 文案/短副串改动 + 设备侧测量）。
