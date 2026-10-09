@@ -3024,3 +3024,19 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - 闸门：analyze 0；33/33；单包构建；产物 72,292,154 B sha256 `9F8F67F9…137D`（双次哈希 + zip）；平板装机 1.2.13。
 - 花费：**零真实调用**。
 - 交付记录 `releases/VERSIONS-v1.2.13.md`；证据 `_scratch/a10-landscape-2026-10-10/`。
+
+
+---
+
+## phase-131（2026-10-10）— A6 立项：ISSUE-091「prompt 级失败不落引擎日志」（v1.2.13 / 202；无代码改动）
+
+- **A6 完成（FACT）**：把 ISSUE-073 第一部分那条 `[未验证]` 用**本次会话的真实实验**补齐并**正式立项为 ISSUE-091**：
+  - ① provider 429（Kimi 余额不足 / opencode-go 月度上限）在**诊断面关闭**时，完整 400 行引擎日志**零** compact/error 行；
+  - ② 同一失败在**诊断面开启**时**只**以 Phase-4 诊断帧出现（`compaction_end … errorMessage=…` + `response … error=…`）；
+  - ③ App 侧 RPC 失败（引擎未运行）本就不该落盘（App 抛异常上屏）。
+- **新边界（本条是本次新增价值）**：诊断面 `_diagFrameTypes` **只覆盖 `compact`/`abort`**
+  ⇒ **普通对话的 provider 失败即使开着诊断面也没有任何落盘路径** ⇒ 用户导出诊断包拿不到提示。
+- **候选处置（未拍板）**：A 扩诊断帧类型到对话级失败（推荐先议：`response(success:false)` + `message_end(stopReason=error)`，
+  小且复用 ISSUE-089 的脱敏；需按「仅失败帧」门控）；B 引擎日志记 prompt 级失败（与既有口径混流）；C 保持现状但写进用户文档。
+- **阻塞 = 需要用户拍板**；代码侧无技术阻塞（`_diagFrameTypes` 就在 `engine_service.dart`）。
+- **无代码改动 ⇒ 无版本变更**（当前交付仍 v1.2.13 / 202）；证据见 ISSUE-091 §6。
