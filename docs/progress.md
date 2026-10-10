@@ -3145,3 +3145,24 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   ④ 还原 ✅（`op18`；目视 `op15_03_switch_to_default.png`）。
 - **残余（未计 PASS）**：引擎**进程实际 cwd** 无零成本回读手段；`renameSession` 跨工作区瞬时双切未取样；手机侧未装机。
 - 证据：`_scratch/tablet-closeout-2026-10-10/README.md` §10 + `shots/op17_*/op18_*.png`；交付记录 `releases/VERSIONS-v1.2.15.md`。
+
+
+---
+
+## phase-133（2026-10-10）— 批次 A：真实付费 API 真机验证（A3 compact / 真实 E2E / 视觉附件；v1.2.15 / 204，**无代码改动**）
+
+- **用户批准**：批次 A + 花费上限 **$0.10**。**实际花费 ≈$0.02**（App 会话卡口径：2× compact `$0.01` / 30.6k compact `<$0.01`，
+  4 次小调用各 `<$0.01`）。全部探针会话与 `/sdcard` 夹具已清理。
+- **① 真实对话 E2E（PASS）**：新建会话 → 模型 `deepseek · deepseek-flash` → `reply with exactly PA1OK` ⇒ 助手逐字 `PA1OK`；
+  **ISSUE-090 统计条真实值** `1 轮 · 1 步 · 9 tok/s · 1.8k tok · 缓存命中 86.6%`。
+- **② 真实工具调用 E2E（PASS）**：`Run this exact bash command…echo PA2TOOLOK` ⇒ 工具卡 `bash` + **`执行成功 · 0.0s ✓`（accent 实底）**
+  + **入参条** `{ "command": "echo PA2TOOLOK", "timeout": 60 }` + 输出 `PA2TOOLOK`；统计条 `2 轮 · 3 步 · 5.5k tok · 缓存 89.3%`。
+- **③ 视觉附件（先失败后成功）**：文本模型 `deepseek-v4-pro`（`input:["text"]`）下附图 ⇒ 模型回「I can't read the image」**（图未送达）**；
+  切 `deepseek-flash`（`input:["text","image"]`）后同一附件 ⇒ 回复图内唯一串 **`PA3VISIONOK`** ⇒ 视觉贯通。⇒ **新立项 ISSUE-093**（附图不校验模型能力，需拍板）。
+- **④ A3 compact（核心判据达成）**：**30.6k → `elapsedMs=4482`（4.48 s）**、**≈63k（2×）→ `elapsedMs=4702`（4.70 s）**，
+  两者 `success:true`；请求→`compaction_start` 均 **~10 ms** ⇒ **未复现 stall**，延迟对上下文规模未表现超线性。
+  同一诊断包内的历史帧（对照）：v4-pro 30.6k **7,206 ms 成功**；429 失败 807/1007/1039 ms；**`aborted:true` 7,078 ms**；空会话短路 **5 ms**。
+  **INFERENCE**：v1.2.9 那次「≥11 分钟无回执」**不可复现**（同夹具 v1.2.10 亦 7.2 s）⇒ 归因不明；**UNKNOWN**：stall 原始触发条件仍未定位（缺当时诊断面证据）。
+- **方法学（新回写 LESSONS L45）**：① `adb input text` **不支持 CJK**（含中文提示词静默发不出）；② MIUI 文件选择器按**文件名**找更稳；
+  ③ **关面板不要按 BACK**（会退出 App，本轮踩中一次）。
+- 无代码改动 ⇒ **无版本变更**（当前交付仍 v1.2.15 / 204）。证据 `_scratch/paid-batch-a-2026-10-10/README.md`。
