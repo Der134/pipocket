@@ -39,12 +39,16 @@
 - 0.87.1 时代已验证的扩展链路（ISSUE-056/065：`/uidemo2` 零 token 夹具）在 assetVersion 7 上**全部不可复现**；
 - 与「信任开关」无关（本机信任已开启；错误发生在 jiti 解析层）。
 
-## 4【建议修法（未实施，供拍板）】
+## 4【建议修法（NODE_PATH 一条已真机前置实验验证，2026-10-11）】
 
-- A（推荐）：重打包 `pi.tgz` 时把 `node_modules/jiti`（2.7.0）带进 `pi-apk/`；同时回扫 `package.json` 里其余
+- **B'（当前最省，已验证）**：引擎启动时注入 **`NODE_PATH=<含 `jiti/` 的目录>`**（例如 `<support>/npm/node_modules`；安装任一依赖 jiti 的包后即存在，或随资产补一份）。
+  本机用**同一个 pi 1.0.4 bundle** 做 A/B：
+  原样 ⇒ 逐字复现 `Cannot find module 'jiti'`（require stack = `jiti-static-loader-E6ANQD5T.js`，与手机端同哈希）；
+  加 `NODE_PATH` ⇒ **扩展加载成功**（`get_commands success=true`，stderr 空）。App 侧 `engine_service.dart:294-313` 已有 `extraEnv` 注入通道。
+- A（上游布局修法）：重打包 `pi.tgz` 时把 `node_modules/jiti`（2.7.0）带进 `pi-apk/`；同时回扫 `package.json` 里其余
   `dependencies` 是否也有「声明但未打包」的项（用一个「依赖清单 ↔ tgz 成员」对账脚本固化，防再漏）。
-- B：让 pi 对扩展加载失败**降级为非致命**（记错误、继续启动）——属上游行为，需评估。
-- 验收（取 A 时）：真机上登记 `fixtures/uidemo2.ts` → 引擎能启动且 `/uidemo2` 被转发（零 token）；
+- C：让 pi 对扩展加载失败**降级为非致命**（记错误、继续启动）——属上游行为，需评估；不做也不影响 B'。
+- 验收（取 B' 或 A 时）：真机上登记 `fixtures/uidemo2.ts` → 引擎能启动且 `/uidemo2` 被转发（零 token）；
   无扩展时启动路径不回归（对照本 issue 的恢复实验）。
 
 ## 5【本机恢复实验（FACT，2026-10-11）】
