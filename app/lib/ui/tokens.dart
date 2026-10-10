@@ -171,9 +171,20 @@ class PiTokens extends ThemeExtension<PiTokens> {
   double get titleScale => spec.titleScale;
   bool get bodyMono => spec.bodyFont == PiFontRole.mono;
 
-  /// 品牌块（π logo）：官方 PiPoG 为白底黑字，其余按强调色。
+  /// 实底强调块（π logo / 模型键 / 状态徽标「运行中」「执行成功」）：
+  /// 官方 PiPoG 为白底黑字，其余按强调色。
+  /// 依据（2026-10-10 逐套稿实测）：22 套 `*_tablet_wide_4pane.png` 里这三处都是
+  /// **该套 `accent` 实底 + 对比字**（19/22 套命中；04/15 为套内专色、22 = 白底黑字），
+  /// 而实现此前分别走 `accent`/`okSoft`（引擎徽标）/`okSoft`（工具卡徽标）⇒ 已统一到本对 getter。
   Color get brandBg => spec.id == 'pipog' ? const Color(0xFFFFFFFF) : accent;
   Color get brandFg => spec.id == 'pipog' ? const Color(0xFF0D0D0D) : Color(spec.accentContrast);
+
+  /// 次级胶囊（思考档位 / 上下文 / 金额 / 条数）底色。
+  /// 其余主题 = 强调色淡底（`accentSoft`，21 稿 `#F6E9E2` 命中）；
+  /// **官方 PiPoG 暗变体**的稿是单色设计、胶囊为中性 `#383838`
+  /// （`pipog_tablet_wide_4pane.png` 逐点采样；亮变体**无稿** ⇒ 保持原语义不动）。
+  Color get chipBg =>
+      spec.id == 'pipog' && dark ? const Color(0xFF383838) : accentSoft;
 
   /// 导航选中态（rail / bottom nav）。
   Color get navSelectedBg => bgSoft;

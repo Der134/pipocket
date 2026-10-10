@@ -724,9 +724,13 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
           mono: false);
     }
     // 设计稿 §2.1：成功徽标为「耗时 ✓」（手机竖屏 `1.7s ✓`；平板四栏 `执行成功 · 1.7s ✓`）。
+    // 2026-10-10 稿实测：徽标底色 = **该套强调实底 + 对比字**（19 `#0000FF` / 21 `#D97757` /
+    // 06 `#1E88E5` / 01 `#1E56D0` 4/4 命中 `accent`）⇒ 用 `brandBg/brandFg`（PiPoG = 白底黑字）。
     final secs = widget.seconds ?? _elapsed;
     return PiBadge(
-        label: widget.dense ? '$secs ✓' : '执行成功 · $secs ✓', fg: t.ok, bg: t.okSoft);
+        label: widget.dense ? '$secs ✓' : '执行成功 · $secs ✓',
+        fg: t.brandFg,
+        bg: t.brandBg);
   }
 }
 
@@ -1133,16 +1137,18 @@ class PiChatTopBar extends StatelessWidget {
           onTap: onModelTap,
           // 设计稿 `pipoc_tablet_wide_4pane.png` 第 2 行：模型键 = **强调色实底 + 白字**
           // （用户实测指正：模型键底色应为当前主题的深色）。
-          bg: t.accent,
-          fg: t.btnText,
+          // 2026-10-10 稿实测：22 PiPoG 暗变体的模型键是**白底黑字**（`#FFFFFF`，占该框 62%）
+          // 而实现用了强调绿 ⇒ 改用 `brandBg/brandFg`（PiPoG 白底黑字，其余主题取值不变）。
+          bg: t.brandBg,
+          fg: t.brandFg,
           leading: PiStatusDot(
-            color: modelOnline ? t.btnText : t.text3,
+            color: modelOnline ? t.brandFg : t.text3,
             size: 6,
             pulse: busy && modelOnline,
           ),
           trailing: shortMetricLabels
               ? null
-              : Icon(Icons.expand_more, size: 13, color: t.btnText),
+              : Icon(Icons.expand_more, size: 13, color: t.brandFg),
         ),
       ),
       const SizedBox(width: 7),
@@ -1151,8 +1157,9 @@ class PiChatTopBar extends StatelessWidget {
         height: metrics.chipHeight,
         fontSize: metrics.chipFont,
         onTap: onThinkingTap,
-        // 思考档位键 = 主题暖色实底 + 深色字（稿中 `思考关` 即 accentSoft 底 + 深字）。
-        bg: t.accentSoft,
+        // 思考档位键 = 主题暖色实底 + 深色字（稿中 `思考关` 即 accentSoft 底 + 深字）；
+        // 22 PiPoG 暗变体的稿为中性 `#383838`（单色设计）⇒ 走 `chipBg`。
+        bg: t.chipBg,
         fg: t.emphasisText,
         // 窄屏省掉下拉箭头（每个约 18dp），保证五项同行且标签都看得见。
         trailing: shortMetricLabels
@@ -1238,7 +1245,7 @@ class PiChatTopBar extends StatelessWidget {
             fontSize: metricsOneLine ? 10.5 : metrics.chipFont,
             mono: metricsOneLine,
             onTap: onContextTap,
-            bg: t.accentSoft,
+            bg: t.chipBg,
             fg: t.emphasisText),
       if (costText != null)
         PiChip(
@@ -1248,14 +1255,14 @@ class PiChatTopBar extends StatelessWidget {
             fontSize: metricsOneLine ? 10.5 : metrics.chipFont,
             mono: true,
             onTap: onCostTap,
-            bg: t.accentSoft,
+            bg: t.chipBg,
             fg: t.emphasisText),
       if (countText != null)
         PiChip(
             label: countText!,
             height: metricsOneLine ? 22 : metrics.chipHeight,
             fontSize: metricsOneLine ? 10.5 : metrics.chipFont,
-            bg: t.accentSoft,
+            bg: t.chipBg,
             fg: t.emphasisText),
     ];
 

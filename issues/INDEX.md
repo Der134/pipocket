@@ -235,3 +235,5 @@ O3 长时间稳定性首轮实测（2026-09-23，**已完成**，phase-49）：
 多会话并行（pi 单 runtime 不支持）。
 **口径变更（2026-09-24 用户拍板）**：引入第三方包已放开——前提是不违反 PRD §0 总原则
 （任何功能零额外 token 消耗）且符合 AGENTS.md；平台通道类仍优先自写 MethodChannel。
+
+| ISSUE-092 | 引擎栏「工作区」卡跨工作区操作后**不刷新**（+ 切换会话是否应同步工作区的 UNKNOWN）（新建，2026-10-10，平板端交付闭环功能回归时发现） | 🟡 **已定性、未修（需拍板）**。**A（显示陈旧，FACT）**：`/import` 跨工作区同步后，聊天页头（`chat_page.dart:1891-1895` = `_svc.cwdOverride`）立即变 `…/0/Download`，而**同一屏**引擎栏「工作区」卡（`engine_page.dart:161-171` = `_ws.currentPath()`）仍显示 `pi agent/default`；**重启 App 后**卡片显示 `Download` ⇒ 持久值正确、卡片未在变更后重取（INFERENCE）。**B（口径 UNKNOWN）**：会话列表 `_continue → SessionManager.switchSession` 只发 RPC、**不同步** `WorkspaceManager/cwdOverride`，而 pi `switch_session` 采用**目标文件头行 cwd** ⇒ 选别的分组的会话后「页头 workspace」与「引擎实际 cwd」可能不一致；引擎实际 cwd 本身**缺零成本回读手段**（UNKNOWN）。选项：A=(a) 引擎页订阅变更后 `refresh()` / (b) 改文案或数据源；B=(a) 切换会话一并 `enterWorkspace` / (b) 明确口径写进文档。**阻塞 = 需拍板**；代码侧无技术阻塞。证据 `_scratch/tablet-closeout-2026-10-10/README.md` §7.2/§7.3 + `shots/ws1_hi.png`/`op3_02_import_mcp.png` |

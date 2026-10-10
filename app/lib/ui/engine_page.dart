@@ -1145,11 +1145,14 @@ class _EnginePaneState extends State<EnginePane> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: running ? t.okSoft : t.bgSoft,
+                // 2026-10-10 稿实测（22 套 `*_tablet_wide_4pane.png` 扫徽标）：**19 套 = 该套
+                // 强调实底 + 对比字**（04/15 为套内专色、22 = 白底黑字 `#FEFEFE`），而实现用
+                // `okSoft` 淡绿 ⇒ 正是「渲染层语义色压过设计稿」同族问题，改走 `brandBg/brandFg`。
+                color: running ? t.brandBg : t.bgSoft,
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                PiStatusDot(color: running ? t.ok : t.text3, size: 7, pulse: running),
+                PiStatusDot(color: running ? t.brandFg : t.text3, size: 7, pulse: running),
                 const SizedBox(width: 5),
                 Text(
                   switch (status) {
@@ -1158,7 +1161,7 @@ class _EnginePaneState extends State<EnginePane> {
                     EngineStatus.crashed => '异常',
                     EngineStatus.stopped => '已停止',
                   },
-                  style: piText(t, size: 11.5, color: running ? t.ok : t.text2),
+                  style: piText(t, size: 11.5, color: running ? t.brandFg : t.text2),
                 ),
               ]),
             ),

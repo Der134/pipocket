@@ -100,8 +100,12 @@ void main() {
   check(errIdx >= 0 && okIdx > errIdx,
       '失败分支在成功分支**之前**（否则失败仍会被判成成功）',
       'isError@$errIdx 成功字面量@$okIdx');
-  // 回归形态：成功徽标仍在（不能为了修失败把成功态删掉）
-  check(okIdx >= 0 && badge.contains('t.ok,'), '成功徽标保留（非失败态仍是「执行成功 · xs ✓」）');
+  // 回归形态：成功徽标仍在（不能为了修失败把成功态删掉），且底色 = **实底强调色**。
+  // 依据（2026-10-10 稿实测）：22 套 `*_tablet_wide_4pane.png` 的工具卡成功徽标都是「该套 accent
+  // 实底 + 对比字」（19 `#0000FF` / 21 `#D97757` / 06 `#1E88E5` / 01 `#1E56D0` 4/4 命中），
+  // 原先的 `t.ok/t.okSoft` 是渲染层语义绿压过设计稿 ⇒ 改为 `t.brandBg/t.brandFg`（PiPoG = 白底黑字）。
+  check(okIdx >= 0 && badge.contains('t.brandBg') && badge.contains('t.brandFg'),
+      '成功徽标保留且走实底强调色（brandBg/brandFg，不再是 t.ok/t.okSoft）');
 
   // ④ 接线层：页面把 ChatBlock.isError 传进卡片
   check(page.contains('isError: b.isError'), 'chat_page 把 b.isError 传给 PiToolCallCard');
