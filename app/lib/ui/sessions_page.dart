@@ -105,7 +105,8 @@ class _SessionBrowserState extends State<SessionBrowser> {
           ws = await WorkspaceManager.instance.currentPath();
         } catch (_) {}
       }
-      final shown = filterSessionsByWorkspace(list, ws, _onlyCurrentWs);
+      final shown = orderSessionsByWorkspace(
+          filterSessionsByWorkspace(list, ws, _onlyCurrentWs));
       if (!mounted) return;
       setState(() {
         _sessions = shown;
@@ -115,6 +116,16 @@ class _SessionBrowserState extends State<SessionBrowser> {
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// 空表文案（A9）：区分「本来就没有」「搜索无命中」「被工作区过滤掉」三种，别让人以为会话丢了。
+  String _emptyText() {
+    if (_query.isNotEmpty && _onlyCurrentWs) {
+      return '当前工作区下没有匹配「$_query」的会话。';
+    }
+    if (_query.isNotEmpty) return '没有匹配「$_query」的会话。';
+    if (_onlyCurrentWs) return '当前工作区还没有会话。\n切到别的工作区，或关掉「只看当前工作区」。';
+    return '暂无会话。\n在聊天页发送第一条消息，或点「新建会话」。';
   }
 
   /// A9 开关（持久化；默认关）。
@@ -269,10 +280,25 @@ class _SessionBrowserState extends State<SessionBrowser> {
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(20),
-                        child: Text(
-                          _query.isEmpty ? '暂无会话。\n在聊天页发送第一条消息，或点「新建会话」。' : '没有匹配「$_query」的会话。',
-                          textAlign: TextAlign.center,
-                          style: piText(t, size: 12.5, height: 1.7, color: t.text3),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _emptyText(),
+                              textAlign: TextAlign.center,
+                              style: piText(t, size: 12.5, height: 1.7, color: t.text3),
+                            ),
+                            // A9：空表若来自「只看当前工作区」，给一键关掉过滤的出口（不然像是"会话没了"）
+                            if (_onlyCurrentWs) ...[
+                              const SizedBox(height: 10),
+                              PiTextAction(
+                                label: '显示全部工作区',
+                                fontSize: 12,
+                                color: t.accent,
+                                onTap: () => _setOnlyCurrentWs(false),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     )

@@ -3249,3 +3249,23 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - 闸门：analyze 0 / 测试 38/38 / 单包构建 `√ Built 69.0MB` / 产物三处一致 / 装机 1.2.20。
 - **残余**：组头可能不连续（列表按 mtime 排序、分组只看相邻 ⇒ 7 条 3 组头；与本次改动无关，改法待拍板）；搜索与过滤是「与」关系（未与用户确认）。
 - 证据：`_scratch/paid-batch-a-2026-10-10/README.md` §13；交付记录 `releases/VERSIONS-v1.2.20.md`。
+
+
+---
+
+## phase-139（2026-10-10）— A9 余项（组头连续化 + 过滤空态/一键出口）+ B16（诊断面扩到对话级失败，方案 A）｜v1.2.21 / 210 → **v1.2.22 / 211**
+
+- **用户指令**：「先把平板继续做完」⇒ 接手 TODO 里平板剩余项，先做 A9 余项与 B16。
+- **A9 余项（FACT）**：新增纯函数 `orderSessionsByWorkspace`（簇顺序 = 簇内最新会话先后、簇内保持 mtime 降序）⇒
+  **组头连续化**：真机 7 卡 / **2 个组头**（不再 `default/Download/default` 三段）；空态新增三分支文案 +
+  **「显示全部工作区」一键关过滤**（真机点它后开关回 `全部工作区` ✓）；测试增至 **25 条**。
+- **B16 方案 A（FACT）**：`prompt` 只记时刻不落「→」行；入帧落 `success:false` 的 response / `message_end` 失败 / `error` 事件；
+  新增纯函数 **`messageEndFailed(frame)`**（读 `message.stopReason` / `message.errorMessage`，与 `chat_reducer` UI 口径一致）。
+  **首版踩坑**：v1.2.21 读的是**顶层** `stopReason` ⇒ 黑洞代理造出的真失败**一条帧都没落**；修正后 v1.2.22 真机取证
+  **4 条 `message_end` 失败帧**（`stopReason:"error"` + `errorMessage:"Connection error."`，usage 全 0 ⇒ **零计费**），
+  且**正常对话零新增帧**（新包 429 行中 `[diag]` 40 行 = 历史 36 + 本轮 4）。
+- **方法论**：① 出帧为空先怀疑**判据字段位置**（换数据源对照 UI 口径）；② **IME 遮挡**下 uiautomator 坐标点不到控件
+  （本轮点到键盘把查询变成 `DLONLYy`）⇒ 安全收键盘 = 先 `dumpsys` 确认 IME 显示、发一次 BACK、**前后断言前台包名**；
+  ③ `input text` 空格在部分布局会截断（三条失败探针标题只剩 `reply`）。
+- 闸门：analyze 0 / 逻辑测试 **39/39** / 单包构建 `√ Built 69.0MB` / 两版产物双读 + zip + 镜像一致 / 装机 **1.2.21 → 1.2.22**。
+- 证据：`_scratch/paid-batch-a-2026-10-10/README.md` §15；交付记录 `releases/VERSIONS-v1.2.22.md`（含 1.2.21 中间版登记）。

@@ -47,6 +47,32 @@ void main() {
   final noCwd = filterSessionsByWorkspace([s('', 'x')], '/a', true);
   check(noCwd.isEmpty, '会话 cwd 为空 ⇒ 打开时被过滤掉（不混入未知工作区）');
 
+  print('== orderSessionsByWorkspace（组头连续化）==');
+  {
+    Map<String, dynamic> e(String cwd, String title, int min) =>
+        {'cwd': cwd, 'title': title, 'mtime': DateTime(2026, 10, 10, 12, min)};
+    final messy = [
+      e('/a', 'a1', 50), // 最新
+      e('/b', 'b1', 40),
+      e('/a', 'a2', 30),
+      e('/c', 'c1', 20),
+      e('/b', 'b2', 10),
+    ];
+    final ord = orderSessionsByWorkspace(messy);
+    check(ord.map((x) => x['title']).join(',') == 'a1,a2,b1,b2,c1',
+        '同工作区聚簇；簇顺序按簇内最新、簇内保持 mtime 降序', ord.map((x) => x['title']).join(','));
+    check(ord.length == messy.length, '不丢条目');
+    final cwds = ord.map((x) => x['cwd']).toList();
+    check(cwds.join(',') == '/a,/a,/b,/b,/c', '组头只需 3 段且连续（不再 A/B/A）', cwds.join(','));
+    check(identical(orderSessionsByWorkspace([e('/a', 'x', 1)]), orderSessionsByWorkspace([e('/a', 'x', 1)])) == false,
+        '（单条）返回值可用（不崩）');
+    check(orderSessionsByWorkspace(const []).isEmpty, '空输入 ⇒ 空');
+    // 空 cwd 也是一簇
+    final withEmpty = [e('', 'n1', 5), e('/a', 'a9', 4), e('', 'n2', 3)];
+    check(orderSessionsByWorkspace(withEmpty).map((x) => x['title']).join(',') == 'n1,n2,a9',
+        '空 cwd 视为同一簇');
+  }
+
   print('== 接线契约（页面真的用了它，且默认关）==');
   {
     const libPath = 'lib/ui/sessions_page.dart';
@@ -66,8 +92,12 @@ void main() {
       failures++;
       print('  FAIL  找不到 $libPath');
     } else {
-      check(src.contains('filterSessionsByWorkspace(list, ws, _onlyCurrentWs)'),
-          '列表构建处调用纯函数（关时零改动）');
+      check(src.contains('orderSessionsByWorkspace('), '列表构建处调用组头连续化');
+      check(src.contains('_emptyText()') && src.contains('显示全部工作区'),
+          '空态区分三种原因且过滤态给一键关闭出口');
+      check(src.contains('filterSessionsByWorkspace(list, ws, _onlyCurrentWs)') ||
+            src.contains('filterSessionsByWorkspace(list, ws, _onlyCurrentWs))'),
+          '列表构建处调用过滤纯函数（关时零改动）');
       check(src.contains("bool _onlyCurrentWs = false"), '字段默认 false ⇒ 行为与旧版一致');
       check(src.contains("const _prefKey = 'sessionsOnlyCurrentWorkspace'"), '持久化 key 固定');
       check(src.contains('Switch(') && src.contains('_setOnlyCurrentWs'), '有开关与切换处理');

@@ -267,6 +267,7 @@ fi
       // ISSUE-061 Phase-4：诊断帧开关（默认关）。读不到/写错 → 关，行为与改动前一致。
       _diagFrames = extra['diagCompactFrames'] == true;
       _diagSentAt.clear();
+      _diagSentType.clear();
       final extraArgs = <String>[
         ...?((extra['args'] as List?)?.map((e) => e.toString())),
         for (final e in ((extra['namedArgs'] as Map?) ?? const {}).entries)
@@ -347,6 +348,7 @@ fi
         }
         _pending.clear();
         _diagSentAt.clear();
+      _diagSentType.clear();
         // ISSUE-030：引擎已不在，通知必须同步消失——前台 Service 与引擎之间
         // 没有天然耦合（Service 侧从不校验引擎死活），Dart 是唯一知情人。
         // 不做的话就是"引擎死了、通知栏还在说运行中"的幻觉状态（ISSUE-027）。
@@ -452,9 +454,25 @@ fi
   /// 中止来源，而这两类帧都只有一行，不构成噪音。
   static const _diagFrameTypes = {'compact', 'abort'};
 
+  /// B16（2026-10-10，方案 A，用户「把平板继续做完」）：把诊断面扩到**对话级失败**。
+  ///
+  /// 原状：只有 compact/abort 两类请求会进 `_diagSentAt` ⇒ 对话级失败（`prompt` 失败、
+  /// `message_end(stopReason=error)`）在诊断包里**没有任何帧**，事后无法区分
+  /// 「请求没发出 / 发出没答 / 答了是失败」。
+  ///
+  /// 取值刻意**只记失败帧**，避免把每次正常对话都写进日志（量级评估见交付记录）：
+  /// - `prompt` 只**记时刻**（不落「→」行），失败响应到达时才有 `[diag ←] response`；
+  /// - 任何 `success:false` 的响应都落一行（含 error 原文，走既有脱敏）；
+  /// - `message_end` 且 `stopReason == 'error'` 落一行。
+  static const _diagTrackPrompt = true;
+  static const _diagFailureFrames = true;
+
   /// 诊断开启时：请求 id → 发出时刻（响应帧据此算 elapsedMs，即"时间差"）。
   /// 只在诊断开启时写入；引擎退出时随 _pending 一起清空。
   final _diagSentAt = <String, DateTime>{};
+
+  /// B16：请求 id → 命令类型（判断成功响应要不要落行：compact/abort 落，prompt 只在失败时落）。
+  final _diagSentType = <String, String>{};
 
   /// 诊断帧落盘（走既有引擎日志 + 既有脱敏）。永不抛异常。
   void _diagFrame(String dir, String type, {String? frame, int? elapsedMs}) {
@@ -540,11 +558,29 @@ fi
       // 「有出帧行、没有对应的入帧行」= 请求发出去了但对端没答（provider stall /
       // 客户端中止都落在这一格，再用 elapsedMs 与 abort 行区分）。
       final sentAt = _diagSentAt.remove(rid);
-      if (_diagFrames && sentAt != null) {
-        _diagFrame('←', 'response',
-            frame: line,
-            elapsedMs: DateTime.now().difference(sentAt).inMilliseconds);
+      final sentType = _diagSentType.remove(rid) ?? '';
+      if (_diagFrames) {
+        final failed = _diagFailureFrames && obj['success'] == false;
+        // compact/abort：成功/失败都落（沿用既有口径）；prompt：**只落失败**（降噪）。
+        final trackedOut = _diagFrameTypes.contains(sentType);
+        if (failed || (sentAt != null && trackedOut)) {
+          _diagFrame('←', 'response',
+              frame: line,
+              elapsedMs: sentAt == null
+                  ? null
+                  : DateTime.now().difference(sentAt).inMilliseconds);
+        }
       }
+    } else if (_diagFrames &&
+        _diagFailureFrames &&
+        ((obj['type'] == 'message_end' && messageEndFailed(obj)) ||
+            obj['type'] == 'error')) {
+      // B16：对话级失败的第二类证据 —— 两种真实形态都落：
+      // ① `message_end` 且 **`message.stopReason=error` / `message.errorMessage` 非空**
+      //    （判据由纯函数 `messageEndFailed` 固化，与 chat_reducer 的 UI 口径逐字一致；
+      //     首轮误读顶层 `stopReason` ⇒ 一条没落，见证据包 §15）；
+      // ② pi 直接发的 `error` 事件帧。
+      _diagFrame('←', '${obj['type']}', frame: line);
     } else if (obj['type'] == 'extension_ui_request') {
       // ISSUE-056：扩展 UI 子协议不进 _events 广播 —— 对话框是引擎侧阻塞等待的，
       // 页面级订阅漏处理就会死锁；统一由 ExtensionUiBridge + 全局宿主应答。
@@ -596,7 +632,12 @@ fi
     // 由 _onLine 的响应帧行给出；两行的 ISO 时间戳之差 = 端到端时间差）。
     if (_diagFrames && _diagFrameTypes.contains('${cmd['type']}')) {
       _diagSentAt[id] = DateTime.now();
+      _diagSentType[id] = '${cmd['type']}';
       _diagFrame('→', '${cmd['type']}', frame: frame);
+    } else if (_diagFrames && _diagTrackPrompt && cmd['type'] == 'prompt') {
+      // B16：只记时刻（不落「→」行）⇒ 失败时能给出 elapsedMs，正常对话不留噪音。
+      _diagSentAt[id] = DateTime.now();
+      _diagSentType[id] = 'prompt';
     }
     _proc!.stdin.writeln(frame);
     final r = await c.future.timeout(timeout, onTimeout: () {

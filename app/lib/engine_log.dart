@@ -11,6 +11,20 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+/// `message_end` 帧是否表示**对话级失败**（B16，2026-10-10）。
+///
+/// 判据与 `chat_reducer.dart` 的 UI 口径**逐字一致**（那边也是这么读的，见其 `message_end` 分支）：
+/// 失败信息在 `frame['message']['errorMessage']`（非空字符串）或
+/// `frame['message']['stopReason'] == 'error'` —— **不是**顶层 `stopReason`。
+/// 首轮实现按顶层读 ⇒ 真机取证时一条失败帧都没落（证据包 §15），本函数即该坑的固化。
+bool messageEndFailed(Map<String, dynamic> frame) {
+  final m = frame['message'];
+  if (m is! Map) return false;
+  if ('${m['stopReason']}' == 'error') return true;
+  final em = m['errorMessage'];
+  return em is String && em.isNotEmpty;
+}
+
 class EngineLog {
   EngineLog._();
 

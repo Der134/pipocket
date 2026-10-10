@@ -233,6 +233,31 @@ List<Map<String, dynamic>> filterSessionsByWorkspace(
       .toList();
 }
 
+/// 会话列表**按工作区聚簇**（A9 余项，2026-10-10）。
+///
+/// 背景：列表按 `mtime` 降序返回，而渲染侧「相邻 cwd 不同才换组头」⇒ 会出现
+/// `default / Download / default` 三段组头（同一工作区被拆开）。
+///
+/// 规则：**簇顺序 = 各簇内最新会话的先后**（输入是 mtime 降序 ⇒ 首次出现的顺序即簇顺序），
+/// **簇内保持输入顺序**（仍最新在前）。输入不足 2 条时原样返回。
+List<Map<String, dynamic>> orderSessionsByWorkspace(
+    List<Map<String, dynamic>> sessions) {
+  if (sessions.length < 2) return sessions;
+  final order = <String>[];
+  final buckets = <String, List<Map<String, dynamic>>>{};
+  for (final s in sessions) {
+    final cwd = '${s['cwd'] ?? ''}'.trim();
+    var b = buckets[cwd];
+    if (b == null) {
+      order.add(cwd);
+      b = <Map<String, dynamic>>[];
+      buckets[cwd] = b;
+    }
+    b.add(s);
+  }
+  return [for (final k in order) ...buckets[k]!];
+}
+
 /// `/tree` 的展示文案（纯函数，便于断言）。
 String sessionTreeText(SessionTreeSummary s) {
   final b = StringBuffer('会话树概览（只读，零模型调用）：\n');
