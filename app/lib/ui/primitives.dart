@@ -417,9 +417,13 @@ class PiGhostButton extends StatelessWidget {
 
 /// 开关：40×23 圆钮 18（设计 D.1 规格）。
 class PiSwitch extends StatelessWidget {
-  const PiSwitch({super.key, required this.value, this.onChanged});
+  const PiSwitch({super.key, required this.value, this.onChanged, this.semanticLabel});
   final bool value;
   final ValueChanged<bool>? onChanged;
+
+  /// A7 全补（2026-10-10）：开关本身无文本，语义树里是**无标签可点节点**（真机审计：设置页 3 个开关即此）。
+  /// 传入该开关对应的设置名（如「自动压缩」），TalkBack 才会读出用途；不传则保持原行为（仅 `toggled`）。
+  final String? semanticLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -427,6 +431,7 @@ class PiSwitch extends StatelessWidget {
     final on = value;
     // 视觉 40×23（设计 D.1），热区扩到 48×48（可访问性 §6：触控目标 ≥48dp）。
     return Semantics(
+      label: semanticLabel,
       toggled: on,
       child: GestureDetector(
         onTap: onChanged == null ? null : () => onChanged!(!on),

@@ -361,7 +361,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim)),
           ]),
         ),
-        PiSwitch(value: value, onChanged: onSet),
+        PiSwitch(value: value, onChanged: onSet, semanticLabel: title),
       ]),
     );
   }
@@ -939,6 +939,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                         PiSwitch(
                           value: e.value,
+                          semanticLabel: e.key,
                           onChanged: (bool v) async {
                             await _settings.setToolEnabled(e.key, v);
                             final t = await _settings.toolStates();

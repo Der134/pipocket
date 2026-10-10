@@ -249,8 +249,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
               const SizedBox(width: 2),
               Padding(
                 padding: const EdgeInsets.only(right: 4),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(
+                child: Row(mainAxisSize: MainAxisSize.min, children: [                  Text(
                     _onlyCurrentWs
                         ? '当前工作区 ${_sessions.length}/$_totalBeforeFilter'
                         : '全部工作区',
@@ -259,10 +258,16 @@ class _SessionBrowserState extends State<SessionBrowser> {
                   const SizedBox(width: 4),
                   SizedBox(
                     height: 22,
-                    child: Switch(
+                    // A7 全补（2026-10-10）：Switch 自身无文本，语义树里是孤立可点节点 ⇒ 补标签，
+                    // 让 TalkBack 读成「只看当前工作区，开关，已关闭」。
+                    child: Semantics(
+                      label: '只看当前工作区',
+                      container: true,
+                      child: Switch(
                       value: _onlyCurrentWs,
                       onChanged: _svc.isRunning ? (v) => _setOnlyCurrentWs(v) : null,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                     ),
                   ),
                 ]),

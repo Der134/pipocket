@@ -948,6 +948,7 @@ class PiComposer extends StatelessWidget {
             icon: Icons.add,
             onTap: enabled ? onAttach : null,
             size: dense ? 32 : 36,
+            semanticLabel: '添加附件',
           ),
           const SizedBox(width: 6),
           Expanded(
@@ -978,13 +979,19 @@ class PiComposer extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           streaming
-              ? _circleButton(t, icon: Icons.stop_rounded, onTap: onStop, size: dense ? 32 : 36, danger: true)
+              ? _circleButton(t,
+                  icon: Icons.stop_rounded,
+                  onTap: onStop,
+                  size: dense ? 32 : 36,
+                  danger: true,
+                  semanticLabel: '停止生成')
               : _circleButton(
                   t,
                   icon: Icons.arrow_upward,
                   onTap: sendable && enabled ? onSend : null,
                   size: dense ? 32 : 36,
                   primary: true,
+                  semanticLabel: '发送',
                 ),
         ]),
       ),
@@ -1027,13 +1034,16 @@ class PiComposer extends StatelessWidget {
     required double size,
     bool primary = false,
     bool danger = false,
+    String? semanticLabel,
   }) {
     // 中性圆钮（输入区「＋」附件键）底色 = **画布色**：稿 9 套审计（05–08/12/16/17/21/22）该圆为
     // 中性面 —— canvas Δ0 于 07/12/16/21/22、card Δ0 于 05/08，**从不是 accent-soft**；
     // 原用 `bgSoft` ⇒ 08 渲染成粉色圆（#FDE2E4），与稿的 #EDF1F7 不符（F-25）。
     final bg = primary ? t.btn : (danger ? t.errText.withValues(alpha: .12) : t.bg);
     final fg = primary ? t.btnText : (danger ? t.errText : t.text2);
-    return Material(
+    // A7 全补（2026-10-10）：圆钮只有图标、语义树里是**无标签可点节点** ⇒ 补 `Semantics(label:)`
+    // 让 TalkBack 能读出用途（真机审计：聊天页「＋」附件键曾是全 App 唯一完全无标签的可点控件）。
+    final btn = Material(
       color: onTap == null ? bg.withValues(alpha: .5) : bg,
       shape: const CircleBorder(),
       child: InkWell(
@@ -1046,6 +1056,8 @@ class PiComposer extends StatelessWidget {
         ),
       ),
     );
+    if (semanticLabel == null) return btn;
+    return Semantics(label: semanticLabel, button: true, enabled: onTap != null, child: btn);
   }
 }
 
