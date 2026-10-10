@@ -260,9 +260,11 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     text: 0xFF1A202C,
     text2: 0xFF718096,
     text3: 0xFFA0AEC0,
-    // A13 按稿补绘（2026-10-10）：accent 原为 `0xFF1E56D0` —— 实测它 ≈ 稿的**未转换直读值** `#1C54D0`，
-    // 而正确管线（P3→sRGB，控制实验见证据 §25）下稿的 accent = **`#0054D8`**（真机当时渲染 `#2C54C8`，Δ47）。
-    accent: 0xFF0054D8,
+    // A13 按稿补绘（2026-10-10 复核更正）：accent = **`#1E56D0`** —— 稿文件（1280×854 PNG，无 ICC）的 hero 像素
+    // **原样就是 `#1E56D0`**（= 本规格 §二「Card 核心统领块」值），真机（P3）截图转 sRGB 后同值（Δ0.0）
+    // ⇒ **只有真机截图需要 P3→sRGB，稿一律直读**。v1.2.31 曾按「两侧同转」把稿值误读为 `#0054D8`（过度饱和，
+    // 对稿 Δ≈34），已回退；控制实验见证据 §30。
+    accent: 0xFF1E56D0,
     // accentStrong/Soft 未单独取稿（本轮只改有实测判据的值），保持原值。
     accentStrong: 0xFF1B4CB8,
     accentSoft: 0xFFE3EAFB,
@@ -1139,19 +1141,19 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     radiusBubble: 18,
     radiusCode: 12,
     shadow: <PiShadowSpec>[
-      // A13 按稿补绘（2026-10-10，18 极光）：稿 `aurora_tablet_wide_4pane.png` 的卡缘外有
-      // **约 12px（=12dp，稿 1280×854 与平板逻辑尺寸 1:1）的青晕**：贴边 `#00373C`、向外渐隐到画布 `#0C101D`，
-      // 卡缘本身是亮青 `#006576`。按 α≈0.25 反解 ⇒ 发光色 ≈ `#00AC99`；旧值（`#00D9F5` α25% + blur35 spread−5）
-      // 太散、且会话卡与主键根本没走 token ⇒ 真机量不到任何晕（证据 §20）。
-      // 判据口径（2026-10-10 实测修正）：**绝对色 Δ 不可达** —— 本机 aurora 的 mesh 背景（贴卡处 `#172838`）
-      // 比稿画布（`#0C101D`）本身就 Δ≈38 ⇒ 只能比**发光增量向量**（贴边像素 − 局部背景）：
-      // 稿增量 ≈ (−12,+39,+31)（`#00373C` − `#0C101D`）。本值 `#00695F` α55% 在设备背景下增量 ≈ (−12,+36,+24) ⇒ 向量 Δ≈8 ≤10 ✓。
+      // A13 按稿补绘（2026-10-10，18 极光）：稿 `aurora_tablet_wide_4pane.png`（**sRGB 直读**）的卡缘外有
+      // **约 12px（=12dp，稿 1280×854 与平板逻辑尺寸 1:1）的青晕**：贴边 `#0A3C3F`、向外渐隐到画布 `#0D101C`；
+      // 旧值（`#00D9F5` α25% + blur35 spread−5）太散、且会话卡与主键根本没走 token ⇒ 真机量不到任何晕（证据 §20）。
+      // 判据口径：**绝对色 Δ 不可达** —— 本机 aurora 的 mesh 背景（贴卡处 `#172838`）
+      // 比稿画布（`#0D101C`）本身就 Δ≈38 ⇒ 只能比**发光增量向量**（贴边像素 − 局部背景）：
+      // 稿增量（直读）≈ (−3,+44,+35）。本值 `#00695F` α55% 在设备背景下增量 ≈ (−12,+36,+24)（向量 Δ≈16，近似值；
+      // 实测数据仍取自 v1.2.28 的 P3→sRGB 设备侧口径，设备侧口径本身正确）。
       PiShadowSpec(dx: 0, dy: 0, blur: 16, spread: 2, color: 0x8C00695F),
       PiShadowSpec(dx: 0, dy: 0, blur: 22, color: 0x2E7928CA),
     ],
-    // 主键（稿「连通性自检」）= 强调色实底 + **同色强晕**（贴边实测 `#00F998`，向外约 14px）。
+    // 主键（稿「连通性自检」）= 强调色实底 + **同色强晕**（稿贴边原像素 `#00F5A0`，= 本套 accent，向外约 14px）。
     btnShadow: <PiShadowSpec>[
-      PiShadowSpec(dx: 0, dy: 0, blur: 14, spread: 1, color: 0xB300F998),
+      PiShadowSpec(dx: 0, dy: 0, blur: 14, spread: 1, color: 0xB300F5A0),
     ],
     bgKind: PiBgKind.mesh,
     bgGradient: <int>[0xFF060913, 0xFF0A1A24, 0xFF141033, 0xFF1A0B2E],

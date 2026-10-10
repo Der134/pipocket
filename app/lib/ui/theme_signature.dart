@@ -549,17 +549,16 @@ class PiSignatureStrip extends StatelessWidget {
     return LayoutBuilder(builder: (ctx, c) {
       final compact = c.maxWidth < 420;
       final items = <Widget>[
-        // 配色与图标**逐字按稿**（`neubrutalism_tablet_wide_engine.png` 采样）：
-        // 黄 / 青 / 洋红；值前是**表情图标**（⚡ / 🧠 / 📦）。
-        // A13 按稿补绘（2026-10-10）：原常量 `#FFDE59` / `#5CE1E6` / `#FF66C4` 实测 ≈ 稿的**未转换直读值**
-        // （`#FCDC58` / `#5CE0E4` / `#FC64C4`）⇒ 真机比稿**系统性偏浅**（元素级 Δ 64/129/37）。
-        // 正确管线（P3→sRGB，控制实验见证据 §25）下的稿色 = **`#FCDC30` / `#00E4E8` / `#FC54C8`**，已改。
-        card(const Color(0xFFFCDC30), '⚡', 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
+        // 配色与图标**逐字按稿**（`neubrutalism_tablet_wide_engine.png` 直读取色）：
+        // 黄 `#FFDE59` / 青 `#5CE1E6` / 洋红 `#FF66C4`（稿原像素逐字节命中）；值前是**表情图标**（⚡ / 🧠 / 📦）。
+        // 更正（2026-10-10 复核）：v1.2.31 曾把稿也做 P3→sRGB 再取色（`#FCDC30`/`#00E4E8`/`#FC54C8`）——
+        // 稿是 sRGB、只有真机截图需要转换 ⇒ 上述三值为过度饱和误读，已回退（控制实验见证据 §30）。
+        card(const Color(0xFFFFDE59), '⚡', 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
             _fpsText('帧/秒'), compact: compact),
-        card(const Color(0xFF00E4E8), '🧠', 'APP 内存',
+        card(const Color(0xFF5CE1E6), '🧠', 'APP 内存',
             facts.rssMb == null ? '—' : '${facts.rssMb}MB', _fpsText('FPS'), compact: compact),
         card(
-            const Color(0xFFFC54C8),
+            const Color(0xFFFF66C4),
             '📦',
             'MCP 生态',
             facts.mcpActive != null
@@ -1342,17 +1341,21 @@ class PiSignatureStrip extends StatelessWidget {
               SizedBox(
                 height: 22,
                 child: CustomPaint(
+                  // A13 按稿补绘（2026-10-10，v1.2.34）：稿（sRGB 直读）的 VU 是**米色表盘**
+                  // `#F7F3E8`（= 规格 §二「VU Meter Face」）+ 深棕刻度 + **赤红细指针 `#D01414`**（规格「VU Needle」）。
+                  // 原实现 track=`bgRaised`（深棕）⇒ 与稿的反差方向相反（真机深、稿浅），已按稿回写；
+                  // 表盘内的小字（RPC/RAM 标签）随表盘改深色以保可读（证据 §30.5）。
                   painter: _TickBarPainter(
                       ratio: r,
-                      track: t.bgRaised,
-                      ink: t.spec.alt2 == null ? t.errText : Color(t.spec.alt2!),
-                      tick: t.text3),
+                      track: const Color(0xFFF7F3E8),
+                      ink: Color(t.spec.error),
+                      tick: const Color(0xFF3A2312)),
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: Text(caption,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: piText(t, size: 8.5, mono: true, color: t.text2)),
+                        style: piText(t, size: 8.5, mono: true, color: const Color(0xFF3A2312))),
                   ),
                 ),
               ),
@@ -1367,11 +1370,13 @@ class PiSignatureStrip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
       decoration: BoxDecoration(
-        // A13 按稿补绘（2026-10-10）：原为 `[warn@30%, bgRaised]`（warn `#FF8800`）⇒ 真机渲染 `#7C4A1A`，
-        // 比稿的皮革棕族 **偏亮偏橙**（稿 P3→sRGB 实测 `#60361B → #552E15`，中段 `#5A3218`；元素级 Δ40）。
-        // 改用稿的棕族实色渐变（边框/标题仍走 warn 琥珀色）。
+        // A13 按稿补绘（2026-10-10，v1.2.34 复核更正）：稿文件（`skeuomorphic_tablet_wide_engine.png`，sRGB）
+        // 面板基体是一道**皮革棕竖直渐变**：顶 `#5A3821`（贴边高光 `#784E2D`）→ 中 `#3A2312`（规格 §二 皮革基底值）
+        // → 底 `#341F10`；逐行采样见证据 §30。旧值 `[warn@30%, bgRaised]`（真机 `#7C4A1A` 偏亮偏橙）与
+        // v1.2.31 的 `#63381C→#522C14`（稿被过度饱和误读）均按此回写。
         gradient: const LinearGradient(
-            colors: [Color(0xFF63381C), Color(0xFF522C14)],
+            colors: [Color(0xFF5A3821), Color(0xFF3A2312), Color(0xFF341F10)],
+            stops: [0.0, 0.55, 1.0],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter),
         borderRadius: BorderRadius.circular(5),

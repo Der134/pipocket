@@ -177,14 +177,15 @@ class PiTokens extends ThemeExtension<PiTokens> {
   /// **该套 `accent` 实底 + 对比字**（19/22 套命中；04/15 为套内专色、22 = 白底黑字），
   /// 而实现此前分别走 `accent`/`okSoft`（引擎徽标）/`okSoft`（工具卡徽标）⇒ 已统一到本对 getter。
   ///
-  /// A20 残留清零（2026-10-10 A13 按稿补绘）：**04 与 15 的徽标是套内专色**，此前沿用 `accent` ⇒ 残差 Δ89 / Δ22。
-  /// 稿实测（`*_tablet_wide_4pane.png` 众数法，π logo / 模型键 / 状态徽标 / 工具卡徽标四处一致）：
-  /// **04 neubrutalism = `#FFDC33` 亮黄 + 纯黑字**（该套本就是黑描边硬投影风格）、
-  /// **15 organic = `#5D6C30` 深橄榄 + 白字**（模型键区实测 `#F0F0F0`/`#F8F8F8`）。
+  /// A20 残留清零 + 2026-10-10 复核更正：**04 与 15 的徽标是套内专色**，此前沿用 `accent` ⇒ 残差 Δ89 / Δ22。
+  /// 稿实测（`*_tablet_wide_4pane.png` **直读**众数法，π logo / 模型键两处一致，逐字节）：
+  /// **04 neubrutalism = `#FFDE59` 亮黄 + 纯黑字**（= 该套规格「原画明黄」；该套本就是黑描边硬投影风格）、
+  /// **15 organic = `#606C38` 鼠尾草绿 + 白字**（= 该套规格「草木鼠尾草绿」；模型键区实测 `#FFFFFF`）。
+  /// ⚠️ v1.2.25 曾取 `#FFDC33`/`#5D6C30` —— 那是**把稿也做了 P3→sRGB**（稿本为 sRGB）的误读，本轮已更正（证据 §30）。
   Color get brandBg => switch (spec.id) {
         'pipog' => const Color(0xFFFFFFFF),
-        'neubrutalism' => const Color(0xFFFFDC33),
-        'organic' => const Color(0xFF5D6C30),
+        'neubrutalism' => const Color(0xFFFFDE59),
+        'organic' => const Color(0xFF606C38),
         _ => accent,
       };
   Color get brandFg => switch (spec.id) {

@@ -50,7 +50,7 @@ void main() {
   check(specs.contains('color: 0x8C00695F'),
       '卡面青晕 = #00695F α55%（按增量向量 Δ≈8 对稿；绝对色 Δ 不可达，见注释与证据 §20）');
   check(specs.contains('blur: 16, spread: 2'), '卡面晕 blur 16 + spread 2（稿 ≈12dp 渐隐）');
-  check(specs.contains('color: 0xB300F998'), '主键晕 = #00F998 α70%（稿贴边实测 #00F998）');
+  check(specs.contains('color: 0xB300F5A0'), '主键晕 = #00F5A0 α70%（稿贴边原像素 = 该套 accent）');
   check(specs.contains('btnShadow: <PiShadowSpec>['), 'aurora 补上 btnShadow（此前缺失 ⇒ 主键无晕）');
   check(!specs.contains('color: 0x4000D9F5'), '旧卡面值 (#00D9F5 blur35 spread-5) 已替换');
 
@@ -60,11 +60,11 @@ void main() {
   check(sessions.contains('boxShadow: t.shadow'), '会话卡走 token 阴影（自建 decoration）');
   check(!sessions.contains('boxShadow: active || t.shadow.isEmpty'), '旧的 active 置空逻辑已移除');
 
-  print('== ② 04/15 徽标套内专色 ==');
-  check(tokens.contains("'neubrutalism' => const Color(0xFFFFDC33)"), '04 徽标底 = #FFDC33（稿实测）');
+  print('== ② 04/15 徽标套内专色（2026-10-10 复核：稿直读值）==');
+  check(tokens.contains("'neubrutalism' => const Color(0xFFFFDE59)"), '04 徽标底 = #FFDE59（稿 π logo/模型键原像素）');
   check(tokens.contains("'neubrutalism' => const Color(0xFF000000)"), '04 徽标字 = 纯黑（稿）');
-  check(tokens.contains("'organic' => const Color(0xFF5D6C30)"), '15 徽标底 = #5D6C30（稿实测）');
-  check(tokens.contains("'organic' => const Color(0xFFFFFFFF)"), '15 徽标字 = 白（稿模型键区 #F0F0F0）');
+  check(tokens.contains("'organic' => const Color(0xFF606C38)"), '15 徽标底 = #606C38（稿 π logo/模型键原像素）');
+  check(tokens.contains("'organic' => const Color(0xFFFFFFFF)"), '15 徽标字 = 白（稿模型键区 #FFFFFF）');
   check(tokens.contains("'pipog' => const Color(0xFFFFFFFF)"), '22 白底黑字不回归');
   check(tokens.contains('_ => accent,'), '其余 19 套仍 = 该套 accent');
 
