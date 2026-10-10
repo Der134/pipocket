@@ -260,7 +260,10 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     text: 0xFF1A202C,
     text2: 0xFF718096,
     text3: 0xFFA0AEC0,
-    accent: 0xFF1E56D0,
+    // A13 按稿补绘（2026-10-10）：accent 原为 `0xFF1E56D0` —— 实测它 ≈ 稿的**未转换直读值** `#1C54D0`，
+    // 而正确管线（P3→sRGB，控制实验见证据 §25）下稿的 accent = **`#0054D8`**（真机当时渲染 `#2C54C8`，Δ47）。
+    accent: 0xFF0054D8,
+    // accentStrong/Soft 未单独取稿（本轮只改有实测判据的值），保持原值。
     accentStrong: 0xFF1B4CB8,
     accentSoft: 0xFFE3EAFB,
     accentContrast: 0xFFFFFFFF,

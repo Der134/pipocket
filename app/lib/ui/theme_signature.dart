@@ -550,13 +550,16 @@ class PiSignatureStrip extends StatelessWidget {
       final compact = c.maxWidth < 420;
       final items = <Widget>[
         // 配色与图标**逐字按稿**（`neubrutalism_tablet_wide_engine.png` 采样）：
-        // 黄 #FFDE59 / 青 #5CE1E6 / 洋红 #FF66C4；值前是**表情图标**（⚡ / 🧠 / 📦）。
-        card(const Color(0xFFFFDE59), '⚡', 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
+        // 黄 / 青 / 洋红；值前是**表情图标**（⚡ / 🧠 / 📦）。
+        // A13 按稿补绘（2026-10-10）：原常量 `#FFDE59` / `#5CE1E6` / `#FF66C4` 实测 ≈ 稿的**未转换直读值**
+        // （`#FCDC58` / `#5CE0E4` / `#FC64C4`）⇒ 真机比稿**系统性偏浅**（元素级 Δ 64/129/37）。
+        // 正确管线（P3→sRGB，控制实验见证据 §25）下的稿色 = **`#FCDC30` / `#00E4E8` / `#FC54C8`**，已改。
+        card(const Color(0xFFFCDC30), '⚡', 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
             _fpsText('帧/秒'), compact: compact),
-        card(const Color(0xFF5CE1E6), '🧠', 'APP 内存',
+        card(const Color(0xFF00E4E8), '🧠', 'APP 内存',
             facts.rssMb == null ? '—' : '${facts.rssMb}MB', _fpsText('FPS'), compact: compact),
         card(
-            const Color(0xFFFF66C4),
+            const Color(0xFFFC54C8),
             '📦',
             'MCP 生态',
             facts.mcpActive != null
@@ -1364,8 +1367,11 @@ class PiSignatureStrip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-            colors: [t.warn.withValues(alpha: .30), t.bgRaised],
+        // A13 按稿补绘（2026-10-10）：原为 `[warn@30%, bgRaised]`（warn `#FF8800`）⇒ 真机渲染 `#7C4A1A`，
+        // 比稿的皮革棕族 **偏亮偏橙**（稿 P3→sRGB 实测 `#60361B → #552E15`，中段 `#5A3218`；元素级 Δ40）。
+        // 改用稿的棕族实色渐变（边框/标题仍走 warn 琥珀色）。
+        gradient: const LinearGradient(
+            colors: [Color(0xFF63381C), Color(0xFF522C14)],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter),
         borderRadius: BorderRadius.circular(5),
