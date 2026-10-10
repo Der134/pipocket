@@ -3354,3 +3354,15 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   更正后三布局覆盖率**中位 96%**（原 93%）：skeuomorphic 96/100/97、neubrutalism 100/96/95、glass/vaporwave/aurora/dense ≥95–100%；
   **仅 bento 仍 88/74/88**。规则入 LESSONS **L54**。
 - 闸门：analyze 0 / 44/44 / 单包构建 / 产物双读 + zip + 镜像一致 / 平板装机 1.2.31。
+
+
+---
+
+## phase-145（2026-10-10）— A8 残余：导入进度反馈（**v1.2.32 / 221**）
+
+- **用户指令**：「继续」⇒ 执行 A8 体验残余（大目录进度 + 导入目录进「最近」）。
+- **改码**：Kotlin 同通道**双向**回推进度（每 25 个文件，UI 线程 `invokeMethod("importProgress")`）；
+  Dart `WorkspaceManager.onImportProgress` + 幂等处理器；`dir_picker` 显示不可点掉的「正在导入…／已拷贝 N 个文件」（300ms 刷新，结束取消 timer 并解除回调）。
+- **验证**：契约 17 条 ⇒ 逻辑测试 **45/45**；装机后 App 正常运行（v1.2.32 / 引擎运行 / 5 条会话）。
+- **「最近」**：**实测已满足**（dump 见 `最近 = default / saf-import-test / Download`）⇒ 先前登记有误（`setCurrentPath` 已写 `_kRecent`）。
+- **未取证（如实）**：**进度弹窗真机截图未拿到** —— SAF 选择器在残留态下导航三次未到「允许」，App 未回前台。**下一步**：清选择器状态后重跑；并建议给 `ACTION_OPEN_DOCUMENT_TREE` 加 `EXTRA_INITIAL_URI`（同时改善 UX 与自动化确定性）。
