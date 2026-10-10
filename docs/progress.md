@@ -3321,3 +3321,20 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - **真机复扫（FACT）**：4 页 **79 可点 / 无标签 0（0.0%）**（此前 73 / 7 = 9.6%）。
 - **未做（如实）**：本机无 TalkBack ⇒ **未做端到端朗读复核**；焦点顺序未单独设计。
 - 闸门：analyze 0 / 逻辑测试 **42/42**（+`a11y_semantics_test` 15 条）/ 单包构建 / 产物双读 + zip + 镜像一致 / 装机 1.2.29。
+
+
+---
+
+## phase-143（2026-10-10）— A8 换实现：SAF 选目录 → 递归拷贝进 App 专属工作区（**v1.2.30 / 219**）
+
+- **用户指令**：拍板「A8 尝试其他实现办法」。
+- **结论（FACT）**：工作区必须是真实路径（引擎是子进程、裸 FS I/O；内容 URI 对 `open()`/`spawn` 无效，`dir_picker.dart:3-11`）
+  ⇒ 「SAF 单目录授权」不能按字面实现，可行替代 = **把 SAF 选中的目录拷成真实路径**。
+- **落地（零新依赖）**：Kotlin `Action_OPEN_DOCUMENT_TREE` + `takePersistableUriPermission` + `DocumentsContract` 递归拷贝到
+  `<appExternal>/imported/<源目录名>/`（后台线程、上限 5000 文件、同名整目录替换）；Dart `importDirectoryViaSaf()`（走既有 picker 通道）
+  + 目录浏览器**未授权横幅**里的入口「免授权：导入系统目录」与二次确认（明示一次性拷贝/不同步/整目录替换/上限）。
+- **真机 E2E（FACT，平板，全程未授 all-files）**：`appops --uid deny` 构造未授权态 ⇒ 入口出现 ⇒ SAF 选
+  `Download/saf-import-test` ⇒ 拷贝结果 `{a.txt,b.txt,sub/c.txt}` 完整、内容逐字正确、大小一致 ⇒ 回 App 工作区已切换 ✓；
+  负例（force-stop 选择器）= 取消且不建目录 ✓。**现场恢复**：权限复原、`/cd` 切回 `pi agent/default`、清测试目录与会话（剩 5 条用户会话）、引擎运行、`accel=1`。
+- 闸门：analyze 0 / 逻辑测试 **43/43**（+`a8_saf_import_test` 23 条）/ 单包构建 / 产物双读 + zip + 镜像一致 / 平板 + 手机均装机 1.2.30。
+- 残余：大目录无进度条；导入目录不进「最近」；手机侧未复跑导入 E2E。

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
@@ -42,8 +43,14 @@ class MainActivity : FlutterActivity() {
 
     private var pendingPickResult: MethodChannel.Result? = null
 
+    /** A8 方案 B（2026-10-10）：SAF 选目录导入的待回执。 */
+    private var pendingDirImportResult: MethodChannel.Result? = null
     companion object {
         private const val REQ_PICK_FILE = 4101
+        private const val REQ_PICK_TREE = 4102
+
+        /** 导入文件数上限：防超大目录把线程/磁盘拖死（超出即截断）。 */
+        private const val IMPORT_MAX_FILES = 5000
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -136,6 +143,22 @@ class MainActivity : FlutterActivity() {
                             result.success(null) // 无法拉起选择器（极少数 ROM）≠ 报错
                         }
                     }
+                    // A8 方案 B（2026-10-10）：**SAF 选目录 → 递归拷贝进 App 专属工作区**。
+                    // 为什么不是「直接拿 SAF 授权当工作区」：引擎是 App 的子进程、做裸文件系统 I/O，
+                    // SAF 的内容 URI 对 open()/spawn 无效（dir_picker.dart:3-11）⇒ 只能把内容**拷成真实路径**。
+                    // 好处：用户**不必授「所有文件访问」**（本方法只读 content URI、只写 App 专属外部目录）。
+                    "pickDirectoryAndImport" -> {
+                        pendingDirImportResult = result
+                        try {
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivityForResult(intent, REQ_PICK_TREE)
+                        } catch (e: Exception) {
+                            pendingDirImportResult = null
+                            result.success(null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -143,6 +166,22 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        // A8 方案 B：SAF 目录导入（后台线程拷贝，避免大目录卡 UI）
+        if (requestCode == REQ_PICK_TREE) {
+            val cb = pendingDirImportResult
+            pendingDirImportResult = null
+            if (cb == null) return
+            val uri = if (resultCode == RESULT_OK) data?.data else null
+            if (uri == null) {
+                cb.success(null) // 用户取消
+                return
+            }
+            Thread {
+                val dest = importTreeToAppDir(uri)
+                runOnUiThread { cb.success(dest) }
+            }.start()
+            return
+        }
         if (requestCode != REQ_PICK_FILE) return
         val cb = pendingPickResult
         pendingPickResult = null
@@ -187,6 +226,66 @@ class MainActivity : FlutterActivity() {
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    // ── A8 方案 B（2026-10-10）：SAF 选目录 → 递归拷贝进 App 专属工作区 ──────────────
+    //
+    // 为什么不直接把 SAF 授权当工作区：引擎是 App 的**子进程**、做裸文件系统 I/O，
+    // 内容 URI 对 open()/spawn 无效（`lib/dir_picker.dart:3-11`）⇒ 只能拷贝成**真实路径**。
+    // 为什么用 `DocumentsContract` 而不是 `DocumentFile`：后者要额外 androidx 依赖，
+    // 本项目风格是「自写 MethodChannel、不加依赖」。
+    // 权限边界：读内容 URI（SAF 授权）+ 写 App 专属外部目录 ⇒ **不需要「所有文件访问」**。
+
+    /** 把 `treeUri` 指向的目录树递归拷贝到 `<appExternal>/imported/<源目录名>/`，返回目标绝对路径；失败返回 null。 */
+    private fun importTreeToAppDir(treeUri: Uri): String? {
+        return try {
+            contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+            val rawName = queryDisplayName(DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId))
+            val name = (rawName ?: "imported").replace(Regex("[/\\\\:]"), "_").ifBlank { "imported" }
+            val base = getExternalFilesDir(null) ?: filesDir
+            val dest = File(File(base, "imported"), name)
+            // 同名重复导入：整目录替换（UI 已声明「一次性拷贝」，不做增量合并，语义更简单）
+            if (dest.exists()) dest.deleteRecursively()
+            if (!dest.mkdirs() && !dest.isDirectory) return null
+            val remaining = intArrayOf(IMPORT_MAX_FILES)
+            copyTree(treeUri, rootId, dest, remaining)
+            dest.absolutePath
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** 递归拷贝；`remaining[0]` 是剩余文件配额（超出即截断，避免超大目录拖死）。单个文件失败不中断整棵树。 */
+    private fun copyTree(treeUri: Uri, docId: String, dest: File, remaining: IntArray) {
+        if (remaining[0] <= 0) return
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+        val cols = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        contentResolver.query(childrenUri, cols, null, null, null)?.use { c ->
+            while (c.moveToNext() && remaining[0] > 0) {
+                val id = c.getString(0) ?: continue
+                val nm = (c.getString(1) ?: "unnamed").replace(Regex("[/\\\\:]"), "_")
+                val mime = c.getString(2)
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    val sub = File(dest, nm)
+                    if (sub.mkdirs() || sub.isDirectory) copyTree(treeUri, id, sub, remaining)
+                } else {
+                    try {
+                        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            File(dest, nm).outputStream().use { input.copyTo(it) }
+                        }
+                        remaining[0]--
+                    } catch (_: Exception) {
+                        // 单个文件读失败（权限/损坏）跳过，不中断
+                    }
+                }
+            }
         }
     }
 

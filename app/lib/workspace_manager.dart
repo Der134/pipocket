@@ -52,6 +52,25 @@ class WorkspaceManager {
 
   static const _channel = MethodChannel('pipocket/storage');
 
+  /// A8 方案 B（2026-10-10）：SAF 目录导入走**已有的 picker 通道**（`pickFile` 同一条，
+  /// 原生侧 `MainActivity` 用同一套 `pendingXxxResult` + `onActivityResult` 模式）。
+  static const _picker = MethodChannel('pipocket/picker');
+
+  /// **SAF 选目录 → 原生递归拷贝进 App 专属目录**，返回可直接交给引擎的真实路径。
+  ///
+  /// 语义（必须向用户明示）：**一次性拷贝、不与源目录同步**；重复导入同一目录名＝整目录替换。
+  /// 好处：**不需要「所有文件访问」**（只读 SAF 授权的内容 URI + 只写 App 专属外部目录）。
+  /// 用户取消 / ROM 不支持 / 拷贝失败 ⇒ 返回 null（调用方按取消处理，不报错）。
+  Future<String?> importDirectoryViaSaf() async {
+    try {
+      final p = await _picker.invokeMethod<String>('pickDirectoryAndImport');
+      if (p == null || p.isEmpty) return null;
+      return p;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 共享存储根（/storage/emulated/0）。拿不到时退化为私有目录。
   Future<String> sharedRoot() async {
     try {

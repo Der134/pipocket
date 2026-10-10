@@ -140,6 +140,51 @@ class _DirPickerPageState extends State<_DirPickerPage> {
     await _load(_path);
   }
 
+  /// A8 方案 B（2026-10-10）：**SAF 选目录 → 原生递归拷贝进 App 专属工作区** ⇒ 免「所有文件访问」。
+  /// 为什么可行：引擎是子进程、要真实路径（内容 URI 对 open()/spawn 无效），
+  /// 所以「SAF 单目录授权」的正确落地方式是**把内容拷成真实路径**，而不是把 URI 当工作区。
+  /// 语义代价（已在入口处明示）：一次性拷贝、不与源目录同步；同名重复导入＝整目录替换。
+  Future<void> _importViaSaf() async {
+    final t = PiTokens.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('导入系统目录'),
+        content: Text(
+          '下一步会打开系统目录选择器。选中的目录会被**拷贝**到 App 专属工作区：\n'
+          '· 免「所有文件访问」权限\n'
+          '· **一次性拷贝**，之后源目录的改动不会同步\n'
+          '· 同名目录再次导入会**整目录替换**\n'
+          '· 大目录可能耗时（上限 5000 个文件）',
+          style: piText(t, size: 13, color: t.text2, height: 1.6),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('取消', style: piText(t, size: 13, color: t.text2)),
+          ),
+          PiPrimaryButton(
+            label: '开始导入',
+            expand: false,
+            height: 36,
+            onTap: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    final path = await _ws.importDirectoryViaSaf();
+    if (!mounted) return;
+    if (path == null) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('已取消导入（或该 ROM 不支持系统目录选择器）')));
+      return;
+    }
+    // 与「在浏览器里选中目录」同一个出口：调用方接手 enterWorkspace
+    Navigator.pop(context, path);
+  }
+
   /// 在当前目录新建文件夹（设计 D.6：工作区浏览器携带的轻量文件操作）。
   Future<void> _createFolder() async {
     final t = PiTokens.of(context);
@@ -321,7 +366,15 @@ class _DirPickerPageState extends State<_DirPickerPage> {
             FilledButton.tonal(
                 onPressed: _requestAccess, child: const Text('去授权')),
             TextButton(onPressed: _recheck, child: const Text('已授权，重新检测')),
+            // A8 方案 B（2026-10-10）：**免授权**用任意系统目录的可行路径 ——
+            // SAF 选目录后由原生递归拷贝进 App 专属工作区（引擎只认真实路径，内容 URI 对 spawn/open 无效）。
+            TextButton(
+                onPressed: _importViaSaf, child: const Text('免授权：导入系统目录')),
           ]),
+          const SizedBox(height: 6),
+          Text('「导入」= 把所选目录**一次性拷贝**到 App 专属工作区'
+              '（Android/data/…/files/imported/），**不与源目录同步**；大目录可能耗时。',
+              style: TextStyle(fontSize: 11, color: p.onSurfaceDim, height: 1.5)),
         ]),
       );
 
