@@ -219,6 +219,20 @@ String? sessionNameFromTail(String tail) {
   return sessionNameFromLines(lines);
 }
 
+/// 会话列表按工作区过滤（A9，2026-10-10）。
+///
+/// [onlyCurrent] = false ⇒ **原样返回**（默认行为不变）；
+/// true ⇒ 只保留 `cwd` 与 [currentCwd] 逐字相同的会话；[currentCwd] 为空/未知时**不过滤**（保守，宁可多显示）。
+List<Map<String, dynamic>> filterSessionsByWorkspace(
+    List<Map<String, dynamic>> sessions, String? currentCwd, bool onlyCurrent) {
+  if (!onlyCurrent) return sessions;
+  final cur = (currentCwd ?? '').trim();
+  if (cur.isEmpty) return sessions;
+  return sessions
+      .where((s) => '${s['cwd'] ?? ''}'.trim() == cur)
+      .toList();
+}
+
 /// `/tree` 的展示文案（纯函数，便于断言）。
 String sessionTreeText(SessionTreeSummary s) {
   final b = StringBuffer('会话树概览（只读，零模型调用）：\n');

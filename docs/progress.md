@@ -3233,3 +3233,19 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - **真机（FACT，v1.2.19）**：① 上一轮改的名字 `PD-RENAMED3` 在新版**列表**立刻可见（旧版恒显示首条消息）；
   ② 打开该会话，**聊天页顶栏** = `PD-RENAMED3` ✓ ⇒ 反证 **rename RPC 一直是成功的**，缺的只是 UI 显示。
 - 闸门：analyze 0 / 测试 37/37 / 单包构建 68.9MB / 产物三处一致 / 装机 1.2.19。证据 `_scratch/paid-batch-a-2026-10-10/README.md` §10.2。
+
+
+---
+
+## phase-138（2026-10-10）— A9 补齐：会话列表「只看当前工作区」开关（默认关，v1.2.20 / 209）
+
+- **核对（FACT）**：分组早已实现（`ui/sessions_page.dart:141,245,323` 渲染「工作区 · <cwd>」组头 + 当前会话强调条）；**过滤未实现**。
+- **实现**：`session_files.dart` 新增纯函数 `filterSessionsByWorkspace`（`onlyCurrent=false` ⇒ **原样返回同一实例**；`true` ⇒ 只留 cwd 与当前工作区逐字相同者；
+  当前工作区空/未知 ⇒ **不过滤**）；`ui/sessions_page.dart` 新增 `_onlyCurrentWs`（**默认 false**，SP key `sessionsOnlyCurrentWorkspace` 持久化）、
+  搜索行右侧开关（关 = `全部工作区`，开 = `当前工作区 N/M`）、`_reload()` 在搜索后按 `WorkspaceManager.instance.currentPath()` 过滤；
+  新增 `session_workspace_filter_test.dart` **14 条**（9 纯函数 + 5 接线契约）⇒ 逻辑测试 **38/38**。
+- **真机（FACT，v1.2.20）**：默认 `全部工作区` 7 条 / 3 组头 → 打开 `当前工作区 6/7` 6 条 / **1 组头**（异工作区被剔除）→ 关回 7 条 →
+  **开 → 重启 App 仍为开（持久化 ✓）** → 复原默认关；探针与误产生的空会话已删（剩 5 条用户会话）。
+- 闸门：analyze 0 / 测试 38/38 / 单包构建 `√ Built 69.0MB` / 产物三处一致 / 装机 1.2.20。
+- **残余**：组头可能不连续（列表按 mtime 排序、分组只看相邻 ⇒ 7 条 3 组头；与本次改动无关，改法待拍板）；搜索与过滤是「与」关系（未与用户确认）。
+- 证据：`_scratch/paid-batch-a-2026-10-10/README.md` §13；交付记录 `releases/VERSIONS-v1.2.20.md`。

@@ -4,12 +4,15 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../engine_service.dart';
+import '../session_files.dart';
 import '../session_manager.dart';
 import '../session_stats.dart';
 import '../session_stats_service.dart';
 import '../theme.dart';
+import '../workspace_manager.dart';
 import 'primitives.dart';
 
 /// 整页会话（手机上为 Tab 页；平板竖屏为整页）。
@@ -51,12 +54,23 @@ class _SessionBrowserState extends State<SessionBrowser> {
   List<Map<String, dynamic>> _sessions = const [];
   bool _loading = true;
   String _query = '';
+  /// A9：只看当前工作区（持久化；**默认关**，关时完全等同旧行为）
+  bool _onlyCurrentWs = false;
+  int _totalBeforeFilter = 0;
+  static const _prefKey = 'sessionsOnlyCurrentWorkspace';
   final Map<String, Future<SessionStats>> _statsFutures = {};
 
   @override
   void initState() {
     super.initState();
     _sess.sessionChanged.addListener(_reload);
+    SharedPreferences.getInstance().then((sp) {
+      final on = sp.getBool(_prefKey) ?? false;
+      if (mounted && on != _onlyCurrentWs) {
+        setState(() => _onlyCurrentWs = on);
+        _reload();
+      }
+    });
     // 首轮对话结束后会种下会话文件：agent_settled 后轻量刷新列表。
     _events = _svc.events.listen((e) {
       if (e['type'] == 'agent_settled') {
@@ -84,14 +98,33 @@ class _SessionBrowserState extends State<SessionBrowser> {
       final list = _query.isEmpty
           ? await _sess.listSessions()
           : await _sess.searchSessions(_query);
+      // A9（2026-10-10）：可选「只看当前工作区」过滤。开关默认关 ⇒ 行为与既有版本一致。
+      String? ws;
+      if (_onlyCurrentWs) {
+        try {
+          ws = await WorkspaceManager.instance.currentPath();
+        } catch (_) {}
+      }
+      final shown = filterSessionsByWorkspace(list, ws, _onlyCurrentWs);
       if (!mounted) return;
       setState(() {
-        _sessions = list;
+        _sessions = shown;
+        _totalBeforeFilter = list.length;
         _loading = false;
       });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// A9 开关（持久化；默认关）。
+  Future<void> _setOnlyCurrentWs(bool on) async {
+    setState(() => _onlyCurrentWs = on);
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setBool(_prefKey, on);
+    } catch (_) {}
+    await _reload();
   }
 
   void _onSearchChanged(String q) {
@@ -201,6 +234,28 @@ class _SessionBrowserState extends State<SessionBrowser> {
                   ),
                 ),
               ],
+              // A9（2026-10-10）：只看当前工作区。默认关 ⇒ 不改变既有列表行为。
+              const SizedBox(width: 2),
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(
+                    _onlyCurrentWs
+                        ? '当前工作区 ${_sessions.length}/$_totalBeforeFilter'
+                        : '全部工作区',
+                    style: piText(t, size: 10.5, color: _onlyCurrentWs ? t.accent : t.text3),
+                  ),
+                  const SizedBox(width: 4),
+                  SizedBox(
+                    height: 22,
+                    child: Switch(
+                      value: _onlyCurrentWs,
+                      onChanged: _svc.isRunning ? (v) => _setOnlyCurrentWs(v) : null,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ]),
+              ),
             ]),
           ),
         ),
