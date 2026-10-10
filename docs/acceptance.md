@@ -682,3 +682,16 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 9 | 闸门 | analyze 0 + 逻辑测试全绿 + 单包构建 + 产物三处同哈希 + 装机 | ✅ 33/33；`55278AE7…BA75` |
 | 10 | 设备还原 | 探针会话/文件清零、工作区与主题回原、开关回默认、自动旋转恢复 | ✅ |
 | — | **未验证（不计 PASS）** | MCP「新增/删除 Server」UI 本轮未重跑；引擎栏工作区卡刷新（ISSUE-092，待拍板）；导出 HTML 回执文本未捕获；重命名/克隆/分叉只验菜单项；04/15 徽标套内专色残差；18 glow 机制；22 亮变体无稿 | ⚠️ |
+
+
+## 38. ISSUE-092 修复：切换会话即同步工作区（phase-132，2026-10-10，v1.2.15 / 204）
+
+| # | 验收项 | 判据 | 结果 |
+|---|--------|------|------|
+| 1 | 切会话同步工作区 | 目标会话头行 cwd ≠ 当前工作区 ⇒ 写 `WorkspaceManager.setCurrentPath` + `EngineService.cwdOverride` + `_enteredPath` | ✅ 源码契约 + 真机 |
+| 2 | 同屏一致（修复判据） | 聊天页头（`cwdOverride`）与引擎栏「工作区」卡（`currentPath`）尾两段逐字相同 | ✅ `op18` 四阶段 PASS（含「工作区=Download 时切到 default 组会话 ⇒ 两处同变 default」） |
+| 3 | `/cd` 与 `/import` 不回归 | `/cd` 双向一致；`/import` 回执仍带「（已同步）」 | ✅ `op18` ①②④；源码契约断言 `curBefore` |
+| 4 | 同值不抖 | 纯函数 `workspaceToSync` 对 null/空/同值返回 null（不写、不刷） | ✅ 9 条纯函数断言 |
+| 5 | 卡片刷新接线 | 引擎页订阅/退订 `sessionChanged`；`refreshWorkspace()` 重取；`refresh()` 复用 | ✅ 契约断言 |
+| 6 | 闸门 | analyze 0 + 逻辑测试 34/34 + 单包构建 + 装机 + 产物三处同哈希 | ✅ `383DBD30…0F84` |
+| — | **未验证（不计 PASS）** | 引擎**进程实际 cwd** 的独立回读（缺零成本只读命令）；`renameSession` 跨工作区瞬时双切样本；手机侧装机 | ⚠️ |

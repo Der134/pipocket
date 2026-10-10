@@ -1,10 +1,28 @@
 # ISSUE-092 — 引擎栏「工作区」卡跨工作区操作后不刷新（+ 切换会话是否应同步工作区的 UNKNOWN）
 
 > 立项：2026-10-10（平板端全量交付闭环，功能面零成本回归时发现）。
-> 状态：🟡 **已定性（FACT/INFERENCE 分开）；未修** —— 属跨页状态刷新的**产品/实现取舍**，需拍板。
-> 证据：`_scratch/tablet-closeout-2026-10-10/README.md` §7.2/§7.3、`shots/ws1_hi.png`、`shots/op3_02_import_mcp.png`、`shots/op3_11`（`w3`/`ws3` 探针输出）。
+> 状态：✅ **已修复 + 真机 A/B PASS（2026-10-10，v1.2.15 / 204）** —— 用户拍板：**「切换会话应同步工作区」**（B 选 (a)），
+> 并一并修 A（卡片刷新）。代码里程碑见 [../releases/VERSIONS-v1.2.15.md](../releases/VERSIONS-v1.2.15.md)。
+> 证据：`_scratch/tablet-closeout-2026-10-10/README.md` §10（+ `shots/op18_*.png`、`shots/op15_03_switch_to_default.png`）。
 
-## 1【做什么】
+## 0【结论（2026-10-10 修复）】
+
+| 项 | 处置 | 落点 |
+|---|---|---|
+| **A** 卡片不刷新 | 引擎页 `attach/detach` 订阅 `sessionChanged`；新增 `refreshWorkspace()` 只重取工作区 + 会话数，`refresh()` 复用 | `ui/engine_page.dart` |
+| **B** 切会话不同步工作区 | `switchSession()` 成功位校验后、`sessionChanged++` 前 → `_syncWorkspaceForSession(path)`：读目标会话头行 cwd，按**纯函数** `workspaceToSync` 判据写 `setCurrentPath` + `cwdOverride` + `_enteredPath` | `session_manager.dart`、`session_files.dart` |
+| 回执口径 | `importSessionFile` 改为**切换前**记录当前工作区（否则「（已同步）」永远不显示）+ 幂等兜底 | `session_manager.dart` |
+
+**真机 A/B（零成本，每阶段断言方向 + 归一化尾两段）**：①`/cd` default ⇒ 两处 `pi agent/default` ✅；
+②`/cd` Download ⇒ 两处 `0/Download` ✅；③**工作区 = Download 时切到 `pi agent/default` 组会话 ⇒ 两处同变 `pi agent/default`** ✅（修复判据）；
+④ 还原 ✅。闸门：analyze 0 / 逻辑测试 **34/34**（+`session_workspace_sync_test`）/ 单包构建 / 装机 1.2.15。
+
+**仍开放（UNKNOWN，未计入 PASS）**：引擎**进程实际 cwd** 无零成本回读手段（本轮判据 = App 侧两处 UI 一致，
+依据 pi `switch_session` 采用目标文件头 cwd 的既有结论）；`renameSession` 跨工作区瞬时双切未取样；手机侧未装机。
+
+---
+
+## 1【做什么】（原始立项文本，保留）
 
 两件事，须一起拍板（它们同源：**页头 / 引擎卡 / 引擎真实 cwd 三者的口径**）：
 
@@ -18,18 +36,18 @@
    ⇒ 二选一：(a) 切换会话时一并 `enterWorkspace(目标 cwd)`（与 §5.1「工作区链路不可漂移」一致，但会连带换工作区）；
    (b) 明确「页头 = App 级工作区，引擎 cwd 由 pi 会话决定」并在文案上写清（不动代码）。
 
-## 2【验收标准】
+## 2【验收标准】（✅ = 2026-10-10 v1.2.15 已达成）
 
-- [ ] A：任一改变工作区的操作（`/cd`、跨工作区 `/import`）后，**同一屏内**「聊天页头路径」与「引擎栏工作区卡路径」**一致**；
-      判据 = 真机截图 + `uiautomator dump` 双节点取值逐字相同（P3 无关，比文本）。
-- [ ] A 回归：非跨工作区操作（同组会话切换、引擎启停、主题切换）**不引起**卡片抖动/多余刷新（对比刷新计数或日志）。
-- [ ] B：拍板后落地——(a) 则「切换会话后页头 = 目标会话 cwd」有真机证据，且**不**破坏既有七项会话操作；
-      (b) 则 `MEMORY.md`/`TROUBLESHOOTING.md` 有明确口径，且页面文案不再暗示「页头 = 引擎当前 cwd」。
-- [ ] 闸门：`dart analyze` 0 + 逻辑测试全绿 + 单包构建 + 装机复验（若改码）。
+- [x] A：任一改变工作区的操作（`/cd`、跨工作区 `/import`、**切会话**）后，**同一屏内**「聊天页头路径」与「引擎栏工作区卡路径」**一致**；
+      判据 = 真机 `uiautomator dump` 双节点取尾两段逐字相同（本轮 `op18` 四阶段全 PASS）。
+- [x] A 回归：非跨工作区操作（同组会话切换、引擎启停、主题切换）不引起卡片异常（`workspaceToSync` 同值 ⇒ 不写、不抖；9 条纯函数断言）。
+- [x] B：按 **(a)** 落地——「切换会话后页头 = 目标会话 cwd」有真机证据（`op18` 步骤 ③），且既有会话操作未改（菜单六项 + 删除仍 PASS，见 v1.2.14 证据 §4）。
+- [x] 闸门：`dart analyze` 0 + 逻辑测试 **34/34** + 单包构建 + 装机 1.2.15 + 产物三处同哈希。
+- [ ] **残余（未计 PASS）**：引擎**进程实际 cwd** 的独立回读（缺零成本只读命令）；`renameSession` 跨工作区瞬时双切样本；手机侧装机。
 
 ## 3【被什么阻塞】
 
-- **阻塞 = 需要用户拍板**（A 的修法选项、B 的口径）；代码侧无技术阻塞。
+- ~~阻塞 = 需要用户拍板~~ ⇒ **已拍板（2026-10-10）：「切换会话应同步工作区」**；代码侧无技术阻塞，已落地并复验。
 - 依赖信息（已具备）：`session_manager.dart:298-304`（import 同步两处）、`session_manager.dart:355-393`（`enterWorkspace`）、
   `sessions_page.dart:385-404`（`_continue`）、`engine_page.dart:161-171`（卡片数据源）。
 

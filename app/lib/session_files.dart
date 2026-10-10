@@ -52,6 +52,20 @@ SessionHeader? parseSessionHeader(String firstLine) {
   }
 }
 
+/// 切换会话后**是否需要同步工作区**（ISSUE-092 / 2026-10-10 用户拍板「切换会话应同步工作区」）。
+///
+/// 背景：pi 的 `switch_session` 会用**目标会话文件头行的 `cwd`** 重建 runtime ⇒ 若 App 侧
+/// 不跟着改 `WorkspaceManager.currentPath()` / `EngineService.cwdOverride`，页头与引擎栏
+/// 显示的工作区就和引擎实际 cwd 漂移（[AGENTS.md](AGENTS.md) §5.1 不许漂移）。
+///
+/// 返回需要切到的目标路径；**null = 不要动**（目标 cwd 缺失/为空，或与当前工作区逐字相同）。
+String? workspaceToSync(String? headerCwd, String? currentPath) {
+  final target = headerCwd?.trim() ?? '';
+  if (target.isEmpty) return null;
+  if (target == (currentPath?.trim() ?? '')) return null;
+  return target;
+}
+
 /// 导入落位路径：`<sessionsRoot>/<slug(cwd)>/<原文件名>`；重名时追加 `-2`、`-3`…
 ///
 /// [exists] 由调用方注入（纯函数不碰 IO）；[sourceName] 为空时回落 `imported.jsonl`。

@@ -104,6 +104,10 @@ class EngineViewModel extends ChangeNotifier {
     _svc.assetsNeedsUpdate.addListener(_notify);
     _svc.autoRestartCount.addListener(_notify);
     engineSelfTestReceipt.addListener(_onReceipt);
+    // ISSUE-092：切会话 / `/cd` / 跨工作区 `/import` 都会 `sessionChanged++`
+    // ⇒ 必须重取「工作区」卡（不能只 notifyListeners：卡片读的是 WorkspaceManager 的值，
+    // 此前真机实测卡片停在启动时的旧值，页头已变而卡片没变）。
+    _sess.sessionChanged.addListener(_onSessionChanged);
     _svc.refreshAssetsReady();
     _loadManifest();
     _loadReceipt();
@@ -117,9 +121,13 @@ class EngineViewModel extends ChangeNotifier {
     _svc.assetsReady.removeListener(_notify);
     _svc.assetsNeedsUpdate.removeListener(_notify);
     _svc.autoRestartCount.removeListener(_notify);
+    _sess.sessionChanged.removeListener(_onSessionChanged);
     engineSelfTestReceipt.removeListener(_onReceipt);
     dispose();
   }
+
+  /// 会话/工作区变化 ⇒ 只重取「工作区」相关字段（比整页 `refresh()` 便宜）。
+  void _onSessionChanged() => unawaited(refreshWorkspace());
 
   void _onReceipt() {
     selfTestText = engineSelfTestReceipt.value;
@@ -158,17 +166,26 @@ class EngineViewModel extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// 只重取「工作区」卡的数据（`_ws.currentPath()` + 该工作区会话数）并刷新 UI。
+  /// ISSUE-092：抽出来是为了让会话/工作区变化时能廉价地刷新（不必跑整页 `refresh()`）。
+  Future<void> refreshWorkspace() async {
+    try {
+      workspacePath = await _ws.currentPath() ?? await _ws.defaultPath();
+      final sessions = await _sess.listSessions();
+      final cwd = workspacePath;
+      sessionCount = sessions.where((s) => s['cwd'] == cwd).length;
+      notifyListeners();
+    } catch (_) {}
+  }
+
   Future<void> refresh() async {
     try {
       batteryIgnoring = await _svc.isIgnoringBatteryOptimizations();
     } catch (_) {}
     try {
       hasAllFilesAccess = await _ws.hasAllFilesAccess();
-      workspacePath = await _ws.currentPath() ?? await _ws.defaultPath();
-      final sessions = await _sess.listSessions();
-      final cwd = workspacePath;
-      sessionCount = sessions.where((s) => s['cwd'] == cwd).length;
     } catch (_) {}
+    await refreshWorkspace();
     try {
       final s = await SettingsManager.instance.readSettings();
       httpIdleTimeoutMs = (s['httpIdleTimeoutMs'] as num?)?.toInt();

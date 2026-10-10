@@ -142,12 +142,46 @@ class SessionManager {
   ///
   /// ISSUE-075：必须校验回执成功位，否则 pi 回 `success:false` 时本方法
   /// 正常返回 → 页面看起来没变、也没提示（静默 no-op）。
+  ///
+  /// ISSUE-092（2026-10-10 用户拍板「切换会话应同步工作区」）：pi 的 `switch_session`
+  /// 采用**目标文件头行的 `cwd`** 重建 runtime ⇒ 切换后**一并同步**工作区链路
+  /// （`WorkspaceManager.currentPath()` + `EngineService.cwdOverride` + `_enteredPath`），
+  /// 否则页头/引擎栏显示的工作区与引擎实际 cwd 漂移（AGENTS §5.1）。
+  /// 会话列表点选、克隆/分叉前的切换、`renameSession` 都走本方法 ⇒ 单点覆盖。
   Future<void> switchSession(String path) async {
     final r = await _svc.rpc({'type': 'switch_session', 'sessionPath': path},
         timeout: const Duration(seconds: 20));
     _ensureRpcOk(r, 'switch_session');
     await _syncSessionFile();
+    await _syncWorkspaceForSession(path);
     sessionChanged.value++;
+  }
+
+  /// 切换会话后按**目标会话头行 cwd** 同步工作区（ISSUE-092）。
+  ///
+  /// 判据是纯函数 [workspaceToSync]（目标缺失/为空/与当前一致 ⇒ 不动）；
+  /// 与 `/import`（`importSessionFile`）、`enterWorkspace` 同一口径：三处都写
+  /// `setCurrentPath` + `cwdOverride`，保证「GUI 按钮 / `/cd` / 切会话」共用同一条链路。
+  /// 失败不抛（切换本身已成功，工作区同步是尽力而为）。
+  Future<bool> _syncWorkspaceForSession(String sessionPath) async {
+    try {
+      final f = File(sessionPath);
+      if (!f.existsSync()) return false;
+      final first = await f
+          .openRead()
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .transform(const LineSplitter())
+          .first;
+      final target =
+          workspaceToSync(parseSessionHeader(first)?.cwd, await _ws.currentPath());
+      if (target == null) return false;
+      await _ws.setCurrentPath(target);
+      _svc.cwdOverride = target;
+      _enteredPath = target;
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// 新建会话（ISSUE-075：与 [switchSession] 同口径校验成功位）
@@ -289,17 +323,23 @@ class SessionManager {
       }
     }
 
+    // 切换前先记下当前工作区：`switchSession` 内部会按目标会话头行 cwd 同步（ISSUE-092），
+    // 回执里的「（已同步）」判据必须拿**切换前**的值比，否则永远显示未同步。
+    String? curBefore;
+    try {
+      curBefore = await _ws.currentPath();
+    } catch (_) {}
     try {
       await switchSession(target);
     } catch (e) {
       return ImportResult(
           ok: false, message: '已落位但切换失败：$e${copied ? '\n文件：$target' : ''}');
     }
-    // 工作区链路同步（§5.1）：目标会话的 cwd 与当前工作区不同 ⇒ 一起切。
-    var wsChanged = false;
+    // 工作区链路同步（§5.1）：已由 `switchSession` 完成（ISSUE-092）；
+    // 这里只据此生成回执文案，并做一次幂等兜底（若同步未生效则补写）。
+    var wsChanged = header.cwd != (curBefore ?? header.cwd);
     try {
-      final cur = await _ws.currentPath();
-      if (header.cwd != cur) {
+      if (await _ws.currentPath() != header.cwd) {
         await _ws.setCurrentPath(header.cwd);
         _svc.cwdOverride = header.cwd;
         _enteredPath = header.cwd;
