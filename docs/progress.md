@@ -1,7 +1,9 @@
 # PiPocket 进度表
 
-> 当前代码基线：**phase-84（平板侧，2026-09-28）**（含手机侧 phase-82/83；平板侧修复 F1/F2a/F2b/F2c/F2d）；
-> 本轮发布版本 **v1.1.7 / 119**：`releases/pipoc-v1.1.7-arm64-release.apk`（70,357,213 B，sha256 `794983A1…D02E60`）/
+> 当前代码基线：**phase-147（2026-10-10）**；本轮发布版本 **v1.2.35 / 224**：`releases/pipocket-v1.2.35-arm64-release.apk`
+> （72,330,606 B，sha256 `118D02C9…6FD`）；平板已 `install -r` 覆盖安装并复验 PASS（build `dbb879c`）。
+> ⚠️ 本表头长期停在旧值（2026-09 的 phase-84/v1.1.7）——已按 2026-10-10 A13 收尾更正；以本表各 phase 段与 git log 为准。
+> 历史头部（保留）：原「当前代码基线：phase-84（平板侧，2026-09-28）」与 v1.1.7/119 的口径**已过期**（那时值：
 > `pipog-v1.1.7-arm64-release.apk`（70,345,473 B，sha256 `ECFC976D…DED2FB`）；平板已 `install -r` 覆盖安装（Success，2.57s）
 > 并全量复验 PASS（**v1.1.7/119**：F1+F2a+F2d 三合一 + 四栏 + 版本位，见 phase-84 task-19 行）。
 > 上一轮交付（phase-81）`releases/pipoc-v1.1.5-arm64-release.apk`（70,355,989 B）/ `pipog-v1.1.5-arm64-release.apk`
@@ -9,7 +11,7 @@
 > ⚠️ 本行长期停在 phase-68 / v1.0.6（phase-69~80 未回填，属历史纪律漏项）——以本表各 phase 段与 git log 为准。
 > ⚠️ 纪律漏项：phase-51~55（设备端 Kotlin/Gradle/Compose，ISSUE-052~055）未在本表登记，仅 git log 与 issues 有记录。
 > 每 issue / 阶段一 commit（`phase-XX: 描述`），完成后在本表记录 PASS/FAIL 与 commit hash。
-> 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-84）；本文件是过程与真机明细。
+> 验收**结论**台账在 `docs/acceptance.md`（已同步到 phase-147）；本文件是过程与真机明细。
 
 | # | 里程碑 | 状态 | 结果 | commit |
 |---|--------|------|------|--------|
@@ -3381,3 +3383,24 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   内容条目标签 `clickable=false`、可点容器无文本；坐标点击也不导航 ⇒ **节点式自动化不可达**；`EXTRA_INITIAL_URI` 又无效。
   导入链路本身在 v1.2.30 已有完整真机 E2E（§23）⇒ 功能未受影响，仅**弹窗截图**缺证据。
 - **人工验证路径**（写进了 [VERSIONS-v1.2.33.md](../releases/VERSIONS-v1.2.33.md) §5）：导入数百文件的目录即可看到进度弹窗。
+
+
+---
+
+## phase-147（2026-10-10）— A13 色彩管线复核更正（稿直读）+ skeuomorphic VU 表盘按稿（**v1.2.34 / 223 → v1.2.35 / 224**）
+
+- **起因（FACT）**：复核「bento engine 缺 `#0050D8`」时发现 v1.2.31 把**设计稿也做了 P3→sRGB**（二次转换）。
+  三条逐字节控制实验（稿原像素 vs 规格 hex）：bento hero `#1E56D0`、neubrutalism 三格 `#FFDE59`/`#5CE1E6`/`#FF66C4`、
+  skeuomorphic 面板基体 `#3A2312` ⇒ **稿是 sRGB，只转真机截图**（v1.2.30 设备侧读数本来就对）。
+- **更正（v1.2.34 起，`theme_specs.dart`/`tokens.dart`/`theme_signature.dart`）**：bento accent → `#1E56D0`；
+  neubrutalism 三格 → 稿值；04 徽标 → `#FFDE59`；15 徽标 → `#606C38`；aurora 主键晕 → `#00F5A0`；
+  skeuo 面板渐变 → `#5A3821→#3A2312→#341F10`。**v1.2.35 追加**：skeuomorphic VU 表盘 `#F7F3E8` +
+  指针 `Color(t.spec.error)`（`#D01414`）+ 刻度/小字 `#3A2312`（按稿/规格「VU Meter Face」「VU Needle」）。
+- **设备复核（FACT，qv1–qv5）**：qv2 对稿 Δ = 2.8 / 3.7/2.2/3.6 / 3.7 / 4.0 / 5.0（面板）/ 独立对照 5.7 ⇒ 全部 ≤10；
+  qv3 剖面 Δ≈1/5/3（旧版中带 Δ≈30）；qv5 `#F7F3E8` 命中 26,179 px ⇒ VU 修复在设备上生效。
+- **覆盖率重算（qq5）**：3 布局 × 22 套 **中位 100%、最低 86%、无 <90% 主题** ⇒ 原「候选收敛」作废。
+- **闸门**：analyze 0 / 逻辑测试 **45/45** / 单包构建 / 产物双读 + zip + 镜像一致 / 装机 1.2.35；
+  **三处同哈希** `118D02C9…CF9D6FD`（72,330,606 B）；构建/提交 = `dbb879c`。
+- **中间构建**：v1.2.34 / 223（产物被覆盖、未入 `releases/`，登记 `VERSIONS-v1.2.34.md`）。
+- **教训**：LESSONS **L56**（同一转换不能既当目标又当标尺；判编码先查 ICC profile + 规格 hex 逐字节对照）+ AGENTS §5.3。
+- **残余**：aurora 卡面晕为增量向量近似；bento 日志块「稿蓝 / 规格深」维持规格（改 `codeBg` 需拍板）；手机侧未复装本版。
