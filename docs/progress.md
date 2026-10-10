@@ -3404,3 +3404,19 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - **中间构建**：v1.2.34 / 223（产物被覆盖、未入 `releases/`，登记 `VERSIONS-v1.2.34.md`）。
 - **教训**：LESSONS **L56**（同一转换不能既当目标又当标尺；判编码先查 ICC profile + 规格 hex 逐字节对照）+ AGENTS §5.3。
 - **残余**：aurora 卡面晕为增量向量近似；bento 日志块「稿蓝 / 规格深」维持规格（改 `codeBg` 需拍板）；手机侧未复装本版。
+
+
+---
+
+## phase-148（2026-10-10）— A13 bento 日志块按稿 + A3 压缩停止键（**v1.2.36 / 225**）
+
+- **前置（用户拍板）**：A13 残余「bento 日志/思考块 = 稿 hero 蓝 vs 规格深色」选**按稿**；A3 残余「压缩期间无停止按钮」选**现在就做**。
+- **改码**：① `theme_specs.dart` bento `codeBg: #1E56D0` / `codeHead: #1C4FC0`（稿逐点采样；文字走亮度自适应）；
+  ② `chat_page.dart` 新增 `_compacting`（finally 复位）+ 压缩中输入区停止键可见（`streaming: _streaming || _compacting`）+
+  `compactFailureText()` 把 `Compaction cancelled` 映射为「已取消压缩（上下文未改动）」；`ui/chat.dart` `PiComposer.stopSemanticLabel`。
+  停止走既有 `abort` RPC（pi 1.0.4 `rpc-mode.js:327` → `session.abort()` → `abortCompaction()`）。
+- **真机（FACT，零计费黑洞代理）**：bento 日志卡众数 `#1C54D0`（对稿 Δ2.8）；压缩 t=2.3s 出现 `停止压缩`
+  → 点击 ⇒ `已取消压缩（上下文未改动）` + 停止键回屏为「发送」。
+- **闸门**：analyze 0 / 逻辑测试 **46/46**（+`compact_stop_test` 12 断言）/ 单包构建 / 产物双读 + zip + 镜像一致 /
+  三处同哈希 `7CA6D310…F57EB200`（72,330,910 B）/ 装机 1.2.36；设备还原（5 条会话、代理/超时/主题/旋转复原）。
+- **残余**：真实 provider 压缩未复跑；「上下文未改动」未做字节级 diff；手机侧未复装。
