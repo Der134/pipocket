@@ -285,8 +285,12 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
       PiShadowSpec(dx: 0, dy: 8, blur: 24, spread: -4, color: 0x143C321E),
       PiShadowSpec(dx: 0, dy: 2, blur: 6, spread: -1, color: 0x0A3C321E),
     ],
-    codeBg: 0xFF1E2220,
-    codeHead: 0xFF2A2E2B,
+    // A13 残余处置（2026-10-10 用户拍板「按稿改成 hero 蓝」）：稿（`bento_tablet_wide_engine.png`，sRGB 直读）
+    // 的日志/思考块与 hero **同色** `#1E56D0`（y≈74–81.5% 逐点采样；规格 §二 虽把 Code & Terminal 定为
+    // `#1E2220`，但用户拍板以稿为准）；底部收边 `#1C4FC0`（同图 y=698）⇒ codeBg/codeHead 按稿回写。
+    // 文字走既有亮度自适应（`codeBg.computeLuminance() < 0.5 ⇒ 浅字`，见 chat.dart/markdown 渲染点）。
+    codeBg: 0xFF1E56D0,
+    codeHead: 0xFF1C4FC0,
     inlineCode: 0xFF8A4A2E,
     syntax: PiSyntaxPreset.warmOnDark,
     alt1: 0xFFFF7A59,

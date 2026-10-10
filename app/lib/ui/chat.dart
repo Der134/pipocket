@@ -896,6 +896,7 @@ class PiComposer extends StatelessWidget {
     required this.onStop,
     required this.streaming,
     required this.onAttach,
+    this.stopSemanticLabel = '停止生成',
     this.hint = '输入消息，或继续输入命令名…',
     this.dense = false,
     this.enabled = true,
@@ -909,6 +910,9 @@ class PiComposer extends StatelessWidget {
   final VoidCallback onSend;
   final VoidCallback onStop;
   final bool streaming;
+
+  /// 停止键的语义标签（A7 无障碍）：压缩中是「停止压缩」，流式生成中是「停止生成」。
+  final String stopSemanticLabel;
   final VoidCallback onAttach;
   final String hint;
   final bool dense, enabled;
@@ -984,7 +988,7 @@ class PiComposer extends StatelessWidget {
                   onTap: onStop,
                   size: dense ? 32 : 36,
                   danger: true,
-                  semanticLabel: '停止生成')
+                  semanticLabel: stopSemanticLabel)
               : _circleButton(
                   t,
                   icon: Icons.arrow_upward,

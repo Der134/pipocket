@@ -69,7 +69,7 @@ void main() {
   print('== 聊天圆钮（全 App 唯一完全无标签的可点控件）==');
   check(chat.contains("semanticLabel: '添加附件'"), '「＋」附件键有标签');
   check(chat.contains("semanticLabel: '发送'"), '发送键有标签');
-  check(chat.contains("semanticLabel: '停止生成'"), '停止键有标签');
+  check(chat.contains('semanticLabel: stopSemanticLabel'), '停止键有标签（A3：随压缩/生成切换，默认「停止生成」）');
   check(chat.contains("Semantics(label: semanticLabel, button: true"), '圆钮用 button 角色 + 标签');
   check(chat.contains('if (semanticLabel == null) return btn;'), '未传标签时行为不变（不额外包一层）');
 

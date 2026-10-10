@@ -125,6 +125,10 @@ class _ChatPageState extends State<ChatPage>
   /// 不监听则普通打字不触发重建 → 发送键永远禁用（phase-74 真机抓到）。
   bool _canSend = false;
   bool _streaming = false;
+  /// A3 残余（2026-10-10 用户拍板「现在就做」）：手动压缩进行中 —— 压紧期间输入区
+  /// 显示「停止」（走同一个 `abort` 链路：pi 的 `abort` → `session.abort()` →
+  /// `abortCompaction()`，见 `dist/modes/rpc/rpc-mode.js:327`），避免 10 分钟超时前无法中止。
+  bool _compacting = false;
   String _modelId = '…';
   String _modelProvider = '';
   String _thinking = '…';
@@ -1425,7 +1429,8 @@ class _ChatPageState extends State<ChatPage>
           ),
         );
         if (instructions == null) return;
-        _toast('压缩中…（会消耗一次模型调用）');
+        _toast('压缩中…（会消耗一次模型调用；可点右下角停止取消）');
+        setState(() => _compacting = true);
         try {
           final cmd = <String, dynamic>{'type': 'compact'};
           if (instructions.isNotEmpty) {
@@ -1444,15 +1449,16 @@ class _ChatPageState extends State<ChatPage>
           // "压缩完成：~X → ~X"（真机小会话实测就是假成功）。先判 success。
           if (r['success'] == false) {
             final err = '${r['error'] ?? '未知错误'}';
-            _toast(err.contains('Nothing to compact')
-                ? '会话太小，无需压缩（未调用模型）'
-                : '压缩失败: $err');
+            _toast(compactFailureText(err));
             return;
           }
           final afterTokens = await _refreshStats();
           _toast(compactReceipt(before: beforeTokens, after: afterTokens));
         } catch (e) {
-          _toast('压缩失败: $e');
+          _toast(compactFailureText('$e'));
+        } finally {
+          // 无论成功/失败/中止，都释放「压缩中」态（停止键随之回屏为发送键）。
+          if (mounted) setState(() => _compacting = false);
         }
     }
   }
@@ -1681,11 +1687,15 @@ class _ChatPageState extends State<ChatPage>
               focusNode: _inputFocus,
               onSend: _send,
               onStop: _stop,
-              streaming: _streaming,
+              // A3：压缩期间也算「运行中」——停止键可见且可取消（abort 会中止压缩）。
+              streaming: _streaming || _compacting,
+              stopSemanticLabel: _compacting ? '停止压缩' : '停止生成',
               onAttach: _picking ? () {} : _pickAndAttach,
               dense: metrics.compact,
               canSend: _canSend,
-              hint: _streaming ? '引擎输出中…可直接再发（将询问介入/排队）' : (isPhone ? '输入消息或 / 命令…' : '输入消息，或继续输入命令名…'),
+              hint: _compacting
+                  ? '压缩中…可点右侧停止取消'
+                  : (_streaming ? '引擎输出中…可直接再发（将询问介入/排队）' : (isPhone ? '输入消息或 / 命令…' : '输入消息，或继续输入命令名…')),
               // 设计稿手机竖屏（`pipoc_phone_portrait_chat.png`）**保留**提示行；只有横屏 compact 才隐藏。
               hintLine: metrics.compact
                   ? null

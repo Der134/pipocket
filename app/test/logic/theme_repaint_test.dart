@@ -72,6 +72,11 @@ void main() {
       '旧值（#63381C→#522C14 / warn@30%）已移除');
   check(sig.contains('证据 §30'), '注释写明更正依据');
 
+  print('== bento（01）日志/思考块：按稿 hero 蓝（用户 2026-10-10 拍板）==' );
+  check(specs.contains('codeBg: 0xFF1E56D0'), 'codeBg = #1E56D0（稿日志块与 hero 同色）');
+  check(specs.contains('codeHead: 0xFF1C4FC0'), 'codeHead = #1C4FC0（稿底部收边 y=698）');
+  check(!specs.contains('codeBg: 0xFF1E2220'), '旧规格值 #1E2220 已按拍板替换');
+
   print('== 其余主题不受影响 ==');
   check(!sig.contains('0xFFFCDC30') && !sig.contains('0xFF00E4E8') && !sig.contains('0xFFFC54C8'),
       '过度饱和误测值（v1.2.31）无残留');
