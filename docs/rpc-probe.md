@@ -3,6 +3,12 @@
 > 实测时间：2026-09-20 ｜ pi 0.85.1 ｜ Node v24.21.0 ｜ Windows 11 ｜ 默认模型 deepseek-v4-pro
 > 方法：Node 脚本拉起 `pi --mode rpc --no-session`，stdin 发命令、stdout 收 JSONL，逐行落盘。
 > 原始完整日志：`_scratch/rpc-log.jsonl`（65 行输出 + 9 条输入，全部真实未删改）
+>
+> ⚠️ **历史留档（2026-10-10 立）**：本文全部报文是 **pi 0.85.1** 的时点事实；当前引擎 = **pi 1.0.4**
+> （`app/assets/engine/engine_manifest.json:1`，assetVersion 7）⇒ **引用前必须标时点**，不得当「当前形状」。
+> 另：§三 的 7 项「尚未实测」**已多数被后续工作覆盖**（工具事件链 → phase-33/ISSUE-025；`switch_session`/`fork`/`clone`/`export_html`
+> → ISSUE-083/F3 与 v1.2.2+；会话文件格式 → ISSUE-083 `session_files.dart`；`bash` → ISSUE-021/047；图片 `prompt.images`
+> → v1.2.9 B12；`get_state.sessionFile` → v1.2.18 ISSUE-094）——**本节保留为历史清单，不再逐条回填**（E5 结案口径）。
 
 ## 一、实测报文（逐字）
 
@@ -64,6 +70,8 @@
 | 7 | 默认 steeringMode | 文档示例 `"all"` | 实测默认 **`one-at-a-time`** |
 
 ## 三、尚未实测（批次 3 开工前必须补测，全部标 ⚠️）
+
+> ⚠️ **历史清单（2026-09-20 时点）；覆盖情况见文末头部的「历史留档」说明。**
 
 - 工具调用事件链：`tool_execution_start / update / end` 的真实字段（文档有，未跑过真实工具调用）
 - `extension_ui_request`（select/confirm/input）子协议往返
