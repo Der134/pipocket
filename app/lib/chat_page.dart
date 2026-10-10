@@ -949,7 +949,9 @@ class _ChatPageState extends State<ChatPage>
     }
 
     // ISSUE-028：附件组装（纯函数，见 attach.dart）
-    final composed = composePrompt(text, _pending);
+    // ISSUE-093：把「当前模型是否支持图像」传进去 ⇒ 回显文案与事实一致
+    final composed = composePrompt(text, _pending,
+        imagesSupported: _currentModelSupportsImages());
 
     if (_streaming) {
       await _sendDuringStream(composed.message, images: composed.images);
@@ -1007,6 +1009,10 @@ class _ChatPageState extends State<ChatPage>
   }
 
   /// SAF 选文件 → 闸口校验 → 读取内容 → 进待发送列表。
+  ///
+  /// ISSUE-093（2026-10-10，用户拍板方案 A）：**图片附件在「当前模型不支持图像输入」时必须提示**，
+  /// 并给出「一键切到支持图像的模型」。真机实测：`deepseek-v4-pro`（`input:["text"]`）下附图，
+  /// 模型只会回「I can't read the image」——图根本没送达，而旧文案还写「已作为视觉输入」。
   Future<void> _pickAndAttach() async {
     if (_picking) return;
     setState(() => _picking = true);
@@ -1023,6 +1029,12 @@ class _ChatPageState extends State<ChatPage>
       if (err != null) {
         _toast(err);
         return;
+      }
+      // ISSUE-093：图片 + 当前模型不支持图像 ⇒ 先问（切换/仍然添加/取消）
+      if (base64 != null) {
+        final act = await _guardImageCapability(name);
+        if (act == 'cancel') return;
+        if (act == 'switched') _toast('已切换到支持图像的模型');
       }
       String? textContent;
       if (base64 == null) {
@@ -1043,6 +1055,99 @@ class _ChatPageState extends State<ChatPage>
     } finally {
       if (mounted) setState(() => _picking = false);
     }
+  }
+
+  /// 当前模型是否支持图像输入（目录未知时**不**打扰用户：返回 true，保持既有行为）。
+  bool _currentModelSupportsImages() {
+    if (_models.isEmpty) return true;
+    final m = findModel(_models, _modelProvider, _modelId);
+    return m == null ? true : modelSupportsImages(m);
+  }
+
+  /// ISSUE-093：图片能力闸口。返回 `'ok'`（模型本就支持）/`'kept'`（用户坚持添加）/
+  /// `'switched'`（已切到支持图像的模型）/`'cancel'`。
+  Future<String> _guardImageCapability(String fileName) async {
+    if (!_svc.isRunning) return 'ok';
+    if (_models.isEmpty) {
+      try {
+        final r = await _svc.rpc({'type': 'get_available_models'});
+        _models = ((r['data']?['models'] as List?) ?? const [])
+            .whereType<Map<dynamic, dynamic>>()
+            .map((m) => m.cast<String, dynamic>())
+            .toList();
+      } catch (_) {}
+    }
+    if (_models.isEmpty) return 'ok';
+    final cur = findModel(_models, _modelProvider, _modelId);
+    if (cur == null || modelSupportsImages(cur)) return 'ok';
+
+    final vision = visionModels(_models, preferProvider: _modelProvider);
+    final first = vision.isEmpty ? null : vision.first;
+    if (!mounted) return 'ok';
+    final t = PiTokens.of(context);
+    final pick = await piSheet<String>(
+      context,
+      Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+            child: Text(
+              '当前模型不支持图像输入',
+              style: piText(t, size: 14, weight: FontWeight.w700, color: t.text),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Text(
+              '「${_modelProvider.isEmpty ? '' : '$_modelProvider · '}$_modelId」只接受文本输入。'
+              '附图仍会发出，但**模型看不到图**（真机实测只会回「读不到图片」）。\n'
+              '「$fileName」已选好，切模型后会继续添加。',
+              style: piText(t, size: 12, height: 1.6, color: t.text2),
+            ),
+          ),
+          if (first != null)
+            ListTile(
+              dense: true,
+              leading: Icon(Icons.image_outlined, size: 18, color: t.accent),
+              title: Text('切换到 ${first['provider']}/${first['id']}（支持图像）',
+                  style: piText(t, size: 13, color: t.text)),
+              onTap: () => Navigator.of(context).pop('switch'),
+            ),
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.attachment_outlined, size: 18, color: t.text2),
+            title: Text('仍然添加（模型可能读不到）', style: piText(t, size: 13, color: t.text)),
+            onTap: () => Navigator.of(context).pop('keep'),
+          ),
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.close, size: 18, color: t.text3),
+            title: Text('取消', style: piText(t, size: 13, color: t.text3)),
+            onTap: () => Navigator.of(context).pop('cancel'),
+          ),
+        ]),
+      ),
+    );
+    if (pick == 'switch' && first != null) {
+      try {
+        await _svc.rpc({
+          'type': 'set_model',
+          'provider': first['provider'],
+          'modelId': first['id'],
+        });
+        final st = await _svc.rpc({'type': 'get_state'});
+        setState(() {
+          _modelProvider = (st['data']?['model']?['provider'] ?? first['provider']) as String;
+          _modelId = (st['data']?['model']?['id'] ?? first['id']) as String;
+        });
+        return 'switched';
+      } catch (e) {
+        _toast('切换模型失败：$e');
+        return 'ok';
+      }
+    }
+    return pick == 'cancel' ? 'cancel' : 'ok';
   }
 
   // ── ISSUE-037：复制助手消息 ───────────────────────────────────────────

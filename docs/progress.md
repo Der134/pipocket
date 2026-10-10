@@ -3166,3 +3166,22 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - **方法学（新回写 LESSONS L45）**：① `adb input text` **不支持 CJK**（含中文提示词静默发不出）；② MIUI 文件选择器按**文件名**找更稳；
   ③ **关面板不要按 BACK**（会退出 App，本轮踩中一次）。
 - 无代码改动 ⇒ **无版本变更**（当前交付仍 v1.2.15 / 204）。证据 `_scratch/paid-batch-a-2026-10-10/README.md`。
+
+
+---
+
+## phase-134（2026-10-10）— ISSUE-093 修复（文本模型附图提示 + 一键切视觉模型，v1.2.16 / 205）+ 批次 B 真实失败态/中止取证
+
+- **用户拍板**：ISSUE-093 选 **方案 A**；批次 B（真实失败态与中止映射，≤$0.02）。
+- **ISSUE-093 修复（代码）**：`attach.dart` 新增纯函数 `modelSupportsImages`（**缺 `input` 字段 ⇒ 保守判不支持**）/`findModel`/`visionModels`（同 provider 优先）；
+  `composePrompt(..., imagesSupported:)` 文案如实（不再无条件说「已作为视觉输入」）；`chat_page._pickAndAttach` 在**图片**附件通过体积/类型闸口后调
+  `_guardImageCapability`，弹三选一（**切换到支持图像的模型** / 仍然添加 / 取消），切换走 `set_model` + 回读 `get_state`。
+  **真机（FACT）**：v4-pro + 附图 ⇒ 弹窗 ✓；取消 ⇒ 不添加 ✓；一键切换 ⇒ 模型键变 `deepseek-flash` 且附件保留 ✓；
+  发送 ⇒ 回复图内唯一串 **`PA3VISIONOK`** ✓（1 次真实视觉调用 ≈$0.001）。
+- **闸门**：`dart analyze` 0 / 逻辑测试 **35/35**（`attach_test` +21 断言、新增 `vision_fallback_test` 20 条约）/ 单包构建 `√ Built 68.9MB` / 产物双读 + zip + 镜像一致 / 装机 **1.2.16**。
+- **批次 B（真实付费，≈$0.003）**：① **402 余额不足**（`moonshotai-cn · kimi-k3`）⇒ 错误卡 `⚠ 402 · 余额不足` + 可执行动作 ✓（未计费）；
+  ② **真中止**（长输出流式中点停止键）⇒ 标题 `⚠ 已中止` ✓ 但**正文落兜底 `请求失败。`**，明细 `原始错误：Request was aborted`
+  ⇒ **B4 判据「正文不落兜底」真机未达成**（新证据，待拍板改文案）；③ 引擎被停 ⇒ 聊天页 `引擎未运行 · 点击前往引擎页启动` ✓（正文无中断标记）；
+  ④ `httpIdleTimeoutMs` 超时样本**未跑**（残余）。
+- **设备还原（FACT）**：5 个探针会话删除（残留 0）、`/sdcard/pa3pic.png` 删除、自动旋转恢复、引擎保持运行。
+- 证据：`_scratch/paid-batch-a-2026-10-10/README.md` §8；交付记录 `releases/VERSIONS-v1.2.16.md`。

@@ -67,6 +67,46 @@ void main() {
     check(c2.message == '纯文字' && c2.images.isEmpty, '无附件时原样透传');
   }
 
+  // ── ISSUE-093：模型图像能力 + 如实文案 + 一键切换候选 ────────────────
+  {
+    // 目录条目形状取自真机 `get_available_models`（v1.2.9 取回 35 个模型）
+    final v4pro = <String, dynamic>{'provider': 'deepseek', 'id': 'deepseek-v4-pro', 'input': ['text']};
+    final flash = <String, dynamic>{'provider': 'deepseek', 'id': 'deepseek-flash', 'input': ['text', 'image']};
+    final kimi = <String, dynamic>{'provider': 'moonshotai-cn', 'id': 'kimi-k3', 'input': ['text', 'image']};
+    final noInput = <String, dynamic>{'provider': 'x', 'id': 'y'};
+    final badInput = <String, dynamic>{'provider': 'x', 'id': 'z', 'input': 'text'};
+
+    check(!modelSupportsImages(v4pro), 'input=["text"] ⇒ 不支持图像');
+    check(modelSupportsImages(flash), 'input 含 image ⇒ 支持图像');
+    check(!modelSupportsImages(noInput), '缺 input ⇒ 保守判为不支持');
+    check(!modelSupportsImages(badInput), 'input 非列表 ⇒ 保守判为不支持');
+    check(!modelSupportsImages(null), '空条目 ⇒ 不支持');
+
+    final models = [v4pro, flash, kimi];
+    check(findModel(models, 'deepseek', 'deepseek-flash') == flash, 'findModel 按 provider+id 命中');
+    check(findModel(models, 'deepseek', 'kimi-k3') == null, '同 id 异 provider ⇒ 不误命中');
+    check(findModel(models, null, 'kimi-k3') == kimi, 'provider 缺省时按 id 命中');
+    check(findModel(models, 'deepseek', '') == null, '空 id ⇒ null');
+    check(findModel(models, 'deepseek', 'nope') == null, '无此模型 ⇒ null');
+
+    final v1 = visionModels(models, preferProvider: 'deepseek');
+    check(v1.length == 1 && v1[0]['id'] == 'deepseek-flash', '同 provider 优先返回本家视觉模型');
+    final v2 = visionModels(models, preferProvider: 'opencode-go');
+    check(v2.length == 2, '本家没有视觉模型 ⇒ 回落全局候选', '${v2.length}');
+    check(visionModels(const [], preferProvider: 'x').isEmpty, '空目录 ⇒ 空候选');
+  }
+  {
+    final img = PendingAttachment(name: 'img.png', path: '/u/img.png', mime: 'image/png',
+        size: 10, base64: 'aGk=');
+    final ok = composePrompt('看图', [img]);
+    check(ok.message.contains('已作为视觉输入'), '模型支持图像时文案不变（不回归）');
+    final bad = composePrompt('看图', [img], imagesSupported: false);
+    check(!bad.message.contains('已作为视觉输入'), '模型不支持时不谎称「已作为视觉输入」');
+    check(bad.message.contains('不支持图像输入'), '不支持时文案如实说明', bad.message);
+    check(bad.images.length == 1 && bad.images[0]['data'] == 'aGk=',
+        '不支持时图片**仍按原样组装**（是否强发由用户点选决定）');
+  }
+
   if (failures > 0) {
     print('\nattach_test: $failures 项失败');
     exit(1);

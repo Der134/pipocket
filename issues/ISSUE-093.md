@@ -1,8 +1,23 @@
 # ISSUE-093 — 当前模型不支持图像输入时，App 仍允许附图发送（静默降级，仅由模型口头兜底）
 
 > 立项：2026-10-10（批次 A 真实付费 API 验证时实测发现，平板 v1.2.15 / 204）。
-> 状态：🟡 **已定性（FACT）；未修** —— 修法涉及交互取舍，**需拍板**。
+> 状态：✅ **已修复 + 真机验证（2026-10-10，v1.2.16 / 205；用户拍板方案 A）** —— 附图时按模型 `input` 能力提示 + 一键切视觉模型。
 > 证据：`_scratch/paid-batch-a-2026-10-10/README.md` §3 + `shots/pa3b_02_reply.png`（失败）/ `shots/pa4_01_reply.png`（成功）。
+
+## 0【结论（2026-10-10 修复，方案 A）】
+
+| 项 | 处置 | 落点 |
+|---|---|---|
+| 能力判据 | 纯函数 `modelSupportsImages`（读目录 `input` 含 `image`；**缺字段 ⇒ 保守判不支持**）、`findModel`、`visionModels`（同 provider 优先） | `attach.dart` |
+| 附图闸口 | **图片**附件在体积/类型校验后、入待发送列表前弹 `piSheet` 三选一：**切换到 <provider/id>（支持图像）** / 仍然添加 / 取消；切换走 `set_model` + 回读 `get_state` | `chat_page.dart` `_pickAndAttach` / `_guardImageCapability` |
+| 文案如实 | `composePrompt(..., imagesSupported: …)`：不支持时写「（附件：图片 X——当前模型不支持图像输入，模型可能读不到这张图）」 | `attach.dart` / `chat_page.dart` |
+| 测试 | `attach_test` +21 断言；新增 `vision_fallback_test` 20 条接线契约（逻辑测试 **35/35**） | `app/test/logic/` |
+
+**真机验证（FACT，v1.2.16）**：① v4-pro + 附图 ⇒ 弹窗（标题「当前模型不支持图像输入」+ 正文 + 三选项）`shots/pb1_01_dialog.png`；
+② 取消 ⇒ 不添加；③ 点「切换到 deepseek/deepseek-flash」⇒ 模型键已切且附件保留；④ 发送 ⇒ 回复**图内唯一串 `PA3VISIONOK`**（≈$0.001）。
+**残余**：目录取不到（离线/无凭证）时按「支持图像」处理 ⇒ 不提示（未构造该场景）。
+
+---
 
 ## 1【做什么】
 

@@ -85,16 +85,64 @@ String? validateAttachment(String mime, String name, int size) {
   return '暂不支持该类型（$mime）。支持：图片、纯文本/代码；PDF/Office 做不到。';
 }
 
+/// 模型（pi 模型目录条目）是否支持**图像输入**（ISSUE-093）。
+///
+/// 依据：`get_available_models` 每条含 `input` 列表（真机实测：`deepseek-v4-pro` = `["text"]`、
+/// `deepseek-flash` = `["text","image"]`）。**缺字段或格式不符 ⇒ 保守判为不支持** ——
+/// 宁可多提示一次，也不要让气泡声称「已作为视觉输入」而模型实际读不到图。
+bool modelSupportsImages(Map<String, dynamic>? model) {
+  final input = model?['input'];
+  if (input is List) return input.map((e) => '$e').contains('image');
+  return false;
+}
+
+/// 在模型目录里按 `provider` + `id` 找条目（两者都非空才匹配；找不到 ⇒ null）。
+Map<String, dynamic>? findModel(
+    List<Map<String, dynamic>> models, String? provider, String? id) {
+  if (id == null || id.isEmpty) return null;
+  for (final m in models) {
+    if ('${m['id']}' != id) continue;
+    if (provider != null && provider.isNotEmpty && '${m['provider']}' != provider) {
+      continue;
+    }
+    return m;
+  }
+  return null;
+}
+
+/// 目录里**支持图像输入**的模型；[preferProvider] 非空时同供应商优先（一键切换更稳）。
+List<Map<String, dynamic>> visionModels(
+  List<Map<String, dynamic>> models, {
+  String? preferProvider,
+}) {
+  final all = <Map<String, dynamic>>[];
+  for (final m in models) {
+    if (modelSupportsImages(m)) all.add(m);
+  }
+  if (preferProvider == null || preferProvider.isEmpty) return all;
+  final same = <Map<String, dynamic>>[];
+  for (final m in all) {
+    if ('${m['provider']}' == preferProvider) same.add(m);
+  }
+  return same.isEmpty ? all : same;
+}
+
 /// 组装 prompt：返回发什么（message + images）。
 /// 图片走 `images` 字段；文本包成 ``` 代码块放在用户文字**前面**。
+///
+/// [imagesSupported]（ISSUE-093，2026-10-10）：当前模型是否支持图像输入
+/// （pi 目录 `input` 含 `image`）。**不支持时附图仍会发出，但模型看不到图**
+/// （真机实测：模型只回「I can't read the image…」）⇒ 回显文案必须如实，不能再写「已作为视觉输入」。
 ({String message, List<Map<String, String>> images}) composePrompt(
-    String text, List<PendingAttachment> files) {
+    String text, List<PendingAttachment> files, {bool imagesSupported = true}) {
   final images = <Map<String, String>>[];
   final textParts = <String>[];
   for (final f in files) {
     if (f.isImage) {
       images.add({'type': 'image', 'data': f.base64!, 'mimeType': f.mime});
-      textParts.add('（附件：图片 ${f.name}，已作为视觉输入）');
+      textParts.add(imagesSupported
+          ? '（附件：图片 ${f.name}，已作为视觉输入）'
+          : '（附件：图片 ${f.name}——当前模型不支持图像输入，模型可能读不到这张图）');
     } else {
       textParts
           .add('文件 `${f.name}` 的内容：\n```\n${f.textContent ?? ''}\n```');
