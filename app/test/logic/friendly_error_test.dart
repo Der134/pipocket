@@ -154,6 +154,25 @@ void main() {
   check(friendlyError('503 Service Unavailable').startsWith('供应商服务端异常'),
       '503 仍归服务端异常（顺序回归）');
 
+  // ── B4（2026-10-10 真机样本）：中止/取消类不落兜底 ───────────────────
+  // 修前：用户点「停止」后 pi 回 `Request was aborted` ⇒ 正文兜底「请求失败。」，
+  // 错误卡标题虽是「已中止」，但正文没有可执行说明（真机截图 shots/pb5_02_after.png）。
+  const abortAction = '已按你的要求中止';
+  check(friendlyError('Request was aborted').startsWith(abortAction),
+      'Request was aborted → 中止动作（不落兜底）', friendlyError('Request was aborted'));
+  check(friendlyError('Request was aborted').contains('原始错误：Request was aborted'),
+      '中止类保留原始错误');
+  for (final kw in const ['aborted', 'Aborted', 'cancelled', 'canceled', 'terminated', '已中止', '已取消']) {
+    check(friendlyError('x: $kw').startsWith(abortAction), 'B4 中止关键词：$kw');
+  }
+  // 顺序回归：中止分支不得抢走网络/余额/限流/缺凭证/模型不可用。
+  check(friendlyError('Connection error.').startsWith(netAction), '中止分支不抢网络（顺序回归）');
+  check(friendlyError('402 insufficient balance').startsWith('账户余额不足'), '中止分支不抢余额');
+  check(friendlyError('429 rate limit').startsWith('请求过于频繁'), '中止分支不抢限流');
+  check(friendlyError('No API key for x/y').startsWith('API Key'), '中止分支不抢缺凭证');
+  check(friendlyError('unknown model: x/y').startsWith(modelGone), '中止分支不抢模型不可用');
+  check(friendlyError('something odd').startsWith('请求失败。'), '未知错误仍落兜底（B4 回归）');
+
   if (failures > 0) {
     print('\nfriendly_error: $failures 项失败');
     exit(1);

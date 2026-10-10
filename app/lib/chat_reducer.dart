@@ -185,6 +185,13 @@ String friendlyError(String? raw) {
     // 是网络文案 —— 同一错误两处不一致。ETIMEDOUT/ECONNREFUSED/ENOTFOUND 各自显式
     // 列出（`timeout` 并不是 `etimedout` 的子串）只是为可读性，语义已由小写副本覆盖。
     action = '网络不可达或超时 → 检查网络；若用了自定义 Base URL，确认其可访问。';
+  } else if (lower.contains('aborted') || lower.contains('cancelled') ||
+      lower.contains('canceled') || lower.contains('terminated') ||
+      r.contains('已中止') || r.contains('已取消')) {
+    // B4（2026-10-10 真机样本）：用户点「停止」后 pi 回 `Request was aborted`，
+    // 原先落到兜底「请求失败。」—— 标题（错误卡）已显示「已中止」，但**正文没有可执行说明**。
+    // 中止是用户主动动作，不是失败 ⇒ 正文要说明「未完整 + 下一步怎么走」。
+    action = '已按你的要求中止，本次回复不完整 → 可直接重发，或继续提问从当前上下文接着走。';
   } else {
     action = '请求失败。';
   }

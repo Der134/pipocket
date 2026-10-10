@@ -724,3 +724,16 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 7 | 真实中止 | 标题/正文可读且不落兜底 | ⚠️ 标题 `⚠ 已中止` ✓ / **正文仍 `请求失败。`** ⇒ **未达成**（登记待拍板） |
 | 8 | 闸门 | analyze 0 + 测试全绿 + 单包构建 + 装机 | ✅ 35/35；`E177810C…B613` |
 | — | **未验证（不计 PASS）** | `httpIdleTimeoutMs` 超时样本；中止后正文的「已中断」标记；目录取不到时的提示策略 | ⚠️ |
+
+
+## 41. B4 修复 + 批次 C 端到端（phase-135，2026-10-10，v1.2.17 / 206）
+
+| # | 验收项 | 判据 | 结果 |
+|---|--------|------|------|
+| 1 | 中止类正文不落兜底 | 错误卡正文可执行、无 `请求失败。` | ✅ 「已按你的要求中止…」+ 明细 `Request was aborted` |
+| 2 | 中止关键词族 | aborted/cancelled/canceled/terminated/已中止/已取消 | ✅ 16 条断言（含顺序回归） |
+| 3 | codemode 端到端 | 模型发起 codemode → **脚本内调 bash** → 输出哨兵 | ✅ 入参 `tools.bash({command:"echo CODEOK"})` → `CODEOK` |
+| 4 | tool_search 端到端 | 工具卡执行 + 真实回执 | ✅「No matching tools found…」 |
+| 5 | 开关可开可还原 | 开关快照前后一致 + 引擎重启 | ✅ `[T,T,T,T,T,F,F,F,T,T]` → 还原 `[T,T,T,T,T,F,F,F,F,F]` |
+| 6 | 闸门 | analyze 0 + 测试全绿 + 单包构建 + 装机 | ✅ 35/35；`919C07A0…2C7B` |
+| — | **未验证（不计 PASS）** | `httpIdleTimeoutMs` 超时样本；steer/followUp 抽样；中止正文「已中断」标记 | ⚠️ |

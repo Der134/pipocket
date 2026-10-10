@@ -3185,3 +3185,21 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   ④ `httpIdleTimeoutMs` 超时样本**未跑**（残余）。
 - **设备还原（FACT）**：5 个探针会话删除（残留 0）、`/sdcard/pa3pic.png` 删除、自动旋转恢复、引擎保持运行。
 - 证据：`_scratch/paid-batch-a-2026-10-10/README.md` §8；交付记录 `releases/VERSIONS-v1.2.16.md`。
+
+
+---
+
+## phase-135（2026-10-10）— B4 修复（中止不落兜底，v1.2.17 / 206）+ 批次 C 端到端（codemode / tool_search）
+
+- **B4（用户拍板「现在就修」）**：`chat_reducer.friendlyError()` 加 **abort/取消类分支**
+  （`aborted`/`cancelled`/`canceled`/`terminated`/`已中止`/`已取消`）⇒ 正文改
+  「已按你的要求中止，本次回复不完整 → 可直接重发，或继续提问从当前上下文接着走。」；`friendly_error_test` **+16 断言** ⇒ 逻辑测试 **35/35**。
+  **真机（FACT）**：中止后错误卡 = `⚠ 已中止` + 上述可执行正文 + `原始错误：Request was aborted`，**不再出现兜底 `请求失败。`**（`shots/pb6_02_aborted.png`）。
+- **批次 C（FACT，<$0.01）**：设置 → 内置工具按**行主序**开 `codemode`(+ 第 5 行左) 与 `tool_search`（第 5 行右）
+  ⇒ 快照 `[T,T,T,T,T,F,F,F,F,F]` → `[T,T,T,T,T,F,F,F,T,T]` → 重启引擎：
+  ① **codemode**：工具卡入参 `{"code":"return await tools.bash({ command: \"echo CODEOK\", timeout: null });"}` → 输出 **`CODEOK`**
+  ⇒ **模型发起 → 脚本内真调 bash**（F1/U9 一直缺的端到端证据）；② **tool_search**：真实回执「No matching tools found. The bash tool is already loaded…」。
+  还原：两开关回 F + 引擎重启。
+- **闸门**：`dart analyze` 0 / 逻辑测试 **35/35** / 单包构建 `√ Built 68.9MB` / 产物双读 + zip + 镜像一致 / 装机 **1.2.17**。
+- **残余**：`httpIdleTimeoutMs` 超时样本（两次定位失败，第二次误触桌面图标已恢复）；steer/followUp 抽样；中止正文「已中断」标记未定。
+- 证据：`_scratch/paid-batch-a-2026-10-10/README.md` §9；交付记录 `releases/VERSIONS-v1.2.17.md`。
