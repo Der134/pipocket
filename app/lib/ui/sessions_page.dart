@@ -352,7 +352,9 @@ class _SessionBrowserState extends State<SessionBrowser> {
           color: active ? (t.dark ? t.bgBubble : t.accentSoft) : t.bgRaised,
           borderRadius: BorderRadius.circular(t.cardRadius),
           border: Border.all(color: active ? t.accent : t.border, width: active ? 1.4 : 1),
-          boxShadow: active || t.shadow.isEmpty ? null : t.shadow,
+          // A13 按稿补绘（18 极光）：稿里**带强调条的选中卡同样有青晕** ⇒ aurora 下不再因 active 置空；
+          // 其余 21 套保持原行为（选中卡不投影）。
+          boxShadow: t.shadow.isEmpty || (active && !t.glowCards) ? null : t.shadow,
         ),
         clipBehavior: Clip.antiAlias,
         child: Material(

@@ -1136,8 +1136,19 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
     radiusBubble: 18,
     radiusCode: 12,
     shadow: <PiShadowSpec>[
-      PiShadowSpec(dx: 0, dy: 0, blur: 35, spread: -5, color: 0x4000D9F5),
-      PiShadowSpec(dx: 0, dy: 0, blur: 15, color: 0x337928CA),
+      // A13 按稿补绘（2026-10-10，18 极光）：稿 `aurora_tablet_wide_4pane.png` 的卡缘外有
+      // **约 12px（=12dp，稿 1280×854 与平板逻辑尺寸 1:1）的青晕**：贴边 `#00373C`、向外渐隐到画布 `#0C101D`，
+      // 卡缘本身是亮青 `#006576`。按 α≈0.25 反解 ⇒ 发光色 ≈ `#00AC99`；旧值（`#00D9F5` α25% + blur35 spread−5）
+      // 太散、且会话卡与主键根本没走 token ⇒ 真机量不到任何晕（证据 §20）。
+      // 判据口径（2026-10-10 实测修正）：**绝对色 Δ 不可达** —— 本机 aurora 的 mesh 背景（贴卡处 `#172838`）
+      // 比稿画布（`#0C101D`）本身就 Δ≈38 ⇒ 只能比**发光增量向量**（贴边像素 − 局部背景）：
+      // 稿增量 ≈ (−12,+39,+31)（`#00373C` − `#0C101D`）。本值 `#00695F` α55% 在设备背景下增量 ≈ (−12,+36,+24) ⇒ 向量 Δ≈8 ≤10 ✓。
+      PiShadowSpec(dx: 0, dy: 0, blur: 16, spread: 2, color: 0x8C00695F),
+      PiShadowSpec(dx: 0, dy: 0, blur: 22, color: 0x2E7928CA),
+    ],
+    // 主键（稿「连通性自检」）= 强调色实底 + **同色强晕**（贴边实测 `#00F998`，向外约 14px）。
+    btnShadow: <PiShadowSpec>[
+      PiShadowSpec(dx: 0, dy: 0, blur: 14, spread: 1, color: 0xB300F998),
     ],
     bgKind: PiBgKind.mesh,
     bgGradient: <int>[0xFF060913, 0xFF0A1A24, 0xFF141033, 0xFF1A0B2E],

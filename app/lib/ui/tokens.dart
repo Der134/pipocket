@@ -176,8 +176,23 @@ class PiTokens extends ThemeExtension<PiTokens> {
   /// 依据（2026-10-10 逐套稿实测）：22 套 `*_tablet_wide_4pane.png` 里这三处都是
   /// **该套 `accent` 实底 + 对比字**（19/22 套命中；04/15 为套内专色、22 = 白底黑字），
   /// 而实现此前分别走 `accent`/`okSoft`（引擎徽标）/`okSoft`（工具卡徽标）⇒ 已统一到本对 getter。
-  Color get brandBg => spec.id == 'pipog' ? const Color(0xFFFFFFFF) : accent;
-  Color get brandFg => spec.id == 'pipog' ? const Color(0xFF0D0D0D) : Color(spec.accentContrast);
+  ///
+  /// A20 残留清零（2026-10-10 A13 按稿补绘）：**04 与 15 的徽标是套内专色**，此前沿用 `accent` ⇒ 残差 Δ89 / Δ22。
+  /// 稿实测（`*_tablet_wide_4pane.png` 众数法，π logo / 模型键 / 状态徽标 / 工具卡徽标四处一致）：
+  /// **04 neubrutalism = `#FFDC33` 亮黄 + 纯黑字**（该套本就是黑描边硬投影风格）、
+  /// **15 organic = `#5D6C30` 深橄榄 + 白字**（模型键区实测 `#F0F0F0`/`#F8F8F8`）。
+  Color get brandBg => switch (spec.id) {
+        'pipog' => const Color(0xFFFFFFFF),
+        'neubrutalism' => const Color(0xFFFFDC33),
+        'organic' => const Color(0xFF5D6C30),
+        _ => accent,
+      };
+  Color get brandFg => switch (spec.id) {
+        'pipog' => const Color(0xFF0D0D0D),
+        'neubrutalism' => const Color(0xFF000000),
+        'organic' => const Color(0xFFFFFFFF),
+        _ => Color(spec.accentContrast),
+      };
 
   /// 次级胶囊（思考档位 / 上下文 / 金额 / 条数）底色。
   /// 其余主题 = 强调色淡底（`accentSoft`，21 稿 `#F6E9E2` 命中）；
@@ -205,6 +220,11 @@ class PiTokens extends ThemeExtension<PiTokens> {
           bottom: BorderSide(color: border),
         );
   List<BoxShadow> get listActiveShadow => dark ? const <BoxShadow>[] : shadow;
+
+  /// A13 按稿补绘（2026-10-10）：18 极光的「发光」是该套主题的**签名特征**（稿里卡面/主键外都有青晕），
+  /// 因此它**在深色下也必须保留阴影**，且**选中卡也要发晕**（稿里带强调条的卡同样有晕）。
+  /// 其余 21 套不受影响（本开关只对 aurora 为 true）。
+  bool get glowCards => spec.id == 'aurora';
 
   /// 搜索框等扁平输入容器的底色/阴影。
   /// 稿 10 套审计（`*_tablet_wide_4pane.png` 会话栏搜索框）：**8 套 = `card`（Δ0）**、
