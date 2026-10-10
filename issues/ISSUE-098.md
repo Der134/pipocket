@@ -59,3 +59,11 @@
 - `ISSUE-056.md`（扩展链 origin、0.87.1 jiti 保留记录）、`ISSUE-065.md`（手机侧清除语义复测被本 issue 阻塞）、
   `ISSUE-079.md`（1.0.4 资产换代）；
 - TODO B8 残余、A11 残余（v1.2.14→ 累积改动复测点）。
+
+## 7【阻塞面补充（2026-10-11，团队协作侦察）】
+
+- 任何第三方扩展包都被本 issue 阻塞 ⇒ 包括用户级热门包 **`pi-subagents`（v0.77.0，团队协作）**：
+  本机 RPC 实测其 `get_commands` 注册 19 条命令（17 条 subagent）、`/subagents-doctor` 零模型调用可执行；
+  但 App 的 assetVersion 7 上只要登记扩展就会崩溃循环（本 issue §1/§5）。
+- 修好本 issue 是「团队协作可行性」L1（同进程前台子代理）的**硬前置**；详见
+  [RESEARCH.md](../../RESEARCH.md) **R18** 与 `_scratch/pi-subagents-recon-2026-10-11/README.md`。
