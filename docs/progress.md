@@ -3203,3 +3203,33 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - **闸门**：`dart analyze` 0 / 逻辑测试 **35/35** / 单包构建 `√ Built 68.9MB` / 产物双读 + zip + 镜像一致 / 装机 **1.2.17**。
 - **残余**：`httpIdleTimeoutMs` 超时样本（两次定位失败，第二次误触桌面图标已恢复）；steer/followUp 抽样；中止正文「已中断」标记未定。
 - 证据：`_scratch/paid-batch-a-2026-10-10/README.md` §9；交付记录 `releases/VERSIONS-v1.2.17.md`。
+
+
+---
+
+## phase-136（2026-10-10）— ISSUE-094 修复：冷启动后「导出 HTML」报 `Bad state: 当前没有会话文件`（v1.2.18 / 207）
+
+- **发现（批次 D 真机 A/B，v1.2.17）**：A 冷启动直点引擎栏导出 ⇒ `导出失败：Bad state: 当前没有会话文件`（会话列表也无「当前会话」高亮）；
+  B 先切一次会话再导出 ⇒ `已导出 …/pihome/exports/<id>.html` ✓ ⇒ 判据 = `currentSessionFile` 只有 switch/new 会写（`session_manager.dart:155,192,201`）⇒ **冷启动后无人写**。
+- **修复**：`session_manager` 新增公开 `syncSessionFile()` + `applyState(data)`（用已有回执、**非空才写**）；
+  `chat_page._refreshState()` 调 `applyState(data)`（**零额外 RPC**）；`ui/engine_page.refresh()` 调 `syncSessionFile()`；
+  新增 `session_file_sync_test.dart`（9 条接线契约）⇒ 逻辑测试 **36/36**。
+- **真机（FACT，v1.2.18）**：冷启动直点导出 ⇒ 错误从 App 侧 `Bad state:` 变为引擎侧 `Nothing to export yet…`（说明 `sessionFile` 已有值、请求真的发出）；
+  冷启动 → 发一条消息 → **不切会话**导出 ⇒ `已导出 …2026-10-10T05-21-45-119Z_01a12442….html` ✓。
+- 闸门：analyze 0 / 测试 36/36 / 单包构建 68.9MB / 产物三处一致 / 装机 1.2.18。证据 `_scratch/paid-batch-a-2026-10-10/README.md` §10.1。
+
+---
+
+## phase-137（2026-10-10）— ISSUE-095 修复：重命名会话在 UI 上完全不可见（v1.2.19 / 208）
+
+- **发现（批次 D「重命名/克隆/分叉逐项」，v1.2.17）**：重命名对话框**字段回读证明输入生效**（清空→空、输入→`PD-RENAMED3`），
+  但点确认后卡片标题不变。根因（代码 + engine bundle 对读）：`listSessions()` 的 title **只取首条用户消息**（`session_manager.dart:86-110`），
+  聊天页 `_sessionTitle` 同样（`chat_page.dart:153-162`）；而 pi 的 `set_session_name` → `appendSessionInfo(name)` **真的落盘**
+  （`{"type":"session_info",…,"name"}`，`getSessionName()` 从后往前取最后一条），`get_state` **本来就回 `sessionName`** —— App 全都没用。
+- **修复**：`session_files.dart` 新增纯函数 `sessionNameFromLines` / `sessionNameFromTail`（**最后一条非空**、坏行跳过、截断首行丢弃）；
+  `listSessions()` 头部顺带收集 + **扫不到只读尾部 16KB**（不整份读），`title` = **名字优先**，结果加 `name`；
+  `chat_page` 新增 `_sessionName`（来自 `get_state`）、`_sessionTitle` 名字优先、重命名成功后**立刻 `_refreshState()`**；
+  新增 `session_name_test.dart`（14 条）⇒ 逻辑测试 **37/37**。
+- **真机（FACT，v1.2.19）**：① 上一轮改的名字 `PD-RENAMED3` 在新版**列表**立刻可见（旧版恒显示首条消息）；
+  ② 打开该会话，**聊天页顶栏** = `PD-RENAMED3` ✓ ⇒ 反证 **rename RPC 一直是成功的**，缺的只是 UI 显示。
+- 闸门：analyze 0 / 测试 37/37 / 单包构建 68.9MB / 产物三处一致 / 装机 1.2.19。证据 `_scratch/paid-batch-a-2026-10-10/README.md` §10.2。

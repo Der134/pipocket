@@ -185,6 +185,40 @@ SessionTreeSummary? summarizeSessionTree(Object? data) {
   );
 }
 
+/// 会话名（ISSUE-095）：pi 的 `set_session_name` 会往会话文件里**追加**一条
+/// `{"type":"session_info","id","parentId","timestamp","name"}`；pi 自己的 `getSessionName()`
+/// 是**从后往前找最后一条**（`core/session-manager.js`），这里同口径。
+///
+/// 返回最后一条非空 `name`（已 trim）；没有 ⇒ null。
+String? sessionNameFromLines(Iterable<String> lines) {
+  String? found;
+  for (final line in lines) {
+    if (!line.contains('"session_info"')) continue;
+    try {
+      final j = jsonDecode(line);
+      if (j is Map && j['type'] == 'session_info') {
+        final n = (j['name'] as String?)?.trim();
+        if (n != null && n.isNotEmpty) found = n; // 不看 early-return：**后写的覆盖先写的**
+      }
+    } catch (_) {
+      // 坏行跳过：会话文件尾部可能有半行（并发写）
+    }
+  }
+  return found;
+}
+
+/// 从文件**尾部文本块**里取会话名（ISSUE-095）——列表页只读 tail 时用。
+///
+/// 首行可能是被截断的半行 ⇒ 只有在**不是**以 `{` 开头时才丢弃。
+String? sessionNameFromTail(String tail) {
+  if (tail.isEmpty) return null;
+  var lines = tail.split('\n');
+  if (lines.isNotEmpty && lines.first.trim().isNotEmpty && !lines.first.trimLeft().startsWith('{')) {
+    lines = lines.sublist(1);
+  }
+  return sessionNameFromLines(lines);
+}
+
 /// `/tree` 的展示文案（纯函数，便于断言）。
 String sessionTreeText(SessionTreeSummary s) {
   final b = StringBuffer('会话树概览（只读，零模型调用）：\n');

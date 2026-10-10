@@ -65,7 +65,7 @@ class SessionManager {
     for (final f in files) {
       try {
         final st = f.statSync();
-        String? id, cwd, title;
+        String? id, cwd, title, name;
         var lineNo = 0;
         // 逐行扫描会话文件头部，提取会话 ID 和首个用户消息作为标题
         await for (final line in f
@@ -82,6 +82,11 @@ class SessionManager {
           if (j['type'] == 'session') {
             id = j['id'] as String?;
             cwd = j['cwd'] as String?;
+          }
+          if (j['type'] == 'session_info') {
+            // ISSUE-095：名字可能就在头部（新建会话后立刻重命名的情形）
+            final n = (j['name'] as String?)?.trim();
+            if (n != null && n.isNotEmpty) name = n;
           }
           if (title == null && j['type'] == 'message') {
             // 会话文件里消息体嵌套在 message 键下（ISSUE-006 实测格式）
@@ -102,12 +107,36 @@ class SessionManager {
           }
           if (id != null && title != null) break;
         }
+        // ISSUE-095：头部 60 行没有 `session_info` 时读**尾部**（pi 把重命名条目追加在末尾）。
+        // 只读最后 16KB，避免把数 MB 会话整份读进来（ISSUE-040 同一取舍）。
+        if (name == null) {
+          RandomAccessFile? raf;
+          try {
+            raf = f.openSync();
+            final len = raf.lengthSync();
+            const tailBytes = 16 * 1024;
+            final start = len > tailBytes ? len - tailBytes : 0;
+            raf.setPositionSync(start);
+            name = sessionNameFromTail(
+                utf8.decode(raf.readSync(len - start), allowMalformed: true));
+          } catch (_) {
+            // 读尾失败不影响既有标题口径
+          } finally {
+            try {
+              raf?.closeSync();
+            } catch (_) {}
+          }
+        }
         out.add({
           'file': f.path,
           'id': id ?? f.uri.pathSegments.last,
-          'title': (title ?? '（无文本消息）')
+          // ISSUE-095：重命名（`set_session_name`）在 pi 侧生效，但标题只取首条用户消息 ⇒
+          // 用户「重命名后完全看不出变化」。名字优先：先看头部扫到的 `session_info`，
+          // 没有再读文件**尾部**（pi 把名字追加在末尾；`getSessionName()` 也是取最后一条）。
+          'title': (name ?? title ?? '（无文本消息）')
               .replaceAll(RegExp(r'\s+'), ' ')
               .trim(),
+          'name': name,
           'cwd': cwd ?? '',
           'mtime': st.modified,
         });
@@ -200,6 +229,22 @@ class SessionManager {
           timeout: const Duration(seconds: 8));
       currentSessionFile = st['data']?['sessionFile'] as String?;
     } catch (_) {}
+  }
+
+  /// 主动同步一次当前会话文件路径（ISSUE-094）。
+  ///
+  /// 冷启动后**没有任何人写 `currentSessionFile`**（只有 switch/new/fork 会写）⇒
+  /// 引擎栏「导出 HTML」抛 `Bad state: 当前没有会话文件`、会话列表也失去「当前会话」高亮。
+  /// 供不自己读 `get_state` 的页面（引擎页）在刷新时补齐。
+  Future<void> syncSessionFile() => _syncSessionFile();
+
+  /// 用**已有**的 `get_state` 回执同步当前会话文件路径（ISSUE-094，省一次 RPC）。
+  ///
+  /// 只在不为空时写入：`sessionFile` 缺失时不覆盖既有值（真正的「无会话」清空由
+  /// [switchSession] / [newSession] 里的 `_syncSessionFile()` 负责，语义不变）。
+  void applyState(Map<String, dynamic>? data) {
+    final f = data?['sessionFile'] as String?;
+    if (f != null && f.isNotEmpty) currentSessionFile = f;
   }
 
   /// 重命名会话：切换过去 + set_session_name，随后切回原会话。

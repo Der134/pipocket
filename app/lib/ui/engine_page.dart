@@ -186,6 +186,11 @@ class EngineViewModel extends ChangeNotifier {
       hasAllFilesAccess = await _ws.hasAllFilesAccess();
     } catch (_) {}
     await refreshWorkspace();
+    // ISSUE-094：本页「导出 HTML」读 `_sess.currentSessionFile`，而冷启动后无人写入它
+    // （只有 switch/new/fork 会写）⇒ 用户一进引擎页就点导出会得到 `Bad state: 当前没有会话文件`。
+    try {
+      await _sess.syncSessionFile();
+    } catch (_) {}
     try {
       final s = await SettingsManager.instance.readSettings();
       httpIdleTimeoutMs = (s['httpIdleTimeoutMs'] as num?)?.toInt();

@@ -128,6 +128,8 @@ class _ChatPageState extends State<ChatPage>
   String _modelId = '…';
   String _modelProvider = '';
   String _thinking = '…';
+  /// 会话名（ISSUE-095：`get_state.sessionName`；重命名后顶栏/列表立刻反映）
+  String _sessionName = '';
   List<Map<String, dynamic>> _models = const [];
   String _sessionId = '';
 
@@ -150,8 +152,9 @@ class _ChatPageState extends State<ChatPage>
   /// `/` 命令补全条键盘选中项（-1 = 无）。
   int _cmdIndex = -1;
 
-  /// 会话标题（取首条用户消息），顶栏显示用。
+  /// 会话标题（ISSUE-095：重命名后的 `sessionName` 优先，其次首条用户消息），顶栏显示用。
   String get _sessionTitle {
+    if (_sessionName.isNotEmpty) return _sessionName;
     for (final m in _items) {
       if (m.role == 'user' && m.blocks.isNotEmpty) {
         final s = m.blocks.first.text.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -409,6 +412,9 @@ class _ChatPageState extends State<ChatPage>
     try {
       final st = await _svc.rpc({'type': 'get_state'}, timeout: const Duration(seconds: 8));
       final data = st['data'] as Map<String, dynamic>? ?? {};
+      // ISSUE-094：冷启动后 `currentSessionFile` 无人写入 ⇒ 引擎栏「导出 HTML」报
+      // `Bad state: 当前没有会话文件`、会话列表也没有「当前会话」高亮。这里用**已有**回执补齐（零额外 RPC）。
+      _sess.applyState(data);
       final rawModel = (data['model']?['id'] ?? '—') as String;
       final isUnknown = rawModel.isEmpty || rawModel == 'unknown' || rawModel == '—';
       setState(() {
@@ -417,6 +423,8 @@ class _ChatPageState extends State<ChatPage>
         _modelUnknown = isUnknown;
         _thinking = (data['thinkingLevel'] ?? '—') as String;
         _sessionId = (data['sessionId'] ?? '') as String;
+        // ISSUE-095：pi 的 get_state 本来就回 `sessionName`，之前完全没用 ⇒ 重命名无可见效果
+        _sessionName = ((data['sessionName'] as String?) ?? '').trim();
         // ISSUE-024：模型列表必须随引擎重启失效。可用模型由「当前已配凭证的
         // 供应商」决定，用户在引擎页新增/更换供应商并重启引擎后，旧缓存会让
         // 新供应商的模型根本不出现在列表里 —— 看起来就像「录了 key 没用」。
@@ -1371,6 +1379,8 @@ class _ChatPageState extends State<ChatPage>
         if (name == null || name.isEmpty) return;
         try {
           await _sess.renameCurrent(name);
+          // ISSUE-095：立刻回读 get_state 的 sessionName，顶栏当场改名（否则看起来「没反应」）
+          if (mounted) await _refreshState();
           _toast('已重命名');
         } catch (e) {
           _toast('失败: $e');
