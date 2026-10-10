@@ -260,6 +260,14 @@ fi
       Directory(_home!).createSync(recursive: true);
       await EngineSetup.ensureLibs(); // bash 链新增库也在此补齐（幂等）
       await _ensureShellPath(nativeDir);
+      // ISSUE-097（2026-10-10 B14 取证发现）：`npm` 目录**丢失不会自愈** ——
+      // `extractNpm()` 只在「安装引擎资产」时被调，而 `extractPi()` 只由用户点按钮触发
+      // ⇒ 已 marker 命中的机子上，被清掉/丢掉的 `<support>/npm` 永远不回来：
+      // 引擎照常启动、`npm:` 装包能力静默消失、UI 也无提示。
+      // 这里在启动前补一次**幂等**调用：入口存在时它只做一次 existsSync（廉价），缺失才解压。
+      try {
+        await EngineSetup.extractNpm();
+      } catch (_) {}
       await _injectNpmCommand(nativeDir); // O8：与 shellPath 同一时机（引擎启动前）
       final bashEnv = _writeBashEnv(support.path);
       // ISSUE-013：App 侧引擎启动参数（设置页「启动参数」类，重启引擎生效）
@@ -518,13 +526,25 @@ fi
   /// 那只会把 ENOENT 从 "npm" 换成另一个更难读的 ENOENT。
   Future<void> _injectNpmCommand(String nativeDir) async {
     final cli = (await EngineSetup.npmCli()).path;
-    if (!File(cli).existsSync()) return;
     final f = File('$_home/settings.json');
     Map<String, dynamic> conf = {};
     if (f.existsSync()) {
       try {
         conf = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
       } catch (_) {}
+    }
+    // ISSUE-096（2026-10-10 B14 真机取证发现）：npm 入口不在（漏打 npm.tgz / npm 目录被清）时，
+    // 原实现**直接 return**，于是 `settings.json` 里会留下一条指向**不存在文件**的陈旧 `npmCommand`
+    // ⇒ pi 的 `npm:` 会 spawn 一个不存在的路径，而不是文档承诺的 `spawn npm ENOENT`（B14 §降级不变量）。
+    // 修法：只清「**本 App 自己写过的**那一项」（末项以 npm-cli.js 结尾），用户自定义的命令不动。
+    if (!File(cli).existsSync()) {
+      final cur0 = conf['npmCommand'];
+      final ours0 = cur0 is List && cur0.isNotEmpty && '${cur0.last}'.endsWith('npm-cli.js');
+      if (ours0) {
+        conf.remove('npmCommand');
+        await f.writeAsString(jsonEncode(conf), flush: true);
+      }
+      return;
     }
     final cur = conf['npmCommand'];
     if (cur is List && cur.isNotEmpty && !'${cur.last}'.endsWith('npm-cli.js')) {

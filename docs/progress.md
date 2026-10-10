@@ -3269,3 +3269,25 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   ③ `input text` 空格在部分布局会截断（三条失败探针标题只剩 `reply`）。
 - 闸门：analyze 0 / 逻辑测试 **39/39** / 单包构建 `√ Built 69.0MB` / 两版产物双读 + zip + 镜像一致 / 装机 **1.2.21 → 1.2.22**。
 - 证据：`_scratch/paid-batch-a-2026-10-10/README.md` §15；交付记录 `releases/VERSIONS-v1.2.22.md`（含 1.2.21 中间版登记）。
+
+
+---
+
+## phase-140（2026-10-10）— B14 降级取证 + B5/B6 设备级取证（debug+release 签名试验包）→ ISSUE-096（v1.2.23/212）、ISSUE-097（v1.2.24/213）
+
+- **用户指令**：「先把平板继续做完」⇒ 接手 B5/B6/B14 与相关缺陷。
+- **使能件（方法学）**：造 **debug 但用 release 密钥签名**的试验包（仅镜像里把 `buildTypes.debug.signingConfig` 指向 release）
+  ⇒ 可 `install -r` **保数据**覆盖官方包 + 可 `run-as` 读私有目录。试验包**不入 `releases/`**。
+- **B5（FACT）**：`engine_active` marker 时机 —— 启动写入 ISO 时间戳；**用户点「停止引擎」⇒ marker 被删除**；
+  再启动 ⇒ 重写新时间戳；**杀引擎 + force-stop + 重开（未点启动）⇒ 引擎 pid 自动出现**（`autoResumeIfNeeded()` 生效）。
+- **B6（FACT）**：`run-as kill -9 <引擎 pid>` ⇒ +2s 进程消失、**+8s 新 pid**（退避 1s/2s/4s）、引擎卡 **`已自愈 1 次`**（0→1）、marker 保留。
+- **B14（FACT）**：删 `<support>/npm` + 空 `npm.tgz` 试验包 ⇒ **引擎可启动**（pid 7806）+ `settings.json` 前后 **sha256 逐字节相同**
+  ⇒ 本次启动**未注入/未改动 `npmCommand`**（两项验收达成）。B14 原始形态（漏打 npm.tgz 的**新装机**）为免清用户数据未复现，已如实登记。
+- **ISSUE-096（发现并修，v1.2.23/212）**：入口缺失时旧实现**直接 return** ⇒ 留下**指向不存在文件**的陈旧 `npmCommand`
+  （pi 会 spawn 悬空路径，而非承诺的 `spawn npm ENOENT`）。修法：只清「本 App 写过的那条」。
+  真机：`npmCommand` 由路径变 **None**、`npm-cli.js` 仍缺失、引擎照常启动（pid 8829）。
+- **ISSUE-097（发现并修，v1.2.24/213）**：`extractNpm()` 只在 `extractPi()`（用户点「安装引擎资产」）里跑
+  ⇒ 已装机后 `<support>/npm` 丢失**永不自愈**（引擎照跑、npm 静默失效、UI 无提示）。修法：`start()` 在 `_injectNpmCommand` **前**
+  补一次幂等 `extractNpm()`。真机：`npm 命令（npmCommand）` 从「默认」恢复为 `…/npm/bin/npm-cli.js` 路径。
+- 闸门：analyze 0 / 逻辑测试 **40/40**（+`npm_degrade_test` 12 条）/ 单包构建 69.0MB / 两版产物双读 + zip + 镜像 +
+  v1.2.24 **设备拉回同哈希** / 装机 1.2.23 → 1.2.24。证据 `_scratch/paid-batch-a-2026-10-10/README.md` §16。
