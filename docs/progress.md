@@ -3420,3 +3420,29 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - **闸门**：analyze 0 / 逻辑测试 **46/46**（+`compact_stop_test` 12 断言）/ 单包构建 / 产物双读 + zip + 镜像一致 /
   三处同哈希 `7CA6D310…F57EB200`（72,330,910 B）/ 装机 1.2.36；设备还原（5 条会话、代理/超时/主题/旋转复原）。
 - **残余**：真实 provider 压缩未复跑；「上下文未改动」未做字节级 diff；手机侧未复装。
+
+---
+
+## phase-149（2026-10-11）— 手机侧 TODO 收尾轮（**无版本变更**；手机 = v1.2.36 / 225）
+
+- **触发**：用户「完成所有手机端 TODO list」；手机 `3B1647011PA00000` 接入（PMA110 / Android 16 / 1440×3168）。
+- **前置复核（FACT）**：手机已运行 v1.2.36/225；`releases` / 设备拉回 `device_base.apk` / 构建镜像 **三处同哈希**
+  `7CA6D310…F57EB200`（72,330,910 B）。手机 `screencap` = **sRGB**（PNG `srgb` 标记 + 两锚点 `#1E56D0`/`#D4AF37` Δ0）
+  ⇒ 手机比色走「稿直读 + 真机直读」，**不套平板 P3→sRGB**（本轮独立复核，LESSONS L58）。
+- **完成（FACT）**：
+  ① A11 残余：5 页冒烟（非白 0.1773–0.3483）+ about 卡 `PiPocket v1.2.36 (225)`；
+  ② **A13③**：7 视图 × 22 套 = **154 张** + `COMPARE.md` 154 行；正确管线身份复核 **22/22 canvas Δ0**（17 pane Δ4）；
+     渐变套（03 glass 38.6% / 17 vaporwave 56% / 18 aurora 85.5% / 20 skeuo 87.8%）低覆盖定性为表现层差异；
+  ③ A17：hub `MCP 服务器管理` + `添加 Server` 对稿一致；
+  ④ B7：判据①②③ PASS；④ 横屏团队面板不渲染自检行（6 dump + 5 次面板内滚动）⇒ ISSUE-072 手机横屏残余 N/A；
+  ⑤ §7：F1/F3/F4/F5/F6 逐项取证 + A9 过滤开关（`当前工作区 8/8`）+ B16 诊断开关（`false→true→false`）；
+      `/import` 跨工作区同步复现 ISSUE-092；F5 图片渲染 `image/png`；
+  ⑥ B8：ISSUE-066 helper 逐字 **PASS**；ISSUE-065 清除语义阻塞于新立项 **ISSUE-098**；
+  ⑦ A8：手机 E2E **明确放弃自动化**（入口仅未授权时渲染；`appops set`/`pm revoke` 均 SecurityException；系统选择器不可自动化）；
+  ⑧ 设备还原：主题 21（canvas Δ0）/ 工作区 `pi agent/workspace` / 扩展 0 项 / 代理空 / 探针会话与夹具已删 / 旋转息屏复原。
+- **新立项（FACT）**：**ISSUE-098** —— `pi-apk/package.json` 声明 `jiti@2.7.0` 但 `pi.tgz`/`npm.tgz` 未打包；
+  pi 1.0.4 扩展 loader（`jiti-loader.js: export { createJiti } from "jiti"`）在 **.ts/.js 都**报 `Cannot find module 'jiti'`
+  ⇒ 引擎崩溃循环（自愈 3 次后判异常）；移除扩展登记可恢复（实测）。
+- **证据**：`_scratch/phone-closeout-2026-10-10/README.md`（总报告 §0–§12）、`COMPARE.md`、`IDENTITY-RECHECK.md`、
+  `diag/`、`jiti-probe/`、`spots1.txt`、`spots2.txt`、`f6b.txt`、`restore.txt`、`tools/*.py`、acceptance §55。
+- **残余（UNKNOWN）**：手机侧 B4/093/094/095/096/097/A3 停止键未逐项重跑；A8 进度弹窗截图（人工）；ISSUE-098 未修。

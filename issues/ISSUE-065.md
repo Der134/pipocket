@@ -82,3 +82,14 @@
 - `issues/ISSUE-056.md`（phase-59 原记录与更正、phase-79 逐项补验）
 - `docs/progress.md` phase-79 段、phase-81 段（M5）
 - ISSUE-059 #4（引擎停止清空落点不发流事件）；ISSUE-064（同族：重写/重建丢状态与回显）
+
+## 手机侧残余更新（2026-10-11，v1.2.36 真机复测尝试）
+
+- **ISSUE-066 helper 项已顺手复验 = PASS**（安装对话框 helper 不含 `npm:@foo/bar`；原文 `b8.txt`）。
+- **本 issue 的「清除语义 + 停引擎清空落点」手机侧复测 = 阻塞（新立项 [ISSUE-098](ISSUE-098.md)）**：
+  在 assetVersion 7（pi 1.0.4）上，登记 `fixtures/uidemo2.ts` 后引擎即崩溃循环
+  （stderr `Failed to load extension … Cannot find module 'jiti'`，`jiti-static-loader`）；换纯 `.js` 夹具同样失败
+  （同一 loader）⇒ 任何扩展都无法加载，夹具路径不可达。移除两处扩展登记后手动启动恢复「引擎运行中（已自愈 0 次）」。
+- 因此上文「手机侧清除语义与停引擎清空落点未单独复拍」的**状态不变**（仍只有平板证据），并首次给出**明确阻塞原因**；
+  ISSUE-098 修复后按本文件「手机复验（phase-81）」同法补做即可（零 token）。
+- 证据：`_scratch/phone-closeout-2026-10-10/README.md` §6、`diag/`、`jiti-probe/`。

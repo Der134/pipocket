@@ -177,3 +177,14 @@
   `app/lib/main.dart:134-142`、`app/lib/ui/panes.dart:30`、`app/lib/ui/engine_page.dart:28-29/92/106/134-143/259-272`
 - 证据：`_scratch/tb81/evidence2/f12_chat_statsbar_after_fail.xml`、`f21_chat_statsbar_after_success.xml`、
   `_scratch/tb81/evidence2/TASK6_REPORT.md` §6(a)；**修复复验** `_scratch/tb81/f3-verify/TASK26B_REPORT.md`
+
+## 手机横屏残余更新（2026-10-11，v1.2.36 真机）
+
+- 原未验证项 =「手机横屏（`phoneLandscape`）是否仍隐藏」；其历史展示面（聊天页统计条）已由 **ISSUE-090**（v1.2.12）
+  改为**会话统计条**（实测随会话实时更新，本轮 B7 中逐字 `1 轮 · 1 步 · — / 0 tok · —`，非自检回执）。
+- 自检回执当前唯一消费面 = **团队面板「自检与安全探针」行**（`chat_page.dart` 唯一消费点）：
+  - 竖屏可读且失败回执正确（B7 判据③ PASS）；
+  - **横屏面板不渲染该行**：6 次 dump + 5 次面板内滚动，内容恒为 `Dismiss`/团队标题/2 张成员卡
+    （`_scratch/phone-closeout-2026-10-10/b7l2_sheet0..5.xml`）⇒ 该面在横屏不存在，**残余判 N/A（有证据）**；
+  - 横屏同源可见面 = 引擎页 hero（B7 判据②：失败文案跨旋转保留）。
+- 结论：**ISSUE-072 的手机横屏残余在当前版本已无对应展示面**，不再挂账；证据见 `b7_land2.txt` 与总报告 §5。
