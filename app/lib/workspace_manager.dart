@@ -56,6 +56,26 @@ class WorkspaceManager {
   /// 原生侧 `MainActivity` 用同一套 `pendingXxxResult` + `onActivityResult` 模式）。
   static const _picker = MethodChannel('pipocket/picker');
 
+  /// A8 残余（2026-10-10）：导入进度回调（原生 `invokeMethod("importProgress", {copied})` 回推）。
+  /// UI 侧设置该回调即显示进度；不设置则完全不影响既有行为。
+  static void Function(int copied)? onImportProgress;
+
+  static bool _progressHooked = false;
+
+  /// 装上进度回推处理器（只装一次；幂等）。
+  static void _ensureProgressHook() {
+    if (_progressHooked) return;
+    _progressHooked = true;
+    _picker.setMethodCallHandler((call) async {
+      if (call.method == 'importProgress') {
+        final args = call.arguments;
+        final n = args is Map ? args['copied'] : null;
+        if (n is int) onImportProgress?.call(n);
+      }
+      return null;
+    });
+  }
+
   /// **SAF 选目录 → 原生递归拷贝进 App 专属目录**，返回可直接交给引擎的真实路径。
   ///
   /// 语义（必须向用户明示）：**一次性拷贝、不与源目录同步**；重复导入同一目录名＝整目录替换。
@@ -63,6 +83,7 @@ class WorkspaceManager {
   /// 用户取消 / ROM 不支持 / 拷贝失败 ⇒ 返回 null（调用方按取消处理，不报错）。
   Future<String?> importDirectoryViaSaf() async {
     try {
+      _ensureProgressHook();
       final p = await _picker.invokeMethod<String>('pickDirectoryAndImport');
       if (p == null || p.isEmpty) return null;
       return p;

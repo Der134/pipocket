@@ -45,12 +45,18 @@ class MainActivity : FlutterActivity() {
 
     /** A8 方案 B（2026-10-10）：SAF 选目录导入的待回执。 */
     private var pendingDirImportResult: MethodChannel.Result? = null
+
+    /** A8 残余（2026-10-10）：导入**进度回推**用的通道引用（同一 `pipocket/picker` 通道，双向使用）。 */
+    private var pickerChannelRef: MethodChannel? = null
     companion object {
         private const val REQ_PICK_FILE = 4101
         private const val REQ_PICK_TREE = 4102
 
         /** 导入文件数上限：防超大目录把线程/磁盘拖死（超出即截断）。 */
         private const val IMPORT_MAX_FILES = 5000
+
+        /** 进度回推节流：每拷贝这么多文件回推一次（避免高频跨线程调用）。 */
+        private const val IMPORT_PROGRESS_EVERY = 25
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -127,7 +133,10 @@ class MainActivity : FlutterActivity() {
 
         // Channel 4：SAF 选文件（ISSUE-028 附件）
         // 不引入 file_picker 插件，保持"自写 MethodChannel"的项目风格。
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pickerChannel)
+        // A8 残余（2026-10-10）：同一通道**双向使用** —— 导入进度由原生 `invokeMethod("importProgress", n)` 回推。
+        val picker = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pickerChannel)
+        pickerChannelRef = picker
+        picker
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "pickFile" -> {
@@ -281,6 +290,13 @@ class MainActivity : FlutterActivity() {
                             File(dest, nm).outputStream().use { input.copyTo(it) }
                         }
                         remaining[0]--
+                        // A8 残余（2026-10-10）：进度回推（在 UI 线程调用，节流 IMPORT_PROGRESS_EVERY）。
+                        val done = IMPORT_MAX_FILES - remaining[0]
+                        if (done % IMPORT_PROGRESS_EVERY == 0) {
+                            runOnUiThread {
+                                pickerChannelRef?.invokeMethod("importProgress", mapOf("copied" to done))
+                            }
+                        }
                     } catch (_: Exception) {
                         // 单个文件读失败（权限/损坏）跳过，不中断
                     }
