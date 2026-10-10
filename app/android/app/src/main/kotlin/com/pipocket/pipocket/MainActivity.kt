@@ -159,6 +159,10 @@ class MainActivity : FlutterActivity() {
                     "pickDirectoryAndImport" -> {
                         pendingDirImportResult = result
                         try {
+                            // 2026-10-10 实验结论（已回退）：曾试 `EXTRA_INITIAL_URI`（root URI 与文档 URI `primary:`
+                            // 都试过）想让选择器"起点确定"，但本机 MIUI 的 DocumentsUI **不理会该 extra** ——
+                            // 两种情况都停在同一处（根层级、按钮显示「无法使用此文件夹」）⇒ 无效果、无法验证，
+                            // 按"只留能追溯的改动"原则**回退**，不留投机代码。详见证据 §29 / LESSONS L55。
                             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
