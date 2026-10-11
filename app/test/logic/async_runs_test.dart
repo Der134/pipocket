@@ -82,9 +82,23 @@ void main() {
   final bad = parseAsyncRun(runId: 'r2', logText: _log, terminalText: _terminalUnknown)!;
   _check(bad.state == '已完成', 'log 有 Ended ⇒ 已完成（优先于 terminal）', bad.state);
   final unknownNoLog = parseAsyncRun(runId: 'r2b', terminalText: _terminalUnknown)!;
-  _check(unknownNoLog.state == '运行中', 'terminal unknown 且无 log ⇒ 运行中', unknownNoLog.state);
+  _check(unknownNoLog.state == '状态未知', 'terminal unknown 且无 log ⇒ 状态未知', unknownNoLog.state);
 
   // ④b observed + 非零退出码 ⇒ 异常
+  // ④d pending ⇒ 启动中；超过阈值 ⇒ 已失效；unknown ⇒ 状态未知（真机僵尸 run 修正）
+  final pend = parseAsyncRun(runId: 'r2e', terminalText: '{"state":"pending"}')!;
+  _check(pend.state == '启动中', 'pending ⇒ 启动中', pend.state);
+  _check(pend.live, '启动中也算 live（可能还活着，给停止/steer）');
+  final stale = parseAsyncRun(runId: 'r2f', terminalText: '{"state":"pending"}', ageSeconds: 3600)!;
+  _check(stale.state == '已失效', 'pending 超时 ⇒ 已失效', stale.state);
+  _check(!stale.live, '已失效不给停止/steer');
+  final unknown = parseAsyncRun(runId: 'r2g', terminalText: _terminalUnknown)!;
+  _check(unknown.state == '状态未知', 'unknown ⇒ 状态未知（不再冒充运行中）', unknown.state);
+  _check(!unknown.live, '状态未知不算 live');
+
+  // ④e unknown + 有 log 的 Ended ⇒ 仍按已完成（日志优先）
+  final unknownDone = parseAsyncRun(runId: 'r2h', logText: _log, terminalText: _terminalUnknown)!;
+  _check(unknownDone.state == '已完成', 'log Ended 优先于 terminal unknown', unknownDone.state);
   final crash = parseAsyncRun(
     runId: 'r2c',
     terminalText: '{"state":"observed","instances":[{"kind":"runner","exitCode":2}]}',
@@ -100,21 +114,23 @@ void main() {
 
   // ⑤ terminal 半写入（坏 JSON）⇒ 当作运行中（下一轮刷新给终态）
   final half = parseAsyncRun(runId: 'r3', terminalText: '{"version":1,"state":"obs')!;
-  _check(half.state == '运行中', '坏 JSON ⇒ 运行中', half.state);
+  _check(half.state == '状态未知', '坏 JSON ⇒ 状态未知', half.state);
 
   // ⑥ 只有 output 也能成行（日志缺失）
   final onlyOut = parseAsyncRun(runId: 'r4', outputText: _output)!;
   _check(onlyOut.task.startsWith('Read-only'), '仅 output：task 仍解析');
   _check(onlyOut.mode.isEmpty && onlyOut.duration.isEmpty, '仅 output：其余字段为空');
 
-  // ⑦ 排序：新的在前（running 的 Started 最新）
+  // ⑦ 排序：运行中置顶；其余按 started 倒序（running 的 Started 最新，但置顶规则优先）
   final sorted = sortAsyncRuns([done, running, bad]);
-  _check(sorted.first.started == running.started,
-      '排序按 started 倒序', sorted.map((r) => r.started).join(' | '));
+  _check(sorted.first.running, '运行中置顶', sorted.map((r) => r.state).join(' | '));
+  final sorted2 = sortAsyncRuns([done, bad]);
+  _check(sorted2.first.started == done.started && sorted2[1].started == bad.started,
+      '无运行时按 started 倒序', sorted2.map((r) => r.started).join(' | '));
 
   // ⑧ 汇总（done=已完成、unknownNoLog=运行中、bad=已完成 ⇒ 1 运行中 · 2 已完成）
   _check(asyncRunSummary(const []).contains('暂无'), '空汇总文案');
-  _check(asyncRunSummary([done, unknownNoLog, bad]) == '1 运行中 · 2 已完成',
+  _check(asyncRunSummary([done, unknownNoLog, bad]) == '2 已完成 · 1 状态未知',
       '汇总计数', asyncRunSummary([done, unknownNoLog, bad]));
 
   // ⑨ 输出超长截断

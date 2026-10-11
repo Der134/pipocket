@@ -1036,6 +1036,10 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 8 | 运行中 + 停止/steer 可达（v1.2.43 修正后） | ✅ `后台运行 · 1 运行中 · 4 已完成`；`steer 按钮=True → steer 已发送`；`停止按钮=True → 停止已点击`（截图 `92/93`） |
 | 9 | 状态判定修正 | ✅ 真机 bug：`process-terminal.json` 早期 `state:"unknown"` 曾被判「异常」⇒ 运行中行不可达；改为「日志有 Ended/Duration ⇒ 已完成；observed ⇒ 按 exitCode；其余 ⇒ 运行中」+ 25 断言 |
 | 10 | 闸门/产物 | ✅ `dart analyze` 0；逻辑测试 **48/48**；`164BE51F…D34F`（75,162,794 B）双读 + testzip 通过；平板 1.2.43/232 |
+| 11 | **停止效果（物证）** | ✅ 目标 `a670fb77`（任务 `sleep 300`）：面板顶部 `启动中`；点停止 @12:58:12 ⇒ **12.9s 结束**（自然 5m5s），`state=observed`、events 13→27 |
+| 12 | **steer 送达（物证）** | ✅ 目标 `09e40f5e`：steer @13:00:16 发 `STEER-TEST-9173` ⇒ 该 run **子会话 transcript 命中 2 次**、`events.jsonl` 命中 3 次 |
+| 13 | 僵尸 run 修正（v1.2.46） | ✅ `pending` ⇒ 启动中（>5min ⇒ 已失效）、`unknown` ⇒ 状态未知、仅「无 terminal 文件」算运行中；live 行置顶；停止/steer 只给 live 行（33 断言） |
+| 14 | 后台长任务能力 | ✅ 两个 `sleep 120` 委派各跑满 **2m5s** 并正常收尾 |
 
 > 证据：`_scratch/pi-subagents-async-2026-10-11/`（`probe_report.md`、`probe_report3.md`、`async_run.txt`、`final_verify.txt`、`stop_steer2.txt`、`diag_crash.txt`、`shots/70..93`）。
 > 交付记录 `pipocket/releases/VERSIONS-v1.2.43.md`。

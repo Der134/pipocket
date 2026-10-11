@@ -51,6 +51,9 @@ class AsyncRun {
 
   bool get running => state == '运行中';
 
+  /// 是否「可能还活着」——只有这类行才给停止/steer（僵尸 run 上点停止毫无作用，真机踩过）。
+  bool get live => state == '运行中' || state == '启动中';
+
   /// 列表标题：短 id + mode（`a1b3ef95 · single`）。
   String get title => '${shortId(runId)}${mode.isEmpty ? '' : ' · $mode'}';
 
@@ -73,11 +76,14 @@ String shortId(String runId) =>
 const int asyncOutputMaxChars = 6000;
 
 /// 从三个文件的原文解析一次运行；三者都拿不到 ⇒ null。
+///
+/// [ageSeconds] = 该 run 目录的年龄（秒），用于把长期停在「启动中」的僵尸 run 判为「已失效」。
 AsyncRun? parseAsyncRun({
   required String runId,
   String? logText,
   String? terminalText,
   String? outputText,
+  int? ageSeconds,
 }) {
   if ((logText ?? '').isEmpty &&
       (terminalText ?? '').isEmpty &&
@@ -88,7 +94,7 @@ AsyncRun? parseAsyncRun({
   final started = _field(logText, 'Started');
   final ended = _field(logText, 'Ended');
   final duration = _field(logText, 'Duration');
-  final state = _state(logText, terminalText);
+  final state = _state(logText, terminalText, ageSeconds: ageSeconds);
   final (task, output) = _taskAndOutput(outputText ?? '');
   return AsyncRun(
     runId: runId,
@@ -102,10 +108,15 @@ AsyncRun? parseAsyncRun({
   );
 }
 
-/// 按开始时间倒序（新的在前）；无时间的排最后仍保持稳定顺序。
+/// 排序：**运行中置顶**，其余按开始时间倒序（新的在前）；无时间的排最后。
+///
+/// 为什么运行中必须置顶（真机踩过）：运行中的 run 还没写 `subagent-log`（没有 Started），
+/// 若只按 started 排序它会被排到**列表末位**——面板是滚动列表，uiautomator 只暴露可视节点，
+/// 结果「运行中的行」连自动化都看不见，用户也要滚到底才能找到最该操作的那一行。
 List<AsyncRun> sortAsyncRuns(List<AsyncRun> runs) {
   final copy = [...runs];
   copy.sort((a, b) {
+    if (a.live != b.live) return a.live ? -1 : 1;
     final ka = a.started.isEmpty ? '' : a.started;
     final kb = b.started.isEmpty ? '' : b.started;
     return kb.compareTo(ka);
@@ -113,16 +124,17 @@ List<AsyncRun> sortAsyncRuns(List<AsyncRun> runs) {
   return copy;
 }
 
-/// 汇总文案：`2 运行中 · 5 已完成`。
+/// 汇总文案：`2 运行中 · 1 启动中 · 5 已完成 · 3 已失效`。
 String asyncRunSummary(List<AsyncRun> runs) {
   if (runs.isEmpty) return '暂无后台运行';
-  final running = runs.where((r) => r.state == '运行中').length;
-  final done = runs.where((r) => r.state == '已完成').length;
-  final bad = runs.where((r) => r.state == '异常').length;
+  int n(String s) => runs.where((r) => r.state == s).length;
   final parts = <String>[
-    if (running > 0) '$running 运行中',
-    if (done > 0) '$done 已完成',
-    if (bad > 0) '$bad 异常',
+    if (n('运行中') > 0) '${n('运行中')} 运行中',
+    if (n('启动中') > 0) '${n('启动中')} 启动中',
+    if (n('已完成') > 0) '${n('已完成')} 已完成',
+    if (n('异常') > 0) '${n('异常')} 异常',
+    if (n('已失效') > 0) '${n('已失效')} 已失效',
+    if (n('状态未知') > 0) '${n('状态未知')} 状态未知',
   ];
   return parts.isEmpty ? '暂无后台运行' : parts.join(' · ');
 }
@@ -138,17 +150,22 @@ String _field(String? text, String name) {
   return '';
 }
 
-/// 运行状态判定（2026-10-11 真机修正）。
+/// 运行状态判定（2026-10-11 真机修正 ×2）。
 ///
-/// 为什么不能只看 `process-terminal.json`（真机踩过）：该文件**在运行早期就会写出**
-/// `{"state":"unknown","reason":"runner-candidate-missing"}` 之类的中间态，若把 unknown 判成「异常」，
-/// 正在跑的后台运行就永远显示不出「运行中」行 ⇒ 停止/steer 按钮不可达（本轮真机实测）。
+/// 为什么不能只看 `process-terminal.json`（真机踩过两次）：
+/// ① 该文件**在运行早期就会写出** `{"state":"unknown","reason":"runner-candidate-missing"}`
+///    或 `{"state":"pending"}`——把它们一律判成「运行中」，会让**从未启动起来的僵尸 run**
+///    永久显示为「运行中」（真机：点击停止对它毫无作用，因为根本没有进程可停）；
+/// ② 反过来只凭它就判失败，又会让真正在跑的 run 显示成「异常」。
 ///
 /// 判据顺序：
-/// 1. `subagent-log-<id>.md` 有 `Ended:`/`Duration:` ⇒ **已完成**（扩展在收尾时写这份人类可读摘要）；
-/// 2. `process-terminal.json` = `observed` ⇒ 结束：`exitCode != 0` 记 **异常**，否则 **已完成**；
-/// 3. 其余（文件缺失、`unknown`、半写入 JSON）⇒ **运行中**（收尾后会自动转成终态）。
-String _state(String? logText, String? terminalText) {
+/// 1. `subagent-log-<id>.md` 有 `Ended:`/`Duration:` ⇒ **已完成**（扩展收尾才写这份摘要）；
+/// 2. 没有 terminal 文件 ⇒ **运行中**（运行器还没写终结标记）；
+/// 3. `observed` ⇒ `exitCode != 0` 记 **异常**，否则 **已完成**；
+/// 4. `pending` ⇒ **启动中**；超过 [staleAfterSeconds] 仍未前进 ⇒ **已失效**（僵尸）；
+/// 5. 其它（`unknown`/半写入）⇒ **状态未知**。
+String _state(String? logText, String? terminalText,
+    {int? ageSeconds, int staleAfterSeconds = 300}) {
   final ended = _field(logText, 'Ended');
   final duration = _field(logText, 'Duration');
   if (ended.isNotEmpty || duration.isNotEmpty) return '已完成';
@@ -166,12 +183,16 @@ String _state(String? logText, String? terminalText) {
         }
         return '已完成';
       }
-      return '运行中';
+      if (s == 'pending') {
+        if (ageSeconds != null && ageSeconds > staleAfterSeconds) return '已失效';
+        return '启动中';
+      }
+      return '状态未知';
     }
   } catch (_) {
-    return '运行中';
+    return '状态未知';
   }
-  return '运行中';
+  return '状态未知';
 }
 
 /// `output-0.log` ⇒（任务首行, 输出正文）。

@@ -1883,6 +1883,7 @@ class _ChatPageState extends State<ChatPage>
           if (id.startsWith('.')) continue; // .active-runs / .terminal-runs 是标记目录
           final run = parseAsyncRun(
             runId: id,
+            ageSeconds: _dirAgeSeconds(r),
             logText: read('${r.path}/subagent-log-$id.md'),
             terminalText: read('${r.path}/process-terminal.json'),
             outputText: read('${r.path}/output-0.log'),
@@ -1894,6 +1895,16 @@ class _ChatPageState extends State<ChatPage>
       return sorted.length > limit ? sorted.sublist(0, limit) : sorted;
     } catch (_) {
       return const [];
+    }
+  }
+
+  /// run 目录年龄（秒）——用于把长期停在「启动中」的僵尸 run 判为「已失效」。
+  int? _dirAgeSeconds(Directory dir) {
+    try {
+      final age = DateTime.now().difference(dir.statSync().modified).inSeconds;
+      return age < 0 ? 0 : age;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -2072,8 +2083,8 @@ class _ChatPageState extends State<ChatPage>
                 ...asyncRuns.map((r) => ListTile(
                       dense: true,
                       leading: Icon(
-                        r.running ? Icons.autorenew : Icons.task_alt,
-                        color: r.running ? t.accent : (r.state == '异常' ? t.errText : t.ok),
+                        r.live ? Icons.autorenew : Icons.task_alt,
+                        color: r.live ? t.accent : (r.state == '已完成' ? t.ok : t.errText),
                       ),
                       title: Text(r.title,
                           style: piText(t, size: 13.5, weight: FontWeight.w600, mono: true)),
@@ -2082,7 +2093,7 @@ class _ChatPageState extends State<ChatPage>
                           overflow: TextOverflow.ellipsis,
                           style: piText(t, size: 11.5, height: 1.35, color: t.text2)),
                       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (r.running) ...[
+                        if (r.live) ...[
                           TextButton(
                             onPressed: () async {
                               Navigator.pop(ctx2);
@@ -2130,8 +2141,8 @@ class _ChatPageState extends State<ChatPage>
                   '本会话花费 $_costText · 上下文 $ctx。'
                   '角色视图数据来自本机真实状态（模型 / 内置工具 / 上次自检）；'
                   '委派运行数据来自本会话的 subagent 工具卡。'
-                  '停止：面板里的「停止本轮生成」= 停止当前这轮（前台委派随之结束）。'
-                  '移动端只支持前台委派：异步/后台运行与 steer 不可用（steer 仅对异步运行有意义，D26 的 L3 不做项）。',
+                  '停止：面板里的「停止本轮生成」= 停止当前这轮；后台运行的行可用「停止 / steer」直接干预（扩展命令，零模型调用）。'
+                  '前台与后台（异步）委派都可用；steer 只对后台运行有意义。',
                   style: piText(t, size: 11.5, height: 1.5, color: t.text3),
                 ),
               ),
