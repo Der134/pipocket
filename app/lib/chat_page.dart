@@ -1935,7 +1935,8 @@ class _ChatPageState extends State<ChatPage>
                           overflow: TextOverflow.ellipsis,
                           style: piText(t, size: 11.5, height: 1.35, color: t.text2)),
                       trailing: Text(r.status,
-                          style: piText(t, size: 11.5, weight: FontWeight.w600, color: runColor(r))),
+                          style: piText(t, size: 11.5,
+                              weight: FontWeight.w600, color: runColor(r))),
                       onTap: r.hasOutput ? () => _showRunOutput(r) : null,
                     )),
               if (runs.isNotEmpty)
@@ -1944,6 +1945,30 @@ class _ChatPageState extends State<ChatPage>
                   child: Text('点一行查看该次委派的结果；结果原文也在聊天页的工具卡里。',
                       style: piText(t, size: 11.5, color: t.text3)),
                 ),
+              // 停止 = 复用既有 abort 链路。判据用页面 `_streaming`（本轮是否在跑），
+              // **不能**用工具卡的 `runningTool`：pi 的事件顺序是先 `message_end`（块重建、
+              // runningTool 归 false）再 `tool_execution_end` ⇒ 子代理执行期间卡片已非「运行中」
+              // （chat_reducer.dart:347-349 的既有结论）。用 runningTool 会让按钮不可达（本轮实测）。
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 2, 18, 8),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(_streaming ? '本轮进行中（可停止）' : '本轮已结束',
+                        style: piText(t, size: 12,
+                            weight: FontWeight.w600,
+                            color: _streaming ? t.accent : t.text3)),
+                  ),
+                  FilledButton.tonal(
+                    onPressed: _streaming
+                        ? () async {
+                            Navigator.pop(ctx2);
+                            await _stop();
+                          }
+                        : null,
+                    child: const Text('停止本轮生成'),
+                  ),
+                ]),
+              ),
               const Divider(height: 18),
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
@@ -1966,8 +1991,9 @@ class _ChatPageState extends State<ChatPage>
                 child: Text(
                   '本会话花费 $_costText · 上下文 $ctx。'
                   '角色视图数据来自本机真实状态（模型 / 内置工具 / 上次自检）；'
-                  '委派运行数据来自本会话的 subagent 工具卡。移动端只支持前台委派：'
-                  '运行随本轮结束，异步/后台与 steer 不可用（D26 的 L3 不做项）。',
+                  '委派运行数据来自本会话的 subagent 工具卡。'
+                  '停止：面板里的「停止本轮生成」= 停止当前这轮（前台委派随之结束）。'
+                  '移动端只支持前台委派：异步/后台运行与 steer 不可用（steer 仅对异步运行有意义，D26 的 L3 不做项）。',
                   style: piText(t, size: 11.5, height: 1.5, color: t.text3),
                 ),
               ),

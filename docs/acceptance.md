@@ -1002,7 +1002,7 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 > **残余（UNKNOWN）**：全局 spawn/fan-out 上限与 `toolActivation=eager` 无法从项目侧设置（私有 config）⇒ 依赖指令 + 成本护栏；
 > 多样本依从性未做（判据 = 重复 3 次均出现 `subagent` 卡）；手机侧项目文件待补推。
 
-## 59. 团队协作阶段 3：App 团队页（phase-153, 2026-10-11, **v1.2.39 / 228**）
+## 59. 团队协作阶段 3：App 团队页（phase-153, 2026-10-11, **v1.2.41 / 230**；v1.2.39/228 与 v1.2.40/229 为中间构建）
 
 | # | 判据 | 结果 |
 |---|---|---|
@@ -1013,9 +1013,11 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 5 | 团队页 · 成本 | ✅ 页脚 `本会话花费 $0.01 · 上下文 0%`（真实 `get_session_stats`） |
 | 6 | 角色视图未回归 | ✅ 保留 3 条真实状态（模型 / 内置工具 ×10 / 上次自检 1.7s） |
 | 7 | 真实委派（唯一计费步骤） | ✅ 工具卡 `subagent 执行成功`，入参 `{"agent":"scout","async":false}`，结果 `FX3-MARKER-ALPHA-7788`/`BETA-9900`，`$0.01 · 2 步 · 8.9k tok` |
-| 8 | 产物 | ✅ `7914E850…FD2F`（75,148,678 B）三处同哈希（镜像 = releases = 平板拉回）；`√ Built (71.7MB)`；平板 1.2.39/228 |
-| 9 | 设备还原 | ✅ 探针会话全删（含子会话）、`fx3/` 删除、工作区 = 用户文件 + 阶段 2 交付文件、IME 恢复 |
+| 8 | **停止（v1.2.41 修正后终验）** | ✅ 首形态（仅运行中行显示）真机**不可达**（`message_end` 先于 `tool_execution_end` 把 `runningTool` 归 false，`chat_reducer.dart:347-349`）⇒ 改判据为页面 `_streaming`：streaming 中开面板得 `本轮进行中` + 「停止本轮生成」可点 ⇒ 点击后 `停止后仍在 streaming = False`（工具卡转终态 `subagent 执行失败 ✗`） |
+| 9 | 产物 | ✅ `66288FC7…CE30`（75,149,118 B）三处同哈希（镜像 = releases = 平板拉回）；`√ Built (71.7MB)`；平板 1.2.41/230 |
+| 10 | 设备还原 | ✅ 探针会话全删（含子会话）、`fx3/fx4` 夹具删除、工作区 = 用户文件 + 阶段 2 交付文件、IME 恢复 |
 
-> 证据：`_scratch/pi-subagents-stage3-2026-10-11/`（`README.md`、`verify.txt`、`shots/50..52`）；交付记录 `pipocket/releases/VERSIONS-v1.2.39.md`。
-> **残余（UNKNOWN）**：steer（前台同步运行下无意义；异步在 Android 不可用 = L3 不做项）；停止复用既有「停止生成」；
-> 跨会话/历史运行聚合与 per-run 子会话费用拆分未做；手机侧 v1.2.39 待补装。
+> 证据：`_scratch/pi-subagents-stage3-2026-10-11/`（`README.md`、`verify.txt`、`stop4.txt`、`shots/50..60`）；交付记录 `pipocket/releases/VERSIONS-v1.2.41.md`。
+> **残余（UNKNOWN）**：steer（前台同步运行下无意义；异步在 Android 不可用 = L3 不做项，面板已写明）；
+> 中止后卡片显示「失败」而非「已中止」（pi 上报口径；要改需 reducer 按用户主动 abort 覆盖 —— 候选）；
+> 跨会话/历史运行聚合与 per-run 子会话费用拆分未做；手机侧 v1.2.41 待补装。
