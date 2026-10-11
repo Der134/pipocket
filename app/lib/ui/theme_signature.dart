@@ -332,20 +332,21 @@ class PiSignatureStrip extends StatelessWidget {
     final ink = t.text;
     final red = t.accent;
 
-    Widget col(String label, String value, String sub) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+    Widget col(String label, String value, String sub, bool compact) => Padding(
+            padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12, vertical: compact ? 7 : 9),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: piText(t, size: 9.5, color: t.text3)),
+              Text(label, style: piText(t, size: compact ? 9 : 9.5, color: t.text3)),
               const SizedBox(height: 2),
               Text(value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: piText(t, size: 16, mono: true, weight: FontWeight.w800, color: ink)),
+                  style: piText(t,
+                      size: compact ? 14 : 16, mono: true, weight: FontWeight.w800, color: ink)),
               const SizedBox(height: 1),
               Text(sub,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: piText(t, size: 9, mono: true, color: t.text3)),
+                  style: piText(t, size: compact ? 8.5 : 9, mono: true, color: t.text3)),
             ]),
           );
     Widget rule() => Container(width: 1, color: t.border);
@@ -376,20 +377,23 @@ class PiSignatureStrip extends StatelessWidget {
             ),
           ]),
         ),
-        // 宽度自适应：聊天右栏窄列（<420dp）三列改**纵向堆叠**（横线分隔），否则三列横排（竖线分隔）。
+        // 稿（`swiss_phone_portrait_engine.png`，360dp）明确是**三列横排**；只有真正窄的列（<260dp）才竖排兜底。
+        // 手机内容宽 ≈332dp ⇒ 走「紧凑三列横排」（字号/内边距降档，避免标签与值被省略）。
         // 竖线用 IntrinsicHeight 等高（**禁用 stretch**，见 AGENTS §5.2）。
         LayoutBuilder(builder: (ctx, c) {
+          final compact = c.maxWidth < 420;
           final cols = <Widget>[
-            col('RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!), 'pi ${facts.piVersion}'),
-            col('APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB', '${facts.tools} 工具'),
+            col('RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!), 'pi ${facts.piVersion}', compact),
+            col('APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB', '${facts.tools} 工具', compact),
             col(
                 'MCP 节点',
                 facts.mcpActive != null
                     ? '${facts.mcpActive} 次'
                     : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
-                '${facts.agents} 智能体'),
+                '${facts.agents} 智能体',
+                compact),
           ];
-          if (c.maxWidth < 420) {
+          if (c.maxWidth < 260) {
             return Column(children: [
               for (var i = 0; i < cols.length; i++) ...[
                 if (i > 0) Container(height: 1, color: t.border),
@@ -417,8 +421,10 @@ class PiSignatureStrip extends StatelessWidget {
         ? '${v.round()}ms'
         : (v >= 10 ? '${v.toStringAsFixed(1)}ms' : '${v.toStringAsFixed(2)}ms');
 
-    Widget card(IconData icon, Color tint, String label, String value, String sub) => Container(
-            padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+    Widget card(IconData icon, Color tint, String label, String value, String sub, bool compact) =>
+        Container(
+            padding: EdgeInsets.fromLTRB(compact ? 7 : 12, compact ? 7 : 9, compact ? 7 : 12,
+                compact ? 8 : 10),
             decoration: BoxDecoration(
               color: t.bgRaised.withValues(alpha: .72), // 玻璃质感：半透明底 + 描边 + 圆角
               borderRadius: BorderRadius.circular(t.cardRadius + 4),
@@ -431,17 +437,22 @@ class PiSignatureStrip extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: piText(t, size: 10, weight: FontWeight.w700, color: tint)),
-              const SizedBox(height: 3),
+                  style: piText(t,
+                      size: compact ? 9 : 10, weight: FontWeight.w700, color: tint)),
+              SizedBox(height: compact ? 2 : 3),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(icon, size: 13, color: tint),
-                const SizedBox(width: 4),
+                Icon(icon, size: compact ? 11 : 13, color: tint),
+                SizedBox(width: compact ? 3 : 4),
                 Flexible(
                   child: Text(value,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
-                      style: piText(t, size: 17, mono: true, weight: FontWeight.w800, color: t.text)),
+                      style: piText(t,
+                          size: compact ? 15 : 17,
+                          mono: true,
+                          weight: FontWeight.w800,
+                          color: t.text)),
                 ),
               ]),
               const SizedBox(height: 1),
@@ -449,17 +460,19 @@ class PiSignatureStrip extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: piText(t, size: 9, color: t.text3)),
+                  style: piText(t, size: compact ? 8.5 : 9, color: t.text3)),
             ]),
           );
 
-    // 宽度自适应：聊天右栏窄列（<420dp）纵向堆叠，否则三卡横排（防标签/值被省略）。
+    // 稿（`glass_phone_portrait_engine.png`，360dp）明确是**三卡横排**；只有真正窄的列（<260dp）才竖排兜底
+    // —— 与 swiss 同一口径（手机内容宽 ≈332dp 走「紧凑横排」，字号/内边距降档防省略）。
     return LayoutBuilder(builder: (ctx, c) {
+      final compact = c.maxWidth < 420;
       final items = <Widget>[
         card(Icons.bolt, t.accent, 'RPC 延迟', facts.rpcMs == null ? '—' : ms(facts.rpcMs!),
-            'pi ${facts.piVersion}'),
+            'pi ${facts.piVersion}', compact),
         card(Icons.memory, t.ok, 'APP 内存', facts.rssMb == null ? '—' : '${facts.rssMb}MB',
-            '${facts.tools} 工具'),
+            '${facts.tools} 工具', compact),
         card(
             Icons.inventory_2_outlined,
             t.errText,
@@ -467,9 +480,10 @@ class PiSignatureStrip extends StatelessWidget {
             facts.mcpActive != null
                 ? '${facts.mcpActive} 次'
                 : (facts.mcpConfigured > 0 ? '${facts.mcpConfigured} 次' : '—'),
-            '${facts.agents} 智能体'),
+            '${facts.agents} 智能体',
+            compact),
       ];
-      if (c.maxWidth < 420) {
+      if (c.maxWidth < 260) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -482,7 +496,7 @@ class PiSignatureStrip extends StatelessWidget {
       }
       return Row(children: [
         for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) const SizedBox(width: 8),
+          if (i > 0) SizedBox(width: compact ? 6 : 8),
           Expanded(child: items[i]),
         ],
       ]);
