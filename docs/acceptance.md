@@ -940,3 +940,25 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | — | **残余（UNKNOWN）** | 手机侧 B4 / 093 / 094 / 095 / 096 / 097 / A3 停止键未逐项重跑（代码共享 + 平板已验）；ISSUE-098 未修 | ⚠️ 已登记 |
 
 > 证据总报告：`_scratch/phone-closeout-2026-10-10/README.md`（§1–§12 + 文件索引）；新立项 `ISSUE-098.md`。
+
+## 56. ISSUE-098 修复轮（phase-150, 2026-10-11, **v1.2.37 / 226**）
+
+| # | 判据 | 结果 |
+|---|---|---|
+| 1 | `dart analyze` | ✅ `No issues found!` |
+| 2 | 逻辑测试 | ✅ **46/46**（`run-logic-tests.ps1`） |
+| 3 | 构建（镜像目录、单包） | ✅ `√ Built …app-release.apk (69.4MB)` |
+| 4 | 产物三处同哈希 | ✅ `23334D3ADE3CB43DF9B69145C975A67760C12A8FDFE850348C457B3CDF0FE231`（72,760,962 B）= 镜像 = `releases/` 副本（双读 + `zipfile.testzip()` = None）= 平板 `pm path` 拉回 `base.apk` |
+| 5 | 与上一版不同哈希 | ✅ v1.2.36 `7CA6D310…F57EB200` ≠ v1.2.37 `23334D3A…0FE231` |
+| 6 | 本机 A/B（同 pi 1.0.4 bundle） | ✅ 原样 ⇒ `Cannot find module 'jiti'`（require stack `jiti-static-loader-E6ANQD5T.js`，与手机端同哈希）；补 jiti ⇒ 扩展加载 `get_commands success=true` |
+| 7 | 真机资产重装 | ✅ 平板：横幅「引擎资产已过期」消失、hero `引擎已停止`（marker = assetVersion 8） |
+| 8 | **引擎可运行（核心判据）** | ✅ 登记 `uidemo2.ts` 后启动 ⇒ **`引擎运行中`、无崩溃/无自愈**、`扩展命令 ×3` |
+| 9 | 扩展命令执行 | ✅ `/uidemo2`（零 token）⇒ 引擎卡 `标题：TITLE-MARKER-7788`；confirm 弹层（是/否）上屏 |
+| 10 | 零计费核对 | ✅ 聊天页 `上下文 0% · $0.00 · 0 条` |
+| 11 | 设备还原 | ✅ 登记 0 项 / 夹具目录删除 / composer 清空 / 引擎停止 / IME 恢复 |
+| 12 | 团队协作前置 | ✅ 同一新资产直接加载 `pi-subagents@0.77.0`：`get_commands` 19 条（17 subagent），stderr 空 |
+
+> 证据：`_scratch/pi-subagents-stage0-2026-10-11/`（`stage0*.txt` + `shots/`）、
+> `_scratch/pi-subagents-recon-2026-10-11/`（`probe_rpc.out.txt`、`probe_doctor.out.txt`、`doctor_report.txt`、`pi104_jiti_experiment.md`）。
+> 交付记录：`pipocket/releases/VERSIONS-v1.2.37.md`。**残余（UNKNOWN）**：手机侧 v1.2.37 待接入补装；
+> ISSUE-065 的 `setStatus/setWidget` 卡片行未观测到（标题行正常）；「依赖清单 ↔ tgz 成员」对账脚本未落地。

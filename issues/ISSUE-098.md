@@ -1,9 +1,11 @@
 # ISSUE-098 — pi 1.0.4 资产缺 `jiti` ⇒ 任何扩展加载失败并让引擎崩溃循环（assetVersion 7 回归）
 
 > 立项：2026-10-11（手机侧 B8 复测时发现；TODO B8 ISSUE-065 残余因此无法在现资产上复测）。
-> 状态：🟡 **未修（新立项）**；手机侧通过移除扩展登记已恢复引擎（FACT，见 §5）。
-> 证据：`_scratch/phone-closeout-2026-10-10/`（`diag/b8_crash_diag.txt`、`diag/diagnostics-2026-10-11T04-51-11-644095.txt`、
-> `b8b/b8b_engine_notrunning.png`、`shots/live_now.png`、`jiti-probe/`）；对比依据 `ISSUE-056.md:171`（0.87.1 时代 jiti 在资产里保留）。
+> 状态：✅ **已修 PASS（2026-10-11，v1.2.37 / 226）** —— 修法 A（`pi.tgz` 补 `pi-apk/node_modules/jiti@2.7.0`，
+> assetVersion **7 → 8**）；真机（平板 `02888C1205441540`）验证：扩展可登记、**引擎稳定运行**、扩展命令 `/uidemo2` 执行成功（零 token）。
+> 交付记录 `pipocket/releases/VERSIONS-v1.2.37.md`；证据 `_scratch/pi-subagents-stage0-2026-10-11/`、`_scratch/pi-subagents-recon-2026-10-11/pi104_jiti_experiment.md`。
+> 原始证据（修复前）：`_scratch/phone-closeout-2026-10-10/`（`diag/b8_crash_diag.txt`、
+> `diag/diagnostics-2026-10-11T04-51-11-644095.txt`、`b8b/b8b_engine_notrunning.png`、`jiti-probe/`）；对比依据 `ISSUE-056.md:171`。
 
 ## 1【现象（FACT）】
 
@@ -71,3 +73,14 @@
   但 App 的 assetVersion 7 上只要登记扩展就会崩溃循环（本 issue §1/§5）。
 - 修好本 issue 是「团队协作可行性」L1（同进程前台子代理）的**硬前置**；详见
   [RESEARCH.md](../../RESEARCH.md) **R18** 与 `_scratch/pi-subagents-recon-2026-10-11/README.md`。
+
+## 8【修复与真机验证（v1.2.37 / 226，2026-10-11）】
+
+- **修法（取 §4 的 A）**：把 `jiti@2.7.0` 按上游布局打进 `pi-apk/node_modules/jiti`，重打 `pi.tgz`
+  （新 sha256 `6069A859…4EF2A`，9,652,448 B）；`engine_manifest.json` assetVersion **7 → 8**；未改 Dart 逻辑。
+- **本机 A/B（同一 pi 1.0.4 bundle，零 token）**：原样 ⇒ `Cannot find module 'jiti'`（require stack = `jiti-static-loader-E6ANQD5T.js`，
+  与手机端同哈希）；补 jiti ⇒ 扩展加载 `get_commands success=true`。
+- **真机（平板，v1.2.37）**：重启资产后登记 `uidemo2.ts` → **引擎运行中（无崩溃）**、`扩展命令 ×3`、
+  `/uidemo2` ⇒ 引擎卡 `标题：TITLE-MARKER-7788`、confirm 弹层（是/否）⇒ 点「否」走 cancelled；
+  清理后登记 0 项 / 夹具删除 / 引擎停止。**零计费**（`$0.00`、`0 条`）。
+- **残余**：手机侧 v1.2.37 待接入后补装并复跑同一流程；「依赖清单 ↔ tgz 成员」对账脚本仍未落地（本轮只补 jiti）。

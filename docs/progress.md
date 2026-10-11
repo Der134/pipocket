@@ -3446,3 +3446,29 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 - **证据**：`_scratch/phone-closeout-2026-10-10/README.md`（总报告 §0–§12）、`COMPARE.md`、`IDENTITY-RECHECK.md`、
   `diag/`、`jiti-probe/`、`spots1.txt`、`spots2.txt`、`f6b.txt`、`restore.txt`、`tools/*.py`、acceptance §55。
 - **残余（UNKNOWN）**：手机侧 B4/093/094/095/096/097/A3 停止键未逐项重跑；A8 进度弹窗截图（人工）；ISSUE-098 未修。
+
+---
+
+## phase-150（2026-10-11）— ISSUE-098 修复轮（**v1.2.37 / 226**）+ 团队协作前置打通
+
+- **触发**：用户问「pi-subagents 能否在本项目实现真正的团队协作」⇒ 侦察（R18）发现硬前置 = ISSUE-098；用户拍板 **B**
+  （放开 L1 前台委派 + L2 团队页；L3 后台/worktree 不做，见 D24）。
+- **修法（FACT）**：`pi.tgz` 重打包补 `pi-apk/node_modules/jiti@2.7.0`（按上游布局；本机 pi 的 jiti 位于
+  `@earendil-works/pi-coding-agent/node_modules/jiti`）+ `engine_manifest.json` assetVersion **7 → 8**；未改 Dart 逻辑。
+  本机 A/B（同一 pi 1.0.4 bundle，`probe_pi104_jiti.mjs`）：原样 ⇒ `Cannot find module 'jiti'`（require stack
+  `jiti-static-loader-E6ANQD5T.js`，与手机端同哈希）；补 jiti ⇒ 扩展加载成功。
+- **交付物**：APK `pipocket-v1.2.37-arm64-release.apk`（72,760,962 B，sha256 `23334D3A…0FE231`）；
+  三处同哈希（镜像 = releases = 平板拉回 `base.apk`）；`dart analyze` 0；逻辑测试 46/46；构建 `√ Built (69.4MB)`。
+- **真机验证（平板，零 token）**：资产重装（横幅消失 / hero `引擎已停止` / marker 8）→ 登记 `uidemo2.ts`（回读 1 项）
+  → 启动 **`引擎运行中`、无崩溃**、`扩展命令 ×3` → `/uidemo2` ⇒ 卡片 `标题：TITLE-MARKER-7788` + confirm 弹层（是/否）
+  → 点「否」走 cancelled → 清理（登记 0 项 / 删夹具 / 清 composer / 停引擎 / IME 恢复）。
+  零计费核对：`上下文 0% · $0.00 · 0 条`。
+- **团队协作前置实证**：同一新资产直接加载 `pi-subagents@0.77.0` ⇒ `get_commands` 19 条（17 subagent）、stderr 空
+  ⇒ **不必先升引擎**；`/subagents-doctor` 经 RPC 执行成功（零模型调用）。机制/边界见 `RESEARCH.md` R18；
+  可行性报告 `_scratch/pi-subagents-recon-2026-10-11/README.md`。
+- **本轮踩坑（已入 LESSONS L62）**：① 资产更新判据不能用 KPI 卡的内嵌 `assetVersion`（那是 APK 内 manifest）
+  —— 必须看**横幅「设备已装 assetVersion N」**是否消失；② 平板 IME（讯飞/Sogou）会把 `adb input text` **和**逐字符
+  `input keyevent` 都合成拼音 ⇒ 需 `ime disable` 后再输入（事后恢复）；③ 语义合并的卡片节点 bounds 覆盖整卡 ⇒
+  点中心无效，要点**按钮实际区域**；④ Flutter confirm 弹层按钮是 **是/否**（不是 确定/取消），且弹层会挡住 rail。
+- **残余（UNKNOWN）**：手机侧 v1.2.37 待接入补装（`3B1647011PA00000` 本轮未接入）；ISSUE-065 的
+  `setStatus/setWidget` 卡片行未观测到（标题行正常）；「依赖清单 ↔ tgz 成员」对账脚本未落地。
