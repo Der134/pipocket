@@ -138,6 +138,50 @@ void main() {
   _check(big.output.length <= asyncOutputMaxChars + 20 && big.output.contains('已截断'),
       '输出超长截断', '${big.output.length}');
 
+
+  // ⑩ 费用：有 cost ⇒ 副标题带费用；汇总带「合计」
+  final withCost = parseAsyncRun(
+    runId: 'c1',
+    logText: _log,
+    terminalText: _terminalDone,
+    cost: 0.0123,
+    hasCost: true,
+  )!;
+  _check(withCost.costText == '\$0.01', '费用格式化（≥1 分）', withCost.costText);
+  _check(withCost.subtitle.contains('\$0.01'), '副标题含费用', withCost.subtitle);
+  final tiny = parseAsyncRun(runId: 'c2', logText: _log, cost: 0.004, hasCost: true)!;
+  _check(tiny.costText == '<\$0.01', '不足一分显示 <\$0.01', tiny.costText);
+  final none = parseAsyncRun(runId: 'c3', logText: _log)!;
+  _check(none.costText.isEmpty && !none.subtitle.contains('\$'),
+      '无费用数据 ⇒ 不显示金额', none.subtitle);
+  _check(asyncRunSummary([withCost, tiny]).contains('合计 \$0.02'),
+      '汇总合计（0.0123+0.004 ⇒ \$0.02）', asyncRunSummary([withCost, tiny]));
+  _check(asyncRunCostText([withCost, done]) == '\$0.01', '只统计有 cost 的 run');
+
+  // ⑪ 可清理：已失效/状态未知 ⇒ cleanable；已完成/运行中 ⇒ 否
+  final staleRun = parseAsyncRun(runId: 's1', terminalText: '{"state":"pending"}', ageSeconds: 9999)!;
+  _check(staleRun.cleanable, '已失效可清理', staleRun.state);
+  final unknownRun = parseAsyncRun(runId: 's2', terminalText: _terminalUnknown)!;
+  _check(unknownRun.cleanable, '状态未知可清理', unknownRun.state);
+  _check(!done.cleanable && !running.cleanable, '已完成/运行中不可清理');
+  _check(staleRun.dirPath.isEmpty && parseAsyncRun(runId: 's3', logText: _log, dirPath: '/x/pi-subagents-uid-1/async-subagent-runs/s3')!.dirPath.isNotEmpty,
+      'dirPath 透传（清理入口用）');
+
+  // ⑫ 历史委派解析（宽松：两种形状 + 坏 JSON 不抛）
+  final hist = parseForegroundHistory(
+      '{"version":1,"runs":[{"agent":"scout","task":"recon a","ts":1791690000000,"status":"ok","duration":7300},'
+      '{"agent":"worker","task":"fix b","status":"error","outcome":"failed","duration":1200},'
+      '{"agent":"oracle","task":"review c","status":"ok","outcome":"stopped","duration":900},'
+      '{"runId":"650e9b2d-6d5e-417c-bc73-4be2133195a8","mode":"single","cwd":"/x"}]}');
+  _check(hist.length == 4, '历史四条', '\${hist.length}');
+  _check(hist[0].title == 'scout' && hist[0].status == '成功' && hist[0].durationText == '7.3s',
+      '历史成功条目', '\${hist[0].status}/\${hist[0].durationText}');
+  _check(hist[1].status == '失败', 'error/failed ⇒ 失败', hist[1].status);
+  _check(hist[2].status == '已停止', 'outcome=stopped ⇒ 已停止', hist[2].status);
+  _check(hist[3].title.startsWith('run '), '纯 runId 条目用 run + 短 id', hist[3].title);
+  _check(parseForegroundHistory('not json').isEmpty, '坏 JSON ⇒ 空');
+  _check(parseForegroundHistory(null).isEmpty, 'null ⇒ 空');
+  _check(parseForegroundHistory('{"runs":"nope"}').isEmpty, '形状不对 ⇒ 空');
   print('async_runs_test: $_pass 通过 / $_fail 失败');
   if (_fail > 0) throw StateError('async_runs_test 有 $_fail 条断言失败');
 }

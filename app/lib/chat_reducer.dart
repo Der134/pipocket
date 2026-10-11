@@ -273,7 +273,13 @@ class ChatReducer {
 
   /// 用户按停止：把所有运行中的工具块标记为「已中止」（UI 立即反馈；
   /// 后续 tool_execution_end 到达时仍会正常写入终态输出）。
+  ///
+  /// 同时置 [_userAborted]：pi 会把「被用户中止的工具调用」上报为 **error**
+  /// （真机 v1.2.41 实测：停止后台运行后工具卡显示 `执行失败 ✗`），若原样渲染，
+  /// 用户看到的永远是「失败」而不是设计稿要求的灰「已中止」。
+  /// 该 flag 在本轮结束时清掉 —— 它只覆盖「用户主动中止」这一种终态。
   void markRunningToolsAborted() {
+    _userAborted = true;
     for (final m in msgs) {
       for (final b in m.blocks) {
         if (b.kind == 'tool' && b.runningTool) {
@@ -282,6 +288,21 @@ class ChatReducer {
         }
       }
     }
+  }
+
+  /// 本轮是否被用户主动中止（见 [markRunningToolsAborted]）。
+  bool _userAborted = false;
+
+  /// 工具终态落定：用户本轮中止过 ⇒ 显示「已中止」，否则按 pi 的 isError 走。
+  void _applyToolTerminal(ChatBlock b, bool isError) {
+    if (_userAborted && isError && b.kind == 'tool') {
+      b.aborted = true;
+      b.isError = false;
+      return;
+    }
+    // 正常终态要**清掉**可能残留的 aborted（否则一张曾标记中止的卡会永久显示「已中止」）。
+    b.aborted = false;
+    b.isError = isError;
   }
 
   /// 把一条 pi message（get_entries 或 message_end）转换为渲染消息
@@ -379,7 +400,8 @@ class ChatReducer {
       [List<PiImagePart> images = const <PiImagePart>[]]) {
     b.output = output;
     b.images.addAll(images);
-    b.isError = isError;
+    // 用户本轮按过停止 ⇒ pi 的中止会以 isError 上报，这里统一显示为「已中止」（见 markRunningToolsAborted）。
+    _applyToolTerminal(b, isError);
     b.runningTool = false;
   }
 
@@ -581,11 +603,13 @@ class ChatReducer {
     }
     if (type == 'agent_settled') {
       o.streamEnded = true;
+      _userAborted = false; // 本轮结束 ⇒ 「用户中止」覆盖只在本轮内有效
       return o;
     }
     if (type == 'agent_start') {
       o.streamStarted = true;
       o.ticker = true;
+      _userAborted = false; // 新的一轮开始 ⇒ 清掉上一轮的中止标记
       return o;
     }
     return o;

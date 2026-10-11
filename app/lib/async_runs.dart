@@ -23,6 +23,10 @@ class AsyncRun {
     required this.state,
     required this.task,
     required this.output,
+    this.cost = 0,
+    this.hasCost = false,
+    this.dirPath = '',
+    this.sessionPath = '',
   });
 
   /// run id（= 目录名，UUID）。
@@ -49,19 +53,41 @@ class AsyncRun {
   /// 子代理输出正文（可能为空）。
   final String output;
 
+  /// 该 run 的子会话费用（美元）；[hasCost] = false 时不可用。
+  final double cost;
+  final bool hasCost;
+
+  /// run 目录绝对路径（清理入口用）。
+  final String dirPath;
+
+  /// 子会话 JSONL 路径（费用扫描用；可能为空）。
+  final String sessionPath;
+
   bool get running => state == '运行中';
 
   /// 是否「可能还活着」——只有这类行才给停止/steer（僵尸 run 上点停止毫无作用，真机踩过）。
   bool get live => state == '运行中' || state == '启动中';
 
+  /// 是否可清理：既不活着、也不是正常完成的 run（僵尸/状态未知）。
+  bool get cleanable => !live && (state == '已失效' || state == '状态未知');
+
+  /// 费用文案（复用 [formatCost] 口径：`< $0.01` / `$0.42` / `—`）。
+  String get costText {
+    if (!hasCost) return '';
+    if (cost <= 0) return '\$0.00';
+    if (cost < 0.01) return '<\$0.01';
+    return '\$${cost.toStringAsFixed(2)}';
+  }
+
   /// 列表标题：短 id + mode（`a1b3ef95 · single`）。
   String get title => '${shortId(runId)}${mode.isEmpty ? '' : ' · $mode'}';
 
-  /// 副标题：状态 · 时长 · 任务摘要。
+  /// 副标题：状态 · 时长 · 费用 · 任务摘要。
   String get subtitle {
     final parts = <String>[
       state,
       if (duration.isNotEmpty) duration,
+      if (costText.isNotEmpty) costText,
       if (task.isNotEmpty) task,
     ];
     return parts.isEmpty ? '（无信息）' : parts.join(' · ');
@@ -84,6 +110,9 @@ AsyncRun? parseAsyncRun({
   String? terminalText,
   String? outputText,
   int? ageSeconds,
+  double cost = 0,
+  bool hasCost = false,
+  String dirPath = '',
 }) {
   if ((logText ?? '').isEmpty &&
       (terminalText ?? '').isEmpty &&
@@ -105,6 +134,10 @@ AsyncRun? parseAsyncRun({
     state: state,
     task: task,
     output: output,
+    cost: cost,
+    hasCost: hasCost,
+    dirPath: dirPath,
+    sessionPath: _field(logText, 'Session'),
   );
 }
 
@@ -124,7 +157,7 @@ List<AsyncRun> sortAsyncRuns(List<AsyncRun> runs) {
   return copy;
 }
 
-/// 汇总文案：`2 运行中 · 1 启动中 · 5 已完成 · 3 已失效`。
+/// 汇总文案：`2 运行中 · 1 启动中 · 5 已完成 · 3 已失效`（另附可用的后台总花费）。
 String asyncRunSummary(List<AsyncRun> runs) {
   if (runs.isEmpty) return '暂无后台运行';
   int n(String s) => runs.where((r) => r.state == s).length;
@@ -136,7 +169,94 @@ String asyncRunSummary(List<AsyncRun> runs) {
     if (n('已失效') > 0) '${n('已失效')} 已失效',
     if (n('状态未知') > 0) '${n('状态未知')} 状态未知',
   ];
-  return parts.isEmpty ? '暂无后台运行' : parts.join(' · ');
+  final cost = asyncRunCostText(runs);
+  final head = parts.isEmpty ? '暂无后台运行' : parts.join(' · ');
+  return cost.isEmpty ? head : '$head · 合计 $cost';
+}
+
+/// 后台运行费用合计（只统计有 cost 的 run）；无数据 ⇒ 空串。
+String asyncRunCostText(List<AsyncRun> runs) {
+  final withCost = runs.where((r) => r.hasCost).toList();
+  if (withCost.isEmpty) return '';
+  final sum = withCost.fold<double>(0, (a, r) => a + r.cost);
+  if (sum <= 0) return '\$0.00';
+  if (sum < 0.01) return '<\$0.01';
+  return '\$${sum.toStringAsFixed(2)}';
+}
+
+/// 一次**跨会话历史委派**（来源：`async-subagent-results/foreground-history.json`）。
+class HistoryRun {
+  const HistoryRun({
+    required this.agent,
+    required this.task,
+    required this.status,
+    required this.durationText,
+    required this.whenText,
+  });
+
+  final String agent;
+  final String task;
+
+  /// `成功` / `失败` / `已停止` / `已超时` / `已中断`。
+  final String status;
+  final String durationText;
+  final String whenText;
+
+  String get title => agent.isEmpty ? '子代理' : agent;
+}
+
+/// 解析历史委派文件（**宽松**：字段缺失/形状变化都不抛异常）。
+///
+/// 真实形状（回源 `src/runs/shared/run-history.d.ts` 的 `RunEntry` + 真机文件头）：
+/// `{version, runs:[{agent, task, ts, status:"ok"|"error", outcome?, duration, exit}]}`；
+/// 真机文件里还混有 `{runId, mode, cwd, sessionId}` 形状的条目 —— 两者都接受。
+List<HistoryRun> parseForegroundHistory(String? jsonText, {int limit = 12}) {
+  final text = (jsonText ?? '').trim();
+  if (text.isEmpty) return const [];
+  dynamic decoded;
+  try {
+    decoded = jsonDecode(text);
+  } catch (_) {
+    return const [];
+  }
+  if (decoded is! Map) return const [];
+  final rawRuns = decoded['runs'];
+  if (rawRuns is! List) return const [];
+  final out = <HistoryRun>[];
+  for (final raw in rawRuns) {
+    if (raw is! Map) continue;
+    final agent = '${raw['agent'] ?? ''}'.trim();
+    final task = _oneLine('${raw['task'] ?? ''}');
+    final durationMs = raw['duration'];
+    final ts = raw['ts'];
+    final status = _historyStatus('${raw['status'] ?? ''}', '${raw['outcome'] ?? ''}');
+    if (agent.isEmpty && task.isEmpty && raw['runId'] == null) continue;
+    out.add(HistoryRun(
+      agent: agent.isEmpty && raw['runId'] != null ? 'run ${shortId('${raw['runId']}')}' : agent,
+      task: task.length > 90 ? '${task.substring(0, 90)}…' : task,
+      status: status,
+      durationText: durationMs is num
+          ? '${(durationMs / 1000).toStringAsFixed(1)}s'
+          : '',
+      whenText: ts is num
+          ? DateTime.fromMillisecondsSinceEpoch(ts.toInt()).toLocal().toString().substring(5, 16)
+          : '',
+    ));
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/// 压平空白（历史条目的任务文本可能多行）。
+String _oneLine(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+String _historyStatus(String status, String outcome) {
+  if (outcome == 'stopped') return '已停止';
+  if (outcome == 'timed_out') return '已超时';
+  if (outcome == 'interrupted') return '已中断';
+  if (status == 'ok' || outcome == 'completed') return '成功';
+  if (status == 'error' || outcome == 'failed') return '失败';
+  return status.isEmpty ? '未知' : status;
 }
 
 /// `- **Field:** value` → `value`。

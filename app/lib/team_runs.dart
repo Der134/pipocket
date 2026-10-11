@@ -60,7 +60,7 @@ class TeamRun {
     final parts = <String>[
       if (task.isNotEmpty) task,
       if (seconds.isNotEmpty) seconds,
-      if (isAsync) 'async（Android 不可用）',
+      if (isAsync) 'async（后台运行）',
     ];
     return parts.isEmpty ? '（无任务描述）' : parts.join(' · ');
   }

@@ -1041,6 +1041,22 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 13 | 僵尸 run 修正（v1.2.46） | ✅ `pending` ⇒ 启动中（>5min ⇒ 已失效）、`unknown` ⇒ 状态未知、仅「无 terminal 文件」算运行中；live 行置顶；停止/steer 只给 live 行（33 断言） |
 | 14 | 后台长任务能力 | ✅ 两个 `sleep 120` 委派各跑满 **2m5s** 并正常收尾 |
 
+## 61. 平板端 pi-subagents TODO 残余收尾（phase-155, 2026-10-11, **v1.2.47 / 236**）
+
+| # | 判据 | 结果 |
+|---|---|---|
+| 1 | 陈旧标注 | ✅ `team_runs.dart`：`async（Android 不可用）` → `async（后台运行）`（单测覆盖 `team_runs_test`） |
+| 2 | 僵尸 run 清理入口 | ✅ 真机：`清理按钮=1` → 确认弹层「清理这次运行？」→ 点击（只删 App 私有 cache 里该 run 目录） |
+| 3 | per-run 费用拆分 | ✅ 真机：`后台运行 · 15 已完成 · 1 状态未知 · 合计 $0.37`；行内 `09e40f5e… $0.03`、`a670fb77… <$0.01`（读子会话 JSONL 的 `usage.cost.total`） |
+| 4 | 跨会话历史委派 | ✅ 真机：`历史委派 · 跨会话（最近 9 次）`（读 `foreground-history.json`，宽松解析） |
+| 5 | 子代理设置（写扩展 config） | ✅ 真机：开关 `checked false → true`（重开面板复核）；**引擎重启后诊断包无 `toolActivation/maxActiveAsyncRuns/invalid/Failed to load` 报错** |
+| 6 | 后台完成主动通知 | ⚠️ **实现完成，真机待验**（12s 轮询 + SnackBar）—— 需一次后台运行；当前 flash 模型 429 限流 |
+| 7 | 「已中止」文案覆盖 | ✅ 逻辑层：`chat_reducer_test` +4 断言（停止 ⇒ 终态 error 改写为已中止；轮次边界清 flag；正常终态清残留）；**真机待验**（同上） |
+| 8 | 闸门/产物 | ✅ `dart analyze` 0；逻辑测试 **48/48**（`async_runs_test` 51 断言）；`E30F11D9…9DA4`（75,169,594 B）；平板 1.2.47/236 |
+
+> 证据：`_scratch/pi-subagents-todo-2026-10-11/`（`verify.txt`、`verify2.txt`、`flash_probe.txt`、`diag_cfg.txt`、`shots/110..124`）；交付记录 `pipocket/releases/VERSIONS-v1.2.47.md`。
+> **阻塞（UNKNOWN）**：`opencode-go · deepseek-v4-flash` 持续 **429**（3 次探活、$0.00）⇒ 第 6/7 项真机验收暂停；通知仅前台可见；手机侧待补装。
+
 > 证据：`_scratch/pi-subagents-async-2026-10-11/`（`probe_report.md`、`probe_report3.md`、`async_run.txt`、`final_verify.txt`、`stop_steer2.txt`、`diag_crash.txt`、`shots/70..93`）。
 > 交付记录 `pipocket/releases/VERSIONS-v1.2.43.md`。
 > **残余（UNKNOWN）**：停止/steer 的**效果**未按 runId 逐份取证（按钮可达 + 命令已发 = 已验证；下一轮查该 run 的

@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -26,6 +27,7 @@ import 'local_commands.dart';
 import 'markdown_view.dart';
 import 'scroll_follow.dart';
 import 'session_manager.dart';
+import 'session_stats.dart';
 import 'settings_manager.dart';
 import 'shell_state.dart';
 import 'team_runs.dart';
@@ -271,6 +273,8 @@ class _ChatPageState extends State<ChatPage>
     // （或更新的成功值）时，统计条仍停在旧的「上次自检 Ns ✓」。改为订阅同源 notifier。
     engineSelfTestReceipt.addListener(_onEngineSelfTestReceipt);
     _loadSelfTestReceipt();
+    // 后台运行完成通知：每 12s 扫一次 run 目录（纯文件读，零 token），发现 live→终态就提示。
+    _asyncWatch = Timer.periodic(const Duration(seconds: 12), (_) => _watchAsyncRuns());
   }
 
   void _onCommandsChanged() {
@@ -302,6 +306,7 @@ class _ChatPageState extends State<ChatPage>
     engineSelfTestReceipt.removeListener(_onEngineSelfTestReceipt);
     _sub?.cancel();
     _extSub?.cancel();
+    _asyncWatch?.cancel();
     _input.dispose();
     _inputFocus.dispose();
     _listCtrl.dispose();
@@ -1853,6 +1858,37 @@ class _ChatPageState extends State<ChatPage>
   /// 每个角色的状态都取自**真实运行态**（引擎开关、内置工具数、上次自检回执）——不伪造演示数据。
   static const int _teamRoleCount = 3;
 
+  /// 后台运行完成通知（D26 后续）：定时扫 run 目录，发现「上次还活着、这次已终态」就提示。
+  ///
+  /// 为什么用轮询而不是扩展回调：pi 1.0.4 的 RPC 不回吐扩展的主动消息（阶段 1/2 实测），
+  /// 而 run 目录就在 App 私有 cache 里 ⇒ 读文件是最稳的观测面。零 token。
+  Timer? _asyncWatch;
+  Set<String> _lastLiveAsyncIds = <String>{};
+
+  Future<void> _watchAsyncRuns() async {
+    if (!mounted || !_svc.isRunning) return;
+    final runs = await _loadAsyncRuns(limit: 40);
+    if (!mounted || runs.isEmpty) return;
+    final liveIds = <String>{for (final r in runs) if (r.live) r.runId};
+    if (_lastLiveAsyncIds.isEmpty) {
+      _lastLiveAsyncIds = liveIds; // 首次只建立基线，不补报历史
+      return;
+    }
+    final finished = <AsyncRun>[];
+    for (final r in runs) {
+      if (_lastLiveAsyncIds.contains(r.runId) && !r.live && r.state != '已完成') {
+        finished.add(r);
+      } else if (_lastLiveAsyncIds.contains(r.runId) && r.state == '已完成') {
+        finished.add(r);
+      }
+    }
+    _lastLiveAsyncIds = liveIds;
+    if (finished.isEmpty) return;
+    final r = finished.first;
+    _toast('后台运行 ${shortId(r.runId)} ${r.state}'
+        '${r.costText.isEmpty ? '' : ' · ${r.costText}'} · 详情见「智能体团队」面板');
+  }
+
   /// 后台（异步）子代理运行：读 App 私有 cache 里的 pi-subagents run 目录。
   ///
   /// 为什么不从工具卡取：异步 run **不会**在聊天里留下持续可见的卡片（父会话只拿到
@@ -1884,17 +1920,118 @@ class _ChatPageState extends State<ChatPage>
           final run = parseAsyncRun(
             runId: id,
             ageSeconds: _dirAgeSeconds(r),
+            dirPath: r.path,
             logText: read('${r.path}/subagent-log-$id.md'),
             terminalText: read('${r.path}/process-terminal.json'),
             outputText: read('${r.path}/output-0.log'),
           );
-          if (run != null) runs.add(run);
+          if (run != null) runs.add(await _withRunCost(run));
         }
       }
       final sorted = sortAsyncRuns(runs);
       return sorted.length > limit ? sorted.sublist(0, limit) : sorted;
     } catch (_) {
       return const [];
+    }
+  }
+
+  /// 给一次后台运行补上**子会话费用**（读子会话 JSONL 的 usage.cost.total，口径同会话统计）。
+  Future<AsyncRun> _withRunCost(AsyncRun run) async {
+    final path = run.sessionPath;
+    if (path.isEmpty) return run;
+    try {
+      final f = File(path);
+      if (!f.existsSync()) return run;
+      final stats = await scanSessionStream(
+          f.openRead().transform(utf8.decoder).transform(const LineSplitter()));
+      if (!stats.hasCost) return run;
+      return AsyncRun(
+        runId: run.runId,
+        mode: run.mode,
+        started: run.started,
+        ended: run.ended,
+        duration: run.duration,
+        state: run.state,
+        task: run.task,
+        output: run.output,
+        cost: stats.cost,
+        hasCost: true,
+        dirPath: run.dirPath,
+        sessionPath: run.sessionPath,
+      );
+    } catch (_) {
+      return run;
+    }
+  }
+
+  /// 子代理扩展配置路径（App 私有目录，App 自己可写；见 D27）。
+  Future<File> _subagentConfigFile() async {
+    final support = await EngineSetup.supportDir();
+    return File('${support.path}/pihome/extensions/subagent/config.json');
+  }
+
+  /// 读子代理配置（不存在/坏 JSON ⇒ 空表；**不抛异常**）。
+  Future<Map<String, dynamic>> _readSubagentConfig() async {
+    try {
+      final f = await _subagentConfigFile();
+      if (!f.existsSync()) return <String, dynamic>{};
+      final v = jsonDecode(f.readAsStringSync());
+      return v is Map ? v.cast<String, dynamic>() : <String, dynamic>{};
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+
+  /// 写子代理配置（合并写回，保留其它键）——只允许白名单键，避免把扩展的 config 写坏。
+  Future<bool> _writeSubagentConfig(String key, Object? value) async {
+    const allowed = {'toolActivation', 'maxActiveAsyncRunsPerSession'};
+    if (!allowed.contains(key)) return false;
+    try {
+      final f = await _subagentConfigFile();
+      final cfg = await _readSubagentConfig();
+      if (value == null) {
+        cfg.remove(key);
+      } else {
+        cfg[key] = value;
+      }
+      f.parent.createSync(recursive: true);
+      f.writeAsStringSync('${const JsonEncoder.withIndent('\t').convert(cfg)}\n');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 跨会话历史委派（`async-subagent-results/foreground-history.json`）。
+  Future<List<HistoryRun>> _loadHistoryRuns({int limit = 12}) async {
+    try {
+      final support = await EngineSetup.supportDir();
+      final cache = Directory('${support.path}/../cache');
+      if (!cache.existsSync()) return const [];
+      for (final e in cache.listSync()) {
+        if (e is! Directory) continue;
+        if (!e.path.split('/').last.startsWith('pi-subagents-')) continue;
+        final f = File('${e.path}/async-subagent-results/foreground-history.json');
+        if (!f.existsSync()) continue;
+        final runs = parseForegroundHistory(f.readAsStringSync(), limit: limit);
+        if (runs.isNotEmpty) return runs;
+      }
+      return const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 清理僵尸 run（已失效/状态未知）：删除该 run 目录（只动 App 私有 cache 里的 pi-subagents 目录）。
+  Future<bool> _cleanupAsyncRun(AsyncRun run) async {
+    final path = run.dirPath;
+    if (path.isEmpty || !path.contains('/pi-subagents-')) return false;
+    try {
+      final d = Directory(path);
+      if (d.existsSync()) d.deleteSync(recursive: true);
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -1973,6 +2110,8 @@ class _ChatPageState extends State<ChatPage>
     final summary = teamRunSummary(runs);
     final asyncRuns = await _loadAsyncRuns();
     final asyncSummary = asyncRunSummary(asyncRuns);
+    final subCfg = await _readSubagentConfig();
+    final history = await _loadHistoryRuns();
     if (!mounted) return;
     final ctx = _ctxPercent == null ? '—' : '${(_ctxPercent! * 100).round()}%';
     IconData runIcon(TeamRun r) => r.running
@@ -2108,6 +2247,36 @@ class _ChatPageState extends State<ChatPage>
                             },
                             child: const Text('steer'),
                           ),
+                        ] else if (r.cleanable) ...[
+                          // 僵尸 run 清理入口：从未启动/状态不可判的 run 目录，删掉即可（只动 App 私有 cache）。
+                          TextButton(
+                            onPressed: () async {
+                              final ok = await showDialog<bool>(
+                                context: ctx2,
+                                builder: (dctx) => AlertDialog(
+                                  title: const Text('清理这次运行？'),
+                                  content: Text('${shortId(r.runId)} · ${r.state}\n'
+                                      '将删除该 run 的本地产物目录（不影响会话与其它运行）。'),
+                                  actions: [
+                                    TextButton(
+                                        onPressed: () => Navigator.pop(dctx, false),
+                                        child: const Text('取消')),
+                                    TextButton(
+                                        onPressed: () => Navigator.pop(dctx, true),
+                                        child: const Text('清理')),
+                                  ],
+                                ),
+                              );
+                              if (ok == true) {
+                                final done = await _cleanupAsyncRun(r);
+                                if (ctx2.mounted) Navigator.pop(ctx2);
+                                _toast(done
+                                    ? '已清理 ${shortId(r.runId)}'
+                                    : '清理失败（目录可能已被移除）');
+                              }
+                            },
+                            child: const Text('清理'),
+                          ),
                         ],
                       ]),
                       onTap: () => _showAsyncOutput(r),
@@ -2115,9 +2284,88 @@ class _ChatPageState extends State<ChatPage>
               if (asyncRuns.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-                  child: Text('点一行看该次后台运行的输出；停止/steer 走扩展命令（零模型调用）。',
+                  child: Text(
+                      '点一行看该次后台运行的输出；运行中的行可「停止 / steer」；已失效/状态未知的行可「清理」（都是本地操作，零模型调用）。',
                       style: piText(t, size: 11.5, color: t.text3)),
                 ),
+              const Divider(height: 18),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
+                child: Text('历史委派 · 跨会话（最近 ${history.length} 次）',
+                    style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text2)),
+              ),
+              if (history.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 2, 18, 8),
+                  child: Text('暂无历史（来自 pi-subagents 的 foreground-history.json）',
+                      style: piText(t, size: 11.5, color: t.text3)),
+                )
+              else
+                ...history.map((h) => ListTile(
+                      dense: true,
+                      leading: Icon(
+                          h.status == '成功' ? Icons.history : Icons.error_outline,
+                          color: h.status == '成功' ? t.ok : t.errText),
+                      title: Text(h.title,
+                          style: piText(t, size: 13, weight: FontWeight.w600, mono: true)),
+                      subtitle: Text(
+                          [if (h.whenText.isNotEmpty) h.whenText, if (h.task.isNotEmpty) h.task]
+                              .join(' · '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: piText(t, size: 11.5, height: 1.35, color: t.text2)),
+                      trailing: Text(
+                          [h.status, if (h.durationText.isNotEmpty) h.durationText].join(' · '),
+                          style: piText(t, size: 11.5,
+                              color: h.status == '成功' ? t.ok : t.errText)),
+                    )),
+              const Divider(height: 18),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
+                child: Text('子代理设置（写入扩展 config，重启引擎生效）',
+                    style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text2)),
+              ),
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.bolt_outlined, color: t.accent),
+                title: Text('子代理工具常驻',
+                    style: piText(t, size: 13.5, weight: FontWeight.w600)),
+                subtitle: Text('开 = toolActivation「eager」：新会话直接有 subagent 工具，不用先激活装载器',
+                    style: piText(t, size: 11, height: 1.35, color: t.text3)),
+                trailing: Switch(
+                  value: subCfg['toolActivation'] == 'eager',
+                  onChanged: (v) async {
+                    final ok = await _writeSubagentConfig('toolActivation', v ? 'eager' : null);
+                    if (ctx2.mounted) Navigator.pop(ctx2);
+                    _toast(ok ? '已写入子代理配置（重启引擎生效）' : '写入失败（配置目录不可写？）');
+                  },
+                ),
+              ),
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.speed_outlined, color: t.accent),
+                title: Text('每会话后台运行上限',
+                    style: piText(t, size: 13.5, weight: FontWeight.w600)),
+                subtitle: Text('maxActiveAsyncRunsPerSession；当前 = ${subCfg['maxActiveAsyncRunsPerSession'] ?? '不限'}',
+                    style: piText(t, size: 11, height: 1.35, color: t.text3)),
+                trailing: DropdownButton<int>(
+                  value: (subCfg['maxActiveAsyncRunsPerSession'] is int)
+                      ? subCfg['maxActiveAsyncRunsPerSession'] as int
+                      : 0,
+                  items: const [
+                    DropdownMenuItem(value: 0, child: Text('不限')),
+                    DropdownMenuItem(value: 1, child: Text('1')),
+                    DropdownMenuItem(value: 2, child: Text('2')),
+                    DropdownMenuItem(value: 4, child: Text('4')),
+                  ],
+                  onChanged: (v) async {
+                    final ok = await _writeSubagentConfig(
+                        'maxActiveAsyncRunsPerSession', (v == null || v == 0) ? null : v);
+                    if (ctx2.mounted) Navigator.pop(ctx2);
+                    _toast(ok ? '已写入子代理配置（重启引擎生效）' : '写入失败（配置目录不可写？）');
+                  },
+                ),
+              ),
               const Divider(height: 18),
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),

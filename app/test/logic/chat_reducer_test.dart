@@ -453,5 +453,52 @@ void main() {
     print('\nchat_reducer_test: $failures 项失败');
     exit(1);
   }
+
+  // ── N. 用户中止 ⇒ 工具卡显示「已中止」（不被 pi 的 error 上报覆盖）───────
+  // 真机依据（v1.2.41）：停止后台运行后 pi 把该工具调用上报为 error，工具卡显示
+  // `执行失败 ✗`；设计稿要求灰「已中止」⇒ markRunningToolsAborted 置 flag，
+  // 本轮内把 isError 的工具终态改写为 aborted。
+  {
+    final r = ChatReducer();
+    r.handleEvent({'type': 'agent_start'});
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'toolcall_start', 'contentIndex': 0, 'toolName': 'subagent'},
+    });
+    final a = r.msgs.last;
+    check(a.blocks[0].runningTool, '中止前工具卡在运行');
+    r.markRunningToolsAborted();
+    check(a.blocks[0].aborted && !a.blocks[0].runningTool, '按停止 ⇒ 立即标记已中止');
+    // pi 随后上报 error（真实顺序）
+    r.handleEvent({
+      'type': 'tool_execution_end',
+      'toolCallId': '',
+      'toolName': 'subagent',
+      'isError': true,
+      'result': {'content': 'Request was aborted'},
+    });
+    check(a.blocks[0].aborted && !a.blocks[0].isError,
+        '中止后 pi 报 error ⇒ 仍显示已中止（不显示失败）');
+    // 新一轮（先 message_end 收掉本轮 ⇒ 真实轮次边界）⇒ 覆盖失效，普通错误照常显示失败
+    r.handleEvent({
+      'type': 'message_end',
+      'message': {'role': 'assistant', 'content': <Object>[]},
+    });
+    r.handleEvent({'type': 'agent_settled'});
+    r.handleEvent({'type': 'agent_start'});
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'toolcall_start', 'contentIndex': 0, 'toolName': 'bash'},
+    });
+    final b = r.msgs.last.blocks[0];
+    r.handleEvent({
+      'type': 'tool_execution_end',
+      'toolCallId': '',
+      'toolName': 'bash',
+      'isError': true,
+      'result': {'content': 'boom'},
+    });
+    check(b.isError && !b.aborted, '新轮次的普通错误仍显示失败');
+  }
   print('\nchat_reducer_test: 全部通过');
 }
