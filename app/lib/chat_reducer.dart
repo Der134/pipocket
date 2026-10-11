@@ -355,10 +355,15 @@ class ChatReducer {
           case 'thinking':
             msg.blocks.add(ChatBlock('thinking')..text = (cm['thinking'] as String?) ?? '');
           case 'toolCall':
+            final tcid = (cm['id'] as String?) ?? '';
             msg.blocks.add(ChatBlock('tool')
-              ..id = (cm['id'] as String?) ?? ''
+              ..id = tcid
               ..toolName = (cm['name'] as String?) ?? ''
-              ..args = const JsonEncoder.withIndent('  ').convert(cm['arguments'] ?? {}));
+              ..args = const JsonEncoder.withIndent('  ').convert(cm['arguments'] ?? {})
+              // A25/L72：`message_end` 权威重建可能发生在**工具仍在执行**时（真机实测 v1.3.2：
+              // `bash: sleep 60` 的 assistant 消息到工具结束才落地）。重建若一律归 `runningTool=false`，
+              // 卡片会先出现再消失、或瞬间显示「执行成功 · 0.0s ✓」⇒ 在飞工具（`_toolStartedAt` 有该 id 且未 end）保持「运行中」。
+              ..runningTool = tcid.isNotEmpty && _toolStartedAt.containsKey(tcid));
           // ISSUE-085（F5）：图片块独立成一屏块（此前被静默丢弃）。
           case 'image':
             final img = PiImagePart.fromContent(cm);
@@ -567,6 +572,12 @@ class ChatReducer {
         // message_end 为权威终稿：丢弃增量，直接吸收
         // ISSUE-025：先把还没揭示完的字符直接放全 —— 终稿是权威内容，
         // 不能因为动画还没跑完就少显示几个字。
+        // A25/L72②：**在飞 / 已中止**的工具体不能被权威重建吞掉。
+        // 真机实测（v1.3.3，`bash: sleep 20` 中途点停止）：重建后整张工具卡消失、用户看不到「已中止」。
+        final carried = <ChatBlock>[];
+        for (final b in _curAssistant?.blocks ?? const <ChatBlock>[]) {
+          if (b.kind == 'tool' && (b.runningTool || b.aborted) && b.output.isEmpty) carried.add(b);
+        }
         for (final b in _curAssistant?.blocks ?? const <ChatBlock>[]) {
           b.reveal = -1;
         }
@@ -585,6 +596,29 @@ class ChatReducer {
         } else {
           absorbMessage(m);
         }
+        // A25/L72②：把「在飞 / 已中止」的工具体补回权威消息之后（同 id/同名已存在则不重复），
+        // 否则中止时卡片会整张消失、用户看不到「已中止」。
+        if (carried.isNotEmpty) {
+          final present = <String>{};
+          for (final msg in msgs) {
+            for (final b in msg.blocks) {
+              if (b.kind != 'tool') continue;
+              if (b.id.isNotEmpty) present.add(b.id);
+              if (b.toolName.isNotEmpty) present.add(b.toolName);
+            }
+          }
+          final keep = carried
+              .where((b) => !present.contains(b.id) && !present.contains(b.toolName))
+              .toList();
+          if (keep.isNotEmpty) {
+            if (msgs.isNotEmpty && msgs.last.role == 'assistant') {
+              msgs.last.blocks.addAll(keep);
+            } else {
+              _ensureAssistant();
+              _curAssistant!.blocks.addAll(keep);
+            }
+          }
+        }
         o.structural = true;
         o.scroll = true;
       }
@@ -593,7 +627,15 @@ class ChatReducer {
     if (type == 'tool_execution_start') {
       // 实时统计：与 tool_execution_end 配对得出工具调用用时（此前该事件被忽略）。
       final id = (e['toolCallId'] as String?) ?? '';
+      final name = (e['toolName'] as String?) ?? '';
       if (id.isNotEmpty) _toolStartedAt[id] = DateTime.now();
+      // A25/L72：工具**执行期间**必须有卡片。真机实测（v1.3.2，`bash: sleep 60`）：
+      // 该工具所属的 assistant 消息到工具结束才落地 ⇒ 此前整段执行期页面上**没有工具卡**，
+      // 用户看不到「哪个工具在跑 + 跑了多久」；且「运行中点停止 ⇒ 卡片显示已中止」这条路径产不出卡。
+      if (_ensureRunningToolBlock(id, name)) {
+        o.structural = true;
+        o.ticker = true;
+      }
       return o;
     }
     if (type == 'tool_execution_end') {
@@ -647,5 +689,31 @@ class ChatReducer {
       _curAssistant = ChatMessage('assistant');
       msgs.add(_curAssistant!);
     }
+  }
+
+  /// A25/L72：确保「运行中的工具卡」存在；返回是否**新建**（供 UI 判结构性刷新）。
+  ///
+  /// 幂等：同 id（或同名的尚无输出卡）已存在就复用 ⇒ 不与 `toolcall_start`、`message_end`
+  /// 两条既有建块路径叠出两张卡。已有输出/错误/中止的卡**不复活**。
+  bool _ensureRunningToolBlock(String id, String name) {
+    for (final m in msgs.reversed) {
+      for (final b in m.blocks.reversed) {
+        if (b.kind != 'tool') continue;
+        final same = id.isNotEmpty ? b.id == id : (name.isNotEmpty && b.toolName == name);
+        if (!same) continue;
+        if (b.output.isEmpty && b.images.isEmpty && !b.isError && !b.aborted) {
+          b.runningTool = true;
+        }
+        return false;
+      }
+    }
+    _ensureAssistant();
+    _curAssistant!.blocks
+        .add(ChatBlock('tool')
+          ..id = id
+          ..toolName = name
+          ..runningTool = true
+          ..reveal = -1);
+    return true;
   }
 }

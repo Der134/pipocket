@@ -152,6 +152,104 @@ void main() {
         '③ 无值开 codemode ⇒ 保住 App 默认 powershell + 新项', '$anon');
   }
 
+  // ── ④ A25/L72：工具**执行期间**必须有「运行中」卡 ─────────────────────
+  {
+    final r = ChatReducer();
+    r.handleEvent({'type': 'agent_start'});
+    final o = r.handleEvent(
+        {'type': 'tool_execution_start', 'toolCallId': 'x1', 'toolName': 'bash'});
+    _check(r.msgs.isNotEmpty && r.msgs.last.blocks.isNotEmpty, '④ 执行开始就建出工具体');
+    final b = r.msgs.last.blocks.first;
+    _check(b.kind == 'tool' && b.runningTool, '④ 执行期卡片为「运行中」');
+    _check(b.toolName == 'bash', '④ 卡片带工具名');
+    _check(o.structural, '④ 标记结构性刷新（页面重绘）');
+    r.handleEvent({'type': 'tool_execution_start', 'toolCallId': 'x1', 'toolName': 'bash'});
+    _check(r.msgs.expand((m) => m.blocks).where((x) => x.kind == 'tool').length == 1,
+        '④ 同 id 重复 start 不叠卡（幂等）');
+    // 权威重建发生在工具仍在飞时 ⇒ 重建后必须保持「运行中」（否则卡片会闪成「执行成功 · 0.0s ✓」）
+    r.handleEvent({
+      'type': 'message_end',
+      'message': {
+        'role': 'assistant',
+        'content': [
+          {
+            'type': 'toolCall', 'id': 'x1', 'name': 'bash',
+            'arguments': {'command': 'sleep 60'},
+          },
+        ],
+        'stopReason': 'toolUse',
+      },
+    });
+    final tb = r.msgs.expand((m) => m.blocks).where((x) => x.kind == 'tool').toList();
+    _check(tb.length == 1 && tb[0].runningTool, '④ message_end 重建后（工具在飞）仍为运行中');
+    r.handleEvent({
+      'type': 'tool_execution_end',
+      'toolCallId': 'x1',
+      'toolName': 'bash',
+      'isError': false,
+      'durationMs': 60000,
+      'result': {
+        'content': [
+          {'type': 'text', 'text': 'done'},
+        ],
+      },
+    });
+    final tb2 = r.msgs.expand((m) => m.blocks).where((x) => x.kind == 'tool').toList();
+    _check(tb2.length == 1, '④ 结束后仍只有一张卡（无重复）');
+    _check(!tb2[0].runningTool && tb2[0].output == 'done' && tb2[0].seconds == '60.0s',
+        '④ 结束后填输出 + 引擎耗时 60.0s',
+        '${tb2[0].runningTool}/${tb2[0].output}/${tb2[0].seconds}');
+  }
+  {
+    // 执行期中止 ⇒ 卡片即时显示「已中止」（这正是 ① 要拿的真机可见路径）
+    final r = ChatReducer();
+    r.handleEvent({'type': 'agent_start'});
+    r.handleEvent({'type': 'tool_execution_start', 'toolCallId': 'x2', 'toolName': 'bash'});
+    final b = r.msgs.last.blocks.first;
+    _check(b.runningTool, '④ 中止前卡片为运行中');
+    r.markRunningToolsAborted();
+    _check(b.aborted && !b.runningTool, '④ 按停止 ⇒ 执行期卡片即时「已中止」');
+    r.handleEvent({
+      'type': 'tool_execution_end',
+      'toolCallId': 'x2',
+      'toolName': 'bash',
+      'isError': true,
+      'durationMs': 2500,
+      'result': {'content': 'Request was aborted'},
+    });
+    _check(b.aborted && !b.isError && b.seconds == '2.5s',
+        '④ 引擎补报 error ⇒ 仍显示已中止且保留耗时 2.5s',
+        '${b.aborted}/${b.isError}/${b.seconds}');
+  }
+
+  {
+    // A25/L72②：中止后**权威重建不得吞掉**「已中止」的工具卡
+    final r = ChatReducer();
+    r.handleEvent({'type': 'agent_start'});
+    r.handleEvent({'type': 'tool_execution_start', 'toolCallId': 'x3', 'toolName': 'bash'});
+    r.markRunningToolsAborted();
+    final b = r.msgs.last.blocks.first;
+    _check(b.aborted && !b.runningTool, '④ 中止后卡为「已中止」');
+    // pi 在中止时可能不回吐该 toolCall（真机实测：重建后卡片整张消失）
+    r.handleEvent({
+      'type': 'message_end',
+      'message': {'role': 'assistant', 'content': <Object>[], 'stopReason': 'aborted'},
+    });
+    final tb = r.msgs.expand((m) => m.blocks).where((x) => x.kind == 'tool').toList();
+    _check(tb.length == 1 && tb[0].aborted, '④ 权威重建后「已中止」卡不丢', '${tb.length}');
+    r.handleEvent({
+      'type': 'tool_execution_end',
+      'toolCallId': 'x3',
+      'toolName': 'bash',
+      'isError': true,
+      'durationMs': 9000,
+      'result': {'content': 'Request was aborted'},
+    });
+    final tb2 = r.msgs.expand((m) => m.blocks).where((x) => x.kind == 'tool').toList();
+    _check(tb2.length == 1 && tb2[0].aborted && tb2[0].seconds == '9.0s',
+        '④ 中止后仍回填引擎耗时 9.0s', '${tb2.length}/${tb2.isEmpty ? '-' : tb2[0].seconds}');
+  }
+
   print('pi110_features_test: $_pass 通过 / $_fail 失败');
   if (_fail > 0) throw StateError('pi110_features_test 有 $_fail 条断言失败');
 }
