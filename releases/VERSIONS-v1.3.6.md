@@ -29,16 +29,21 @@
 
 两条各配一条**帧序回归断言**（`pi110_features_test` ④ 帧序 / ④ 帧序2），断言「重建后卡片仍在且为已中止 + 耗时」。
 
-## 3. 真机验证（平板，v1.3.6/246；证据 `_scratch/v133-2026-10-12/`）
+## 3. 真机验证（证据 `_scratch/v133-2026-10-12/`、`_scratch/v136-2026-10-12/`）
 
-| 判据 | 结果 | 证据 |
-|---|---|---|
-| 一：执行期出现「运行中」卡 | ✅ **PASS** | 语义树 `bash · 运行中 · 2.0s → 7.0s`；截图 `shots/a25_running_card.png`（卡内可见 `bash` + `运行中 · 3.0s` + 入参） |
-| 二：执行中停止 ⇒ 卡片显示「已中止」 | ✅ **PASS** | 停止后 t=2.9s 捕获 `bash · 已中止`（`t_a25_verify.txt`）；截图 `shots/a25_aborted_card.png`：**工具卡保留**，徽标「已中止」+ 入参 `{"command":"sleep 20","timeout":30}` + 输出 `Command aborted` + 「展开完整输出（1 行）」 |
-| 收尾 | ✅ | IME 还原 `com.iflytek.inputmethod.miui/.FlyIME`；前台仍 PiPocket |
+| 设备 | 判据 | 结果 | 证据 |
+|---|---|---|---|
+| 平板（主题 21，宽屏） | 一：执行期「运行中」卡 | ✅ **PASS** | `bash · 运行中 · 2.0s → 7.0s`；`shots/a25_running_card.png` |
+| 平板 | 二：执行中停止 ⇒ 「已中止」卡 | ✅ **PASS** | 停止后 t=2.9s 捕获 `bash · 已中止`；`shots/a25_aborted_card.png`（卡保留 + 入参 + 输出 `Command aborted`） |
+| **手机（主题 02，窄屏）** | 一：执行期「运行中」卡 | ✅ **PASS** | `bash · 运行中 · 11.0s`（`shots_phone/a26_running.png`） |
+| **手机** | 二：执行中停止 ⇒ 「已中止」卡 | ✅ **PASS**（先误判后纠正） | 滚动后可见 `bash · 「已中止」 · Command aborted`（`shots_phone/a26_scrolled.png`）；**此前 FAIL 是测量伪影**——软键盘把列表尾部顶出视口（LESSONS **L73**） |
+| 两端 | 收尾 | ✅ | IME 各自还原（平板 iFlytek / 手机 Sogou）；前台仍 PiPocket；无残留弹层 |
+
+**已知 a11y 缺口（非阻塞，登记 TODO §A26）**：手机**运行期**卡片可见但不在语义树（平板宽屏在树里）；
+建议给 `PiToolCallCard` 补 `Semantics(label: '<tool> · <状态> · <耗时>')`。
 
 ## 4. 残余
 
-- 手机未装 v1.3.6（设备未连接）。
+- 手机 ✅ 已装 `1.3.6/246`（2026-10-12 02:24:31，`1.3.2/242 → 1.3.6/246`）。
 - v1.3.3 / v1.3.5 为中间构建（非交付物）。
-- C2 上游特性请求：`docs/pi-upstream-request-typed-models.md`。
+- a11y 语义缺口（见 §3 末）；C2 上游特性请求：`docs/pi-upstream-request-typed-models.md`。
