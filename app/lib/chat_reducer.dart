@@ -573,17 +573,31 @@ class ChatReducer {
         // ISSUE-025：先把还没揭示完的字符直接放全 —— 终稿是权威内容，
         // 不能因为动画还没跑完就少显示几个字。
         // A25/L72②：**在飞 / 已中止**的工具体不能被权威重建吞掉。
-        // 真机实测（v1.3.3，`bash: sleep 20` 中途点停止）：重建后整张工具卡消失、用户看不到「已中止」。
+        // 真机实测（v1.3.4，`bash: sleep 20` 中途点停止）：重建后整张工具卡消失、用户看不到「已中止」。
+        // ⚠️ 两点都不能错（各自都被真机打回过一次）：
+        //   ① 条件**不能**带 `output.isEmpty`：abort 时引擎先发 `tool_execution_end`（`Operation aborted` + durationMs，
+        //      `pi-agent-core/dist/agent-loop.js:429-438`）把卡填成「已中止 + 耗时」，再由 `handleRunFailure`
+        //      发 `message_end`（`agent.js:364-377`，content 不含 toolCall）⇒ 要求「无输出」会把卡丢掉；
+        //   ② 取块来源必须是**即将被 removeLast 掉的那条消息**（`last`），不能只取 `_curAssistant`：
+        //      工具卡常活在**已吸收的普通消息**里（`toolcall_start` 之后先来过一次 `message_end`，`_curAssistant` 已置空），
+        //      从 `_curAssistant` 取 ⇒ 搬运为空 ⇒ 卡随消息一起被删。
         final carried = <ChatBlock>[];
         for (final b in _curAssistant?.blocks ?? const <ChatBlock>[]) {
-          if (b.kind == 'tool' && (b.runningTool || b.aborted) && b.output.isEmpty) carried.add(b);
+          if (b.kind == 'tool' && (b.runningTool || b.aborted)) carried.add(b);
         }
         for (final b in _curAssistant?.blocks ?? const <ChatBlock>[]) {
           b.reveal = -1;
         }
         _curAssistant = null;
         final last = msgs.isNotEmpty && msgs.last.role == 'assistant' ? msgs.last : null;
-        if (last != null) msgs.removeLast();
+        if (last != null) {
+          for (final b in last.blocks) {
+            if (b.kind == 'tool' && (b.runningTool || b.aborted) && !carried.contains(b)) {
+              carried.add(b);
+            }
+          }
+          msgs.removeLast();
+        }
         // ISSUE-022：pi 请求失败时 content 是空数组，错误放在 errorMessage、
         // stopReason=error 里。直接 absorbMessage 会因 blocks 为空而整条丢弃
         // ——用户看到的就是"发出去了、没反应"，这是本 App 最严重的静默失败。
