@@ -1021,3 +1021,23 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 > **残余（UNKNOWN）**：steer（前台同步运行下无意义；异步在 Android 不可用 = L3 不做项，面板已写明）；
 > 中止后卡片显示「失败」而非「已中止」（pi 上报口径；要改需 reducer 按用户主动 abort 覆盖 —— 候选）；
 > 跨会话/历史运行聚合与 per-run 子会话费用拆分未做；手机侧 v1.2.41 待补装。
+
+## 60. 后台/异步子代理打通（phase-154, 2026-10-11, **v1.2.43 / 232**；v1.2.42/231 为中间构建）
+
+| # | 判据 | 结果 |
+|---|---|---|
+| 1 | exec 边界（零成本探针，引擎进程内） | ✅ 直接 exec libnode.so `A-OK`；**符号链接 node→libnode.so 可 exec**（`B1/B2/B3-OK`、`node <script.js>` = `SCRIPT-OK`）；**私有目录拷贝 = `EACCES`**（SELinux 拦 `app_data_file`）；原失败形态 `spawn('node')` = `EACCES` |
+| 2 | 宿主包/依赖 | ✅ `piPackageRoot = <support>/pi-apk`（App 自带）、peer 别名 **resolved=12 / missing=0**、`isAsyncAvailable()=true` ⇒ **无需装 96MB npm 包** |
+| 3 | 零构建验证 | ✅ 临时扩展注入 PATH ⇒ 后台 scout + `bg_wait` 成功（`FX6-MARKER-BG-ONE-4141`/`TWO-5252`，$0.02） |
+| 4 | App 侧固化 | ✅ `engine_service.dart`：`_ensureNodeShim`（符号链接，目标随 APK 升级自动刷新）+ 引擎/CLI env 注入 `PATH=<support>/bin:…` |
+| 5 | 固化自证（零成本） | ✅ `/asynccheck`：`PATH[0]=<support>/bin`、垫片存在且目标 = 新 APK 的 libnode.so、`spawn('node')` → `NODE-VIA-PATH-OK` |
+| 6 | 无脚手架真后台运行 | ✅ `subagent 执行成功` + `bg_wait 执行成功`；`FX7-MARKER-BG-ONE-7171`/`TWO-8282`；`$0.02 · 4 步` |
+| 7 | 团队页「后台运行」区 | ✅ `后台运行 · 2 已完成 · 1 异常` + 行（短 id · mode / 状态 · 时长 / 任务）；点行看输出 |
+| 8 | 运行中 + 停止/steer 可达（v1.2.43 修正后） | ✅ `后台运行 · 1 运行中 · 4 已完成`；`steer 按钮=True → steer 已发送`；`停止按钮=True → 停止已点击`（截图 `92/93`） |
+| 9 | 状态判定修正 | ✅ 真机 bug：`process-terminal.json` 早期 `state:"unknown"` 曾被判「异常」⇒ 运行中行不可达；改为「日志有 Ended/Duration ⇒ 已完成；observed ⇒ 按 exitCode；其余 ⇒ 运行中」+ 25 断言 |
+| 10 | 闸门/产物 | ✅ `dart analyze` 0；逻辑测试 **48/48**；`164BE51F…D34F`（75,162,794 B）双读 + testzip 通过；平板 1.2.43/232 |
+
+> 证据：`_scratch/pi-subagents-async-2026-10-11/`（`probe_report.md`、`probe_report3.md`、`async_run.txt`、`final_verify.txt`、`stop_steer2.txt`、`diag_crash.txt`、`shots/70..93`）。
+> 交付记录 `pipocket/releases/VERSIONS-v1.2.43.md`。
+> **残余（UNKNOWN）**：停止/steer 的**效果**未按 runId 逐份取证（按钮可达 + 命令已发 = 已验证；下一轮查该 run 的
+> `process-terminal.json`/日志是否在点击后提前收尾）；App 未做后台完成主动通知（靠 `bg_wait` 回收）；per-run 费用拆分未做；手机侧待补装。

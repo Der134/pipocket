@@ -13,6 +13,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'attach.dart';
+import 'async_runs.dart';
+import 'engine_setup.dart';
 import 'usage_metrics.dart';
 import 'chat_reducer.dart';
 import 'compact_receipt.dart';
@@ -1851,6 +1853,85 @@ class _ChatPageState extends State<ChatPage>
   /// 每个角色的状态都取自**真实运行态**（引擎开关、内置工具数、上次自检回执）——不伪造演示数据。
   static const int _teamRoleCount = 3;
 
+  /// 后台（异步）子代理运行：读 App 私有 cache 里的 pi-subagents run 目录。
+  ///
+  /// 为什么不从工具卡取：异步 run **不会**在聊天里留下持续可见的卡片（父会话只拿到
+  /// 「已派发」回执），而 run 目录与 App 同 uid ⇒ 可直接读（`async_runs.dart` 的注释有实测依据）。
+  Future<List<AsyncRun>> _loadAsyncRuns({int limit = 20}) async {
+    try {
+      final support = await EngineSetup.supportDir();
+      final cache = Directory('${support.path}/../cache');
+      if (!cache.existsSync()) return const [];
+      final runs = <AsyncRun>[];
+      String? read(String p) {
+        try {
+          final f = File(p);
+          return f.existsSync() ? f.readAsStringSync() : null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      for (final e in cache.listSync()) {
+        if (e is! Directory) continue;
+        if (!e.path.split('/').last.startsWith('pi-subagents-')) continue;
+        final runsDir = Directory('${e.path}/async-subagent-runs');
+        if (!runsDir.existsSync()) continue;
+        for (final r in runsDir.listSync()) {
+          if (r is! Directory) continue;
+          final id = r.path.split('/').last;
+          if (id.startsWith('.')) continue; // .active-runs / .terminal-runs 是标记目录
+          final run = parseAsyncRun(
+            runId: id,
+            logText: read('${r.path}/subagent-log-$id.md'),
+            terminalText: read('${r.path}/process-terminal.json'),
+            outputText: read('${r.path}/output-0.log'),
+          );
+          if (run != null) runs.add(run);
+        }
+      }
+      final sorted = sortAsyncRuns(runs);
+      return sorted.length > limit ? sorted.sublist(0, limit) : sorted;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 通过**与用户输入同一条路径**发送斜杠命令（`/` 开头 ⇒ 本地命令/扩展命令，零模型调用）。
+  Future<void> _sendSlash(String text) async {
+    if (!mounted) return;
+    _input.text = text;
+    await _send();
+  }
+
+  /// steer：给后台运行发一条中途消息（`/subagents-steer <run-id> <message>`）。
+  Future<void> _steerAsyncRun(AsyncRun r) async {
+    final t = PiTokens.of(context);
+    final ctrl = TextEditingController();
+    final msg = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('steer ${shortId(r.runId)}', style: piText(t, size: 15, weight: FontWeight.w700)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLines: 3,
+          decoration: const InputDecoration(hintText: '给这个后台运行的中途指令…'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('发送'),
+          ),
+        ],
+      ),
+    );
+    if (msg == null || msg.isEmpty) return;
+    await _sendSlash('/subagents-steer ${r.runId} $msg');
+    if (mounted) _toast('已发送 steer 指令（零模型调用）');
+  }
+
   Future<void> _showTeamSheet() async {
     final t = PiTokens.of(context);
     var tools = 0;
@@ -1879,6 +1960,9 @@ class _ChatPageState extends State<ChatPage>
     // pi 1.0.4 的 RPC 不回吐扩展命令文本、run 目录在私有路径，见 RESEARCH R18）。
     final runs = teamRuns(_reducer.msgs);
     final summary = teamRunSummary(runs);
+    final asyncRuns = await _loadAsyncRuns();
+    final asyncSummary = asyncRunSummary(asyncRuns);
+    if (!mounted) return;
     final ctx = _ctxPercent == null ? '—' : '${(_ctxPercent! * 100).round()}%';
     IconData runIcon(TeamRun r) => r.running
         ? Icons.play_circle_outline
@@ -1971,6 +2055,60 @@ class _ChatPageState extends State<ChatPage>
               ),
               const Divider(height: 18),
               Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
+                child: Text('后台运行 · $asyncSummary',
+                    style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text2)),
+              ),
+              if (asyncRuns.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 2, 18, 8),
+                  child: Text(
+                    '后台运行 = 不占用本轮、可中途 steer 的子代理。说「用 scout 在后台看看 …」即可派发；'
+                    '运行产物由 App 直接读（无需联网、不额外计费）。',
+                    style: piText(t, size: 11.5, height: 1.5, color: t.text3),
+                  ),
+                )
+              else
+                ...asyncRuns.map((r) => ListTile(
+                      dense: true,
+                      leading: Icon(
+                        r.running ? Icons.autorenew : Icons.task_alt,
+                        color: r.running ? t.accent : (r.state == '异常' ? t.errText : t.ok),
+                      ),
+                      title: Text(r.title,
+                          style: piText(t, size: 13.5, weight: FontWeight.w600, mono: true)),
+                      subtitle: Text(r.subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: piText(t, size: 11.5, height: 1.35, color: t.text2)),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (r.running) ...[
+                          TextButton(
+                            onPressed: () async {
+                              Navigator.pop(ctx2);
+                              await _sendSlash('/subagents-stop ${r.runId}');
+                            },
+                            child: const Text('停止'),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              Navigator.pop(ctx2);
+                              await _steerAsyncRun(r);
+                            },
+                            child: const Text('steer'),
+                          ),
+                        ],
+                      ]),
+                      onTap: () => _showAsyncOutput(r),
+                    )),
+              if (asyncRuns.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                  child: Text('点一行看该次后台运行的输出；停止/steer 走扩展命令（零模型调用）。',
+                      style: piText(t, size: 11.5, color: t.text3)),
+                ),
+              const Divider(height: 18),
+              Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
                 child: Text('角色视图',
                     style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text2)),
@@ -2000,6 +2138,30 @@ class _ChatPageState extends State<ChatPage>
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// 单次后台运行的输出（`output-0.log` 正文）。
+  Future<void> _showAsyncOutput(AsyncRun r) async {
+    final t = PiTokens.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('后台运行 ${shortId(r.runId)}（${r.state}）',
+            style: piText(t, size: 15, weight: FontWeight.w700)),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              r.output.isEmpty ? '（暂无输出；运行中可稍后刷新）' : r.output,
+              style: piText(t, size: 12, height: 1.45, mono: true, color: t.text),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('关闭')),
+        ],
       ),
     );
   }

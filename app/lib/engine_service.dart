@@ -216,6 +216,47 @@ fi
     return f.path;
   }
 
+  /// 「后台/异步子代理」修复（2026-10-11，探针实测结论）：把内嵌 node 以**符号链接**形式
+  /// 暴露成 PATH 里的 `node`。
+  ///
+  /// 为什么必须做（FACT，引擎进程内探针）：pi-subagents 的 async 路径是
+  /// `spawn('node', [jitiCli, runner, …])`（`src/shared/node-executable.js:16-20`：
+  /// 只有 `process.execPath` 的**文件名**是 node/nodejs 时才用它，否则回退字面量 `"node"` 走 PATH）。
+  /// 设备上 `process.execPath = nativeLibraryDir/libnode.so` ⇒ 回退成 `"node"` ⇒ **EACCES**（PATH 里没有 node）。
+  ///
+  /// 为什么是符号链接而不是拷贝（FACT，同一探针）：App 私有目录（`app_data_file`）被 SELinux 拒 exec
+  /// —— 拷贝 libnode.so 到私有目录再 exec = `EACCES`；而**符号链接的目标仍是 APK 的 native lib 目录**
+  /// （本就可执行），exec 走目标 inode 的标签 ⇒ 实测 `node -e` / `node <script.js>` 均成功。
+  ///
+  /// 与 [`_writeBashEnv`] 的关系：那个是 bash 内生效的**函数**垫片（只覆盖 shell）；
+  /// 本符号链接覆盖**不经 shell 的 spawn**（子代理 runner 正是这种）。
+  String _ensureNodeShim(String supportPath, String nativeDir) {
+    final binDir = Directory('$supportPath/bin')..createSync(recursive: true);
+    final target = '$nativeDir/libnode.so';
+    for (final name in const ['node', 'nodejs']) {
+      final linkPath = '${binDir.path}/$name';
+      try {
+        final link = Link(linkPath);
+        if (link.existsSync()) {
+          // 目标会随 App 升级换目录（APK 路径含哈希）⇒ 目标不一致就重建。
+          String? cur;
+          try {
+            cur = link.targetSync();
+          } catch (_) {}
+          if (cur == target) continue;
+          link.deleteSync();
+        } else if (FileSystemEntity.typeSync(linkPath) !=
+            FileSystemEntityType.notFound) {
+          File(linkPath).deleteSync(); // 历史遗留的普通文件（早期拷贝方案）占位
+        }
+        link.createSync(target);
+      } catch (_) {
+        // 失败不阻断启动：异步委派会退化为「不可用」，其余能力不受影响。
+      }
+    }
+    return binDir.path;
+  }
+
   /// 启动 pi（幂等：已运行则直接返回）。
   /// 成功后自动拉起前台 Service，在通知栏显示"Pi 引擎运行中"，
   /// 告知系统不要杀这个进程。
@@ -260,6 +301,8 @@ fi
       Directory(_home!).createSync(recursive: true);
       await EngineSetup.ensureLibs(); // bash 链新增库也在此补齐（幂等）
       await _ensureShellPath(nativeDir);
+      // 后台/异步子代理：PATH 里要有名为 node 的可执行体（符号链接 → nativeLibraryDir/libnode.so）。
+      final nodeShimDir = _ensureNodeShim(support.path, nativeDir);
       // ISSUE-097（2026-10-10 B14 取证发现）：`npm` 目录**丢失不会自愈** ——
       // `extractNpm()` 只在「安装引擎资产」时被调，而 `extractPi()` 只由用户点按钮触发
       // ⇒ 已 marker 命中的机子上，被清掉/丢掉的 `<support>/npm` 永远不回来：
@@ -309,6 +352,8 @@ fi
           // skill 工具链只能走 LLM fallback。见 _writeBashEnv 的说明。
           'BASH_ENV': bashEnv,
           'PIPOCKET_NODE_BIN': _nodeBin!,
+          // 后台/异步子代理（pi-subagents async）：spawn('node') 走 PATH ⇒ 必须把垫片目录放最前。
+          'PATH': '$nodeShimDir:${Platform.environment['PATH'] ?? ''}',
           ...extraEnv,
         },
       );
@@ -802,6 +847,9 @@ fi
       final home = '$supportPath/pihome';
       trace.add('home="$home"');
       Directory(home).createSync(recursive: true);
+      // 一次性 CLI 通道也带上同一个 node 垫片（pi install 等可能 spawn node）。
+      final shimDir = _ensureNodeShim(supportPath, nativeDir);
+      trace.add('nodeShim="$shimDir"');
 
       return (
         node: nodeBin.path,
@@ -812,6 +860,7 @@ fi
           'OPENSSL_CONF': '/dev/null',
           'HOME': supportPath,
           'PI_CODING_AGENT_DIR': home,
+          'PATH': '$shimDir:${Platform.environment['PATH'] ?? ''}',
         },
         // ISSUE-029：CLI 通道也用用户的工作区，否则 `pi install ./x` 之类
         // 会在私有目录里找相对路径，跟引擎看到的目录不是一回事。
