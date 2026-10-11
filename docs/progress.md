@@ -3472,3 +3472,35 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   点中心无效，要点**按钮实际区域**；④ Flutter confirm 弹层按钮是 **是/否**（不是 确定/取消），且弹层会挡住 rail。
 - **残余（UNKNOWN）**：手机侧 v1.2.37 待接入补装（`3B1647011PA00000` 本轮未接入）；ISSUE-065 的
   `setStatus/setWidget` 卡片行未观测到（标题行正常）；「依赖清单 ↔ tgz 成员」对账脚本未落地。
+
+---
+
+## phase-151（2026-10-11）— 团队协作 L1 打通（**v1.2.38 / 227**，assetVersion 9）
+
+- **目标**（D26 阶段 1）：设备端装 `pi-subagents` → 零成本体检 → **1 次真实 scout**。
+- **装包（FACT）**：App 内 `安装` 对话框（字面输入 `npm:pi-subagents`，对话框 2 回显 `install npm:pi-subagents` + 安全提示）
+  ⇒ `added 7 packages, audited 10 packages in 3s`、`found 0 vulnerabilities`；`pi list` = `User packages: npm:pi-subagents`
+  （落 `/data/user/0/com.pipocket.pipoc/files/pihome/npm/node_modules/pi-subagents`，退出码 0）。IME 用后即恢复。
+- **扩展加载**：重启引擎 ⇒ `运行中`、**扩展命令 ×21、技能 ×2、工具 ×10**。
+- **零成本体检**：`/subagents-doctor` 经 RPC 执行（诊断包证据：`setStatus subagent-slash running…` → 清除；`setWidget subagent-async`）。
+  ⚠️ **pi 1.0.4 的 RPC 通道不把扩展命令的报告作为聊天消息回吐**（本机 1.1.0 探针有 message 帧、设备无）⇒ App 只弹
+  「该输入已由扩展处理」SnackBar；报告文本不上屏（L2 团队页需自建展示面）。
+- **异步路径（预期失败）**：默认 `async:true` ⇒ `[pi-subagents] async spawn failed: spawn node EACCES`
+  （Android 无 `node` 可执行 + 私有目录 SELinux 拒 exec）⇒ 与 D26 的「L3 不做」一致。
+- **第二层缺包（ISSUE-099，FACT）**：显式 `async:false` 前台路径报 `Cannot find module 'chalk'`（pi 未打包的 `dist/cli/args.js`）。
+  资产 `node_modules` 是裁剪闭包（58 包/31.3MB），dist 代码仍 import 若干裸模块。
+  修法：脚本 `repack_pi_asset.mjs` 静态求引用集 + 传递闭包 → 补 17 个可运行包（跳过类型/可选原生）⇒ tgz 9.21→**11.48MB**、**assetVersion 9**；
+  本地 6 个 dist 入口 `import` 全 OK + 扩展加载复验通过。
+- **真机验收（平板，唯一计费步骤已授权）**：重装资产（横幅消失、marker=9）→ 引擎 `运行中` → 提示词
+  `Call the subagent tool now. Use agent scout and set async to false…`（193 字符面）⇒
+  **工具卡 `subagent 执行成功 · 0.0s ✓`**、**子会话 `subagent-scout-5133c329-…-1`（今天 08:39 · 11 条 · <$0.01）**、
+  父会话原文「The scout agent reported the following MARKER strings:」+ 三标记命中；
+  成本 `1 轮 · 2 步 · 7.4k tok · 缓存 94.6% · $0.01`；诊断包含 `setWidget subagent-fleet-status`。
+- **闸门与产物**：`dart analyze` 0；逻辑测试 46/46；`√ Built (71.7MB)`；产物 `E5570375…F845B1`（75,143,826 B）双读 + testzip 通过 + 与上版不同；平板 1.2.38/227。
+- **设备还原**：探针会话 7 个全部删除、`scout-fixture/` 删除、引擎运行中、IME 恢复（讯飞 FlyIME）。
+- **本轮踩坑（LESSONS L63）**：① `adb shell input text` 遇 `(`/`)`/`'` **整体失败**（0 字符；长度/`.`/`/`/`:` 正常）；
+  ② IME 反复开关会让 **Flutter 输入连接失效**（keyevent 与 input text 都不落字）⇒ 必须 `force-stop` 重拉后再注入；
+  ③ 单禁当前 IME 不足（回退到其它中文 IME 仍合成拼音）⇒ 采用「重拉 + 禁当前 IME」配方并复读校验；
+  ④ 含空格的路径在 `adb shell` 里必须显式加引号（否则 `rm -rf` 静默失败——夹具残留被我发现并补删）。
+- **残余（UNKNOWN）**：手机侧 v1.2.38 待接入补装；`async:false` 目前靠提示词显式要求（阶段 2 需固化）；
+  扩展命令报告文本在 pi 1.0.4 不上屏（L2 待建展示面）；依赖对账脚本尚未纳入常规流程。

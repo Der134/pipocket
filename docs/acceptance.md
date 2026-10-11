@@ -962,3 +962,25 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 > `_scratch/pi-subagents-recon-2026-10-11/`（`probe_rpc.out.txt`、`probe_doctor.out.txt`、`doctor_report.txt`、`pi104_jiti_experiment.md`）。
 > 交付记录：`pipocket/releases/VERSIONS-v1.2.37.md`。**残余（UNKNOWN）**：手机侧 v1.2.37 待接入补装；
 > ISSUE-065 的 `setStatus/setWidget` 卡片行未观测到（标题行正常）；「依赖清单 ↔ tgz 成员」对账脚本未落地。
+
+## 57. 团队协作 L1 打通轮（phase-151, 2026-10-11, **v1.2.38 / 227**，assetVersion 9）
+
+| # | 判据 | 结果 |
+|---|---|---|
+| 1 | 包安装（App 内 `pi install`） | ✅ `> pi install npm:pi-subagents` → `added 7 packages, audited 10 packages in 3s`、`pi list` = `User packages: npm:pi-subagents`（落 `<pihome>/npm/node_modules`，退出码 0） |
+| 2 | 扩展加载 | ✅ 引擎 `运行中`、`扩展命令 ×21`、`技能 ×2` |
+| 3 | 零成本命令执行 | ✅ `/subagents-doctor`：诊断包 `setStatus subagent-slash running…` → 同秒清除；`setWidget subagent-async`（pi 1.0.4 不把报告作为聊天消息回吐 ⇒ 报告文本不上屏，已登记） |
+| 4 | 异步路径（预期不可用） | ✅ 证据：`[pi-subagents] async spawn failed: spawn node EACCES`（Android 无 `node`；D26 的 L3 不做项） |
+| 5 | 前台路径（修复后） | ✅ 补 17 个运行期依赖（assetVersion 9）后：工具卡 **`subagent 执行成功`**（修复前 = `执行失败` + `Cannot find module 'chalk'`） |
+| 6 | **子会话物证** | ✅ 会话列表：**`subagent-scout-5133c329-39d8-46f0-836e-e8dabf03bd74-1`（今天 08:39 · 11 条 · <$0.01）** |
+| 7 | 委派结果 | ✅ 父会话原文「The scout agent reported the following MARKER strings:」+ `a.js: …ALPHA-4711` / `b.md: …BRAVO-5822` / `c.py: …CHARLIE-6933` |
+| 8 | 成本可见 | ✅ `1 轮 · 2 步 · 7.4k tok · 缓存 94.6% · $0.01`（用户授权的唯一计费步骤） |
+| 9 | 资产补齐的本地验证 | ✅ 6 个 dist 入口逐个 `import` 全 OK；`uidemo2`=1 命令、`pi-subagents`=19 命令（stderr 空） |
+| 10 | 产物 | ✅ `E5570375…F845B1`（75,143,826 B）双读一致 + `testzip()` = None + 与 v1.2.37 不同；平板 1.2.38/227 |
+| 11 | 闸门 | ✅ `dart analyze` 0；逻辑测试 **46/46**；`√ Built …app-release.apk (71.7MB)` |
+| 12 | 设备还原 | ✅ 探针会话 7 个删除、`scout-fixture/` 删除、引擎运行中、IME 恢复 |
+
+> 新增缺陷 **ISSUE-099**（资产依赖闭包漏项；已修）。交付记录 `pipocket/releases/VERSIONS-v1.2.38.md`；
+> 证据 `_scratch/pi-subagents-stage1-2026-10-11/`（`install.txt`、`doctor.txt`、`scout.txt`、`v38_scout.txt`、`diag_v38.txt`、`shots/`）。
+> **残余（UNKNOWN）**：手机侧 v1.2.38 待接入补装；`async:false` 依赖提示词显式要求（阶段 2 需固化为项目指令）；
+> 扩展命令报告文本在 pi 1.0.4 RPC 下不上屏（L2 团队页需自建展示面）。
