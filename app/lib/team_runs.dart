@@ -55,12 +55,14 @@ class TeamRun {
   bool get running => status == '运行中';
   bool get aborted => status == '已中止';
 
-  /// 列表副标题：`任务 · 时长`（空段自动省略）。
+  /// 列表副标题：`async（后台运行） · 任务 · 时长`（空段自动省略）。
+  ///
+  /// 标注**前置**：任务文本很长时 ListTile 会截断，若把 async 放在末尾，真机几乎看不到（v1.2.47 实测）。
   String get subtitle {
     final parts = <String>[
+      if (isAsync) 'async（后台运行）',
       if (task.isNotEmpty) task,
       if (seconds.isNotEmpty) seconds,
-      if (isAsync) 'async（后台运行）',
     ];
     return parts.isEmpty ? '（无任务描述）' : parts.join(' · ');
   }
