@@ -25,6 +25,7 @@ import 'error_attribution.dart';
 import 'extension_ui.dart';
 import 'local_commands.dart';
 import 'markdown_view.dart';
+import 'model_default.dart';
 import 'scroll_follow.dart';
 import 'session_manager.dart';
 import 'session_stats.dart';
@@ -448,11 +449,7 @@ class _ChatPageState extends State<ChatPage>
       if (isUnknown) {
         try {
           final s = await SettingsManager.instance.readSettings();
-          final prov = s['defaultProvider'] as String?;
-          final model = s['defaultModel'] as String?;
-          final label = (model == null || model.isEmpty)
-              ? ''
-              : (prov == null || prov.isEmpty ? model : '$prov/$model');
+          final label = defaultModelLabel(s);
           if (mounted) setState(() => _modelFallback = label);
         } catch (_) {}
       } else if (_modelFallback.isNotEmpty) {
@@ -637,6 +634,12 @@ class _ChatPageState extends State<ChatPage>
                 Navigator.pop(ctx);
                 try {
                   await _svc.rpc({'type': 'set_model', 'provider': m['provider'], 'modelId': m['id']});
+                  // 固化默认模型（真机 v1.2.48：pi 的 RPC set_model 不带 persist ⇒ 默认模型不落盘，
+                  // 引擎/App 重启后回到旧默认）。这里按 pi 的 settings.json 键名合并写回。
+                  try {
+                    await SettingsManager.instance.writeSettings(
+                        defaultModelPatch('${m['provider']}', '${m['id']}'));
+                  } catch (_) {}
                   final st = await _svc.rpc({'type': 'get_state'}, timeout: const Duration(seconds: 8));
                   final data = st['data'] as Map<String, dynamic>? ?? {};
                   if (mounted) {
@@ -646,6 +649,8 @@ class _ChatPageState extends State<ChatPage>
                           (data['model']?['provider'] as String?) ?? _modelProvider;
                       _thinking = (data['thinkingLevel'] ?? _thinking) as String;
                     });
+                    final label = _modelProvider.isEmpty ? _modelId : '$_modelProvider · $_modelId';
+                    _toast('已切换并设为默认模型：$label（重启后仍生效）');
                   }
                 } catch (e) {
                   if (mounted) {

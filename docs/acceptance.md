@@ -1058,6 +1058,17 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 > 证据：`_scratch/pi-subagents-todo-2026-10-11/`（`verify.txt`、`verify2.txt`、`flash_probe.txt`、`diag_cfg.txt`、`shots/110..124`）；交付记录 `pipocket/releases/VERSIONS-v1.2.47.md`。
 > **阻塞（UNKNOWN）**：`opencode-go · deepseek-v4-flash` 持续 **429**（3 次探活、$0.00）⇒ 第 6/7 项真机验收暂停；通知仅前台可见；手机侧待补装。
 
+## 62. 模型选择固化 + 中止卡片保持现状（phase-156, 2026-10-11, **v1.2.49 / 238**）
+
+| # | 判据 | 结果 |
+|---|---|---|
+| 1 | 根因回源 | ✅ `rpc-mode.js:371` 的 `session.setModel(model)` 未带 `{persist:true}`（`agent-session.js:1944-1952` 才有落盘分支）；pi 读 `settings.json` 的 `defaultProvider`/`defaultModel`（`settings-manager.js:99,506-523`） |
+| 2 | 实现 | ✅ 新增纯逻辑 `model_default.dart`（补丁 + 标签）；`_pickModel` 成功后走 `SettingsManager.writeSettings` 合并写回；`_modelFallback` 复用标签函数 |
+| 3 | 单测 | ✅ `model_default_test` **10 断言**（键名与 pi 一致 / 标签拼装 / 缺项兜底 / 浅层合并不覆盖其它键）；逻辑测试 **49/49** |
+| 4 | 真机固化 | ✅ 起始 `deepseek · deepseek-v4-pro` → 选 `deepseek/deepseek-flash`（芯片+引擎行同步）→ **`am force-stop` + 重启** ⇒ 芯片仍 `deepseek · deepseek-flash`、引擎行 `引擎已就绪：deepseek-flash`（截图 `211`） |
+| 5 | 中止卡片 | ✅ **保持现状（用户拍板）**：不改 reducer ⇒ 灰「已中止」徽标继续「不可达（有证据）」；`markRunningToolsAborted` 与 4 断言保留。决策 D29 |
+| 6 | 闸门/产物 | ✅ `dart analyze` 0；`8DAD7FE5…FFAA`（75,170,262 B）；平板 1.2.49/238 |
+
 > 证据：`_scratch/pi-subagents-async-2026-10-11/`（`probe_report.md`、`probe_report3.md`、`async_run.txt`、`final_verify.txt`、`stop_steer2.txt`、`diag_crash.txt`、`shots/70..93`）。
 > 交付记录 `pipocket/releases/VERSIONS-v1.2.43.md`。
 > **残余（UNKNOWN）**：停止/steer 的**效果**未按 runId 逐份取证（按钮可达 + 命令已发 = 已验证；下一轮查该 run 的
