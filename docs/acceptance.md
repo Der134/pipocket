@@ -984,3 +984,20 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 > 证据 `_scratch/pi-subagents-stage1-2026-10-11/`（`install.txt`、`doctor.txt`、`scout.txt`、`v38_scout.txt`、`diag_v38.txt`、`shots/`）。
 > **残余（UNKNOWN）**：手机侧 v1.2.38 待接入补装；`async:false` 依赖提示词显式要求（阶段 2 需固化为项目指令）；
 > 扩展命令报告文本在 pi 1.0.4 RPC 下不上屏（L2 团队页需自建展示面）。
+
+## 58. 团队协作阶段 2：移动端口径固化（phase-152, 2026-10-11, **无版本变更**；v1.2.38 / assetVersion 9）
+
+| # | 判据 | 结果 |
+|---|---|---|
+| 1 | 设备侧杠杆可行性 | ✅ 机制回源：`async` 只能来自 **agent frontmatter**（`agents.js:1961`）或**调用方入参**；`agentOverrides` 解析器**不含 async**；扩展 config（`asyncByDefault`/`toolActivation`/spawn caps）落 **App 私有目录**不可写 ⇒ 唯一可行 = 工作区项目作用域文件 |
+| 2 | 项目文件就位 | ✅ `<workspace>/.pi/agents/` 6 个 agent（builtin 原文 + `async: false`）、`AGENTS.md`（3011 B，含激活步骤与成本护栏）、`.pi/settings.json`（`thinking=false` + `modelScope …allow:["inherit"]`） |
+| 3 | 配置合法性（零成本） | ✅ 首版 `modelScope` 形状错误被诊断包捕获（`invalid 'modelScope.agents.scout'; expected an object`）⇒ 按 `model-scope.js:130-137` 修正为 `{allow:[…]}`；重启后**新时间段无 stderr 报错** |
+| 4 | **普通说法即委派**（核心） | ✅ 提示词`Use the scout agent to recon ./fx2 … Under 80 words.`（**未提 async**）⇒ 模型先激活再委派，工具卡 **`subagent 执行成功`** |
+| 5 | 结果正确 | ✅ `one.txt → FX2-MARKER-ONE-1122`、`two.txt → FX2-MARKER-TWO-3344` |
+| 6 | **成本受控** | ✅ `$0.01 · 1 轮 · 3 步 · 13.7k tok`；模型自调侦察工具 1 次。对照未固化失败轮：`$0.06 · 377.5k tok · 31 步`（跳过激活、自己做完侦察） |
+| 7 | 设备还原 | ✅ 探针会话全删、`fx2/` 删除、工作区 = 用户文件 + 本轮交付文件、引擎 `运行中` |
+
+> 证据：`_scratch/pi-subagents-stage2-2026-10-11/`（`README.md`、`verify.txt`、`settings_check.txt`、`diag_s2.txt`、`diag_s2b.txt`、`shots/40_stage2_result.png`、
+> `project-files/`、`tools/gen_project_files.mjs`）。
+> **残余（UNKNOWN）**：全局 spawn/fan-out 上限与 `toolActivation=eager` 无法从项目侧设置（私有 config）⇒ 依赖指令 + 成本护栏；
+> 多样本依从性未做（判据 = 重复 3 次均出现 `subagent` 卡）；手机侧项目文件待补推。

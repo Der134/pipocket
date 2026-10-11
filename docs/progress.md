@@ -3504,3 +3504,28 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   ④ 含空格的路径在 `adb shell` 里必须显式加引号（否则 `rm -rf` 静默失败——夹具残留被我发现并补删）。
 - **残余（UNKNOWN）**：手机侧 v1.2.38 待接入补装；`async:false` 目前靠提示词显式要求（阶段 2 需固化）；
   扩展命令报告文本在 pi 1.0.4 不上屏（L2 待建展示面）；依赖对账脚本尚未纳入常规流程。
+
+---
+
+## phase-152（2026-10-11）— 团队协作阶段 2：移动端口径固化（**无版本变更**）
+
+- **目标**（D26 阶段 2）：普通说法（「用 scout 看看…」）默认走**前台委派**，并给成本设边界；**不改 APK**。
+- **机制回源（FACT）**：`async` 只能来自 **agent frontmatter**（`agents.js:1961-1967` → `defaultAsync`）或调用方入参；
+  `subagents.agentOverrides` 解析器**不接受 async**（`agents.js:760-889`）；扩展 config（`asyncByDefault`/`toolActivation`/spawn caps）
+  落 `<agentDir>/extensions/subagent/config.json` = **App 私有目录**（release 下 adb 不可写）。
+  ⇒ 设备侧唯一可行杠杆 = **工作区项目作用域文件**（`.pi/agents/*.md`、`AGENTS.md`、`.pi/settings.json`）。
+- **交付物**（已推到平板工作区）：6 个 project agent（builtin 原文 + `async: false`）、`AGENTS.md`（硬约束 + 纪律 + **激活步骤** + 成本护栏）、
+  `.pi/settings.json`（`thinking=false` + `modelScope.agents.<name>.allow=["inherit"]`）；生成脚本 `gen_project_files.mjs`。
+- **首次失败与止损（FACT，代价 $0.06）**：第一版提示词只说「Use the scout agent…」，模型**跳过装载器**、自己用 bash/read 做完侦察
+  ⇒ `31 步 · 377.5k tok · $0.06` 且**零委派**；我用「停止生成」止损。
+  根因：pi-subagents 对新会话先暴露**装载器 `subagents_enable`**（缓存友好），不调用它就没有 `subagent` 工具。
+  ⇒ 在 `AGENTS.md` 写明「先激活、再 `subagent({async:false})`」并把「自调侦察工具 ≤2 次」写进护栏。
+- **修正后验收（FACT，唯一计费步骤 $0.01）**：提示词**未提 async** ⇒ 模型原文「I'll activate the subagent tool and launch a read-only scout.」，
+  工具卡 **`subagent 执行成功`**，`one.txt → FX2-MARKER-ONE-1122` / `two.txt → FX2-MARKER-TWO-3344`，
+  成本 `$0.01 · 1 轮 · 3 步 · 13.7k tok · 缓存 69.7%`（自调侦察工具 1 次）。
+- **我引入的配置错误（已修，零成本核验）**：`.pi/settings.json` 的 `modelScope.agents.<name>` 需**对象**（`{allow:[…]}`），
+  我首版写成数组 ⇒ 诊断包 `Failed to refresh advertised agents: … invalid 'modelScope.agents.scout'; expected an object`；
+  按 `model-scope.js:130-137,158-163` 修正后重启引擎，**新时间段无 stderr 报错**。
+- **设备还原**：探针会话全删、`fx2/` 删除、工作区 = 用户文件 + 本轮交付文件、引擎 `运行中`。
+- **残余（UNKNOWN）**：spawn/fan-out 全局上限与 `toolActivation=eager` 受限于私有 config（靠指令 + 护栏兜底）；
+  多样本依从性未做；手机侧项目文件待补推。
