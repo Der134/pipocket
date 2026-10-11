@@ -46,3 +46,16 @@
 - 通知仅 App 前台可见（系统通知需 `flutter_local_notifications` 依赖）。
 - 扩展 config 只暴露 `toolActivation` / `maxActiveAsyncRunsPerSession` 两键。
 - 手机侧 v1.2.49 待补装。
+
+## 5. 手机侧补装（2026-10-11，暂停点）
+
+**FACT**：手机 `3B1647011PA00000`（OPPO PMA110）由 v1.2.36 / 225 **覆盖安装到 v1.2.49 / 238**；
+设备 `pm path` 拉回的 `base.apk` sha256 = `8DAD7FE5A3D994CC2F9B78A325F8BD7F94A41CB63FCDF8AD6F3490F0EA58FFAA`，与 `releases/` 一致（75,170,262 B）。
+冒烟：App 起、引擎**运行中**（前台 Service · 自检 1.8s ✓）、聊天页/引擎页正常。
+
+**卡点（UNKNOWN，需人工 10 秒）**：手机**引擎资产仍是 `assetVersion 7`**（内嵌 9）。横幅要求「停止引擎后点『重装引擎资产』」，
+但窄屏下引擎卡把按钮合并为单个语义节点、且 `ready==false` 分支不渲染「停止引擎」（`ui/engine_page.dart:617-627`）⇒
+自动化按坐标点重装按钮多次未触发。**人工步骤**：点一次「⤓ 重装引擎资产」→ 重启 → 横幅消失、`扩展命令` 由 ×2 升到 ×21
+⇒ 随后复跑 **B8 / ISSUE-065**（jiti 已在 v8+ 资产里）。
+
+证据 `_scratch/phone-todo-2026-10-11/`（`smoke.txt`、`reattach_assets.txt`、`shots/300..302`、`330`）。
