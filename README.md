@@ -17,7 +17,9 @@
 
 | 能力 | 状态 |
 |------|------|
-| 内嵌引擎：ARM64 Node 26.4.0 + pi 0.87.1（RPC 模式，资产 assetVersion 6），沙盒内拉起 | ✅ 真机实测 |
+| 内嵌引擎：ARM64 Node 26.4.0 + pi **1.1.0**（RPC 模式，资产 assetVersion **10**），沙盒内拉起 | ✅ 真机实测 |
+
+> 已更正（2026-10-11）：原「pi 0.87.1（资产 assetVersion 6）」→ 现「**pi 1.1.0（assetVersion 10）**」（v1.3.0 / 240；0.87.1 / assetVersion 6 为历史时点口径）。（依据：`app/assets/engine/engine_manifest.json:1`；`app/pubspec.yaml:19` = `version: 1.3.0+240`；根仓 CHANGELOG.md:15-29；`releases/VERSIONS-v1.3.0.md:16-28`）
 | 引擎资产落盘、内置 bash 工具链（libbash.so），工具调用闭环 | ✅ 真机实测 |
 | 聊天页：流式渲染、思考/文本分块、统计条、发送/停止 | ✅ 真机实测 |
 | 模型与思考档位双 chip 切换 | ✅ 真机实测 |
@@ -35,16 +37,19 @@
 ## 2. 三步上手
 
 ```text
-1. 安装 releases/pipocket-v1.2.0-arm64-release.apk（72,216,786 B ≈ 68.9MiB，arm64-v8a，Android 7.0+）
+1. 安装 `releases/pipocket-v1.3.0-arm64-release.apk`（**75,213,914 B ≈ 71.7MiB**，arm64-v8a，Android 7.0+）
 2. 引擎页：点「安装引擎资产」→「启动引擎」；设置 → 供应商凭证里录一家 API Key
 3. 聊天页：新建会话 → 提问 → 看工具调用跑起来
 ```
 
-> 当前交付 **v1.2.0 (189) 单包**（同签名 `450abf95…10b556`，可覆盖升级、数据保留）；
-> 平板（Xiaomi Pad 7S Pro）已真机复验（覆盖安装 `Success`、版本位 1.2.0、设置页 10 个工具开关、
-> F1 codemode/tool_search 开关默认关、非白比 0.9995）；**手机（OPPO PMA110）本轮未接入**。
+> 当前交付 **v1.3.0 / 240 单包**（同签名 `450abf95…10b556`，可覆盖升级、数据保留）；
+> 平板（Xiaomi Pad 7S Pro）已真机复验（覆盖安装 `1.3.0 / 240` @ 2026-10-11 17:42:56、引擎重装资产后横幅消失、
+> 「关于·重新探测版本」= **pi 1.1.0**）；**手机（OPPO PMA110）= v1.2.50 / 239（引擎资产仍 assetVersion 7 / pi 1.0.4 —— 未随本轮升级）**。
 > 验收明细见 [`docs/acceptance.md`](docs/acceptance.md)、[`docs/progress.md`](docs/progress.md)
-> 与 `releases/VERSIONS-v1.2.0.md`。
+> 与 `releases/VERSIONS-v1.3.0.md`。
+>
+> 已更正（2026-10-11）：原「当前交付 **v1.2.0 (189)**｜安装 `releases/pipocket-v1.2.0-arm64-release.apk`（72,216,786 B）｜验收 `releases/VERSIONS-v1.2.0.md`」
+> → 现「**v1.3.0 / 240**｜`pipocket-v1.3.0-arm64-release.apk`（75,213,914 B）」（v1.2.0 为历史时点）。（依据：`releases/VERSIONS-v1.3.0.md:10-13`；根仓 `CHANGELOG.md:15-32`）
 > ⚠️ 本轮 `assetVersion` 由 5 升到 6：**覆盖安装新 APK 后首次启动会提示「引擎资产已过期」**，
 > 需在引擎页点「重装引擎资产」，下次启动才生效（既有防线的预期行为）。
 

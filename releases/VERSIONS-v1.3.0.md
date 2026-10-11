@@ -51,11 +51,15 @@
 
 ## 5. UNKNOWN / 残余（如实登记）
 
-- **`aborted` 与 `durationMs` 的真机取证未完成**：两条最小付费 prompt 经 `adb shell input text` 后**被弄坏**
-  （模型收到 `U色the八十toolto润： 1sleep2` 乱码、未执行 bash），未产出工具卡；**不再追加付费调用**，真机侧记 UNKNOWN。
-  逻辑层证据（27 断言）与引擎字段回源已齐；补证路径 = 用 App 输入框手打一条「用 bash 执行 sleep 12」并在运行中点停止。
-- **classifier 模型（GPT-6 Luna）**：`get_available_models` 是否返回分类器未验证（模型选择器只见 chat 模型）⇒ UNKNOWN，属排版决策项。
-- **program status（OSC 7501）**：TUI/终端专用，RPC 宿主是否有等价帧未查 ⇒ 不做实现，留待用户拍板。
+- **`durationMs` 真机 PASS（2026-10-11 20:2x）**：切英文 IME 绕开中文 IME 乱码后，用 `adb input text` 发
+  `Use the bash tool to run: sleep 12` ⇒ 工具卡 `bash · 执行成功 · **12.1s** ✓`（引擎上报的 `durationMs`，见 `shots/aborted_auto_03_final.png`）。
+- **中止流程 PASS / 工具卡「已中止」真机路径 UNKNOWN**：`sleep 20` 运行中点停止（停止键 `box=(1964,2168,2054,2258)`，t≈2.6s）
+  ⇒ 引擎回报 `This operation was aborted`、App 正确出中止收据卡；但两次停止都点在「工具卡尚未出现 / 命中旧卡」时，
+  且**运行中工具卡不在可视语义树**（uiautomator 只 dump 可见节点）⇒ 未捕到工具卡「已中止」。
+  逻辑层 27 断言已覆盖 `aborted=true ⇒ 已中止`；补证路径 = 长任务（如 sleep 60）+ 等卡片滚入视口后再停止。
+- **FACT（付费副作用）**：本轮共 3 次最小 deepseek-flash 调用，平板聊天页留下测试消息（sleep 12 成功 + sleep 20/30 中止收据），未清理。
+- **UNKNOWN**：classifier 模型（GPT-6 Luna）是否出现在 `get_available_models` 未验证（模型选择器只见 chat 模型）⇒ 属排版决策项。
+- **UNKNOWN**：program status（OSC 7501）在 RPC 宿主下是否有等价帧未查 ⇒ 用户已拍板「不做」。
 - 旧 `npm.tgz` 未动（与 pi 版本解耦）。
 
 ## 6. 需用户排版/拍板清单（不擅自实现）

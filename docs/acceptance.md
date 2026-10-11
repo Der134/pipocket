@@ -32,7 +32,9 @@
 | ISSUE-017 B | pi 0.85.1 RPC 模式真机跑通 | ✅ PASS | 同上 |
 | ISSUE-017 C | App 沙盒内 exec node 成功 | ✅ PASS | phase-05 |
 | **ISSUE-017 D** | **长时间稳定性** | ⚠️ **部分验证 → 已关闭（2026-09-23，phase-49）** | O3 首轮实测抓到真问题：ColorOS 切后台 26 秒 `o-stop` 杀进程（前台 Service 无效）→ ISSUE-050 三层加固 + 加白后后台存活 ≈30min、force-stop 自动恢复 PASS；**分场景长测（息屏/断网）用户拍板跳过**。见 §6 O3 |
-| ISSUE-018 | 引擎资产入 APK + 首启落盘 + 通信实测 | ✅ PASS | phase-08；后续 ISSUE-032 加了 `assetVersion` 版本判定，当前资产 = **5（pi 0.87.1）** |
+| ISSUE-018 | 引擎资产入 APK + 首启落盘 + 通信实测 | ✅ PASS | phase-08；后续 ISSUE-032 加了 `assetVersion` 版本判定，**时点值 = 5（pi 0.87.1）**；**当前资产 = 10（pi 1.1.0，v1.3.0 / 240）** |
+
+> 已更正（2026-10-11）：原「当前资产 = **5**（pi 0.87.1）」→ 现「**当前资产 = 10**（pi 1.1.0）」（5 = phase-61~85 期间的历史时点值；本文件 `:101` 记的 5→6 亦为历史）。（依据：`app/assets/engine/engine_manifest.json:1`；根仓 CHANGELOG.md:15-29；`releases/VERSIONS-v1.3.0.md:16,28`）
 | ISSUE-019 | 引擎服务化 + 聊天页 E2E（流式/统计/停止） | ✅ PASS | phase-09 |
 | ISSUE-020 | key 录入 → 写私有目录 auth.json + 供应商状态 | ✅ PASS | phase-09/10；供应商目录已扩到 **38 家**（phase-13 + ISSUE-024 补 moonshotai；phase-81 复核 `app/lib/providers.dart` 共 38 条 `ProviderSpec`） |
 | ISSUE-021 | 内置 bash 工具链工具调用闭环 | ⚠️ **结论修正：见 ISSUE-044** | phase-10 当时判 PASS **是误判**——`libiconv.so` 错命名使 bash 一直链接失败，且工具卡实时输出从不上屏，两个 bug 互相掩盖。phase-44 真机修复并 E2E 复验（工具卡显示真实 `bash-link-fixed-99`），另加 `tools/check-engine-libs.dart` 守护 |
@@ -367,7 +369,7 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 | 3 | 平板四栏第 2 行指标 = 带标签胶囊 `上下文 0% / $0.00 / 0 条`（手机竖屏保持纯文本） | ✅ | 平板 `v114_combo.png` 中段；手机 `04_header.png` |
 | 4 | 工具卡徽标 `执行成功 · 0.0s ✓`（平板）/ `1.7s ✓`（手机）；MCP 卡加 `入参:` 行 | ✅ | 平板 `11_card.png` |
 | 5 | 会话栏右上角「＋ 新建」文字按钮 + `工作区 · <cwd>` 分组 | ✅ | 平板 `v114_combo.png` 上段 |
-| 6 | 签名模块支持「标题 / 大值 / 副行」三行结构（`assetVersion 7`、`内置工具集`） | ✅ | 同上（副行可见） |
+| 6 | 签名模块支持「标题 / 大值 / 副行」三行结构（**v1.1.15 时点实测副行 = `assetVersion 7`**、`内置工具集`） | ✅ | 同上（副行可见） |
 | 7 | 缺陷修复：签名条 `stretch` 撞无界高度 ⇒ release 整页空白 | ✅ | 修复前 `09_engine_page.png`（空白）→ 修复后 `10_crop.png`（正常）；已写 `LESSONS.md` L24 + TROUBLESHOOTING Runbook |
 | 8 | 缺陷修复：手机 MCP 页按钮置灰（根因=手机资产仍 assetVersion 5） | ✅ | 手机重装资产（5 → 内嵌 7，`17_crop.png`）后「添加 Server」菜单可弹出（`21_crop.png`） |
 | 9 | 闸门 | ✅ | `dart analyze` 0；逻辑测试 27/27；双 flavor 构建 + 覆盖 `releases/`（versionCode 127；v1.1.14 产物已删除） |
