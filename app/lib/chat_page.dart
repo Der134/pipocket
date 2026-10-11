@@ -26,6 +26,7 @@ import 'scroll_follow.dart';
 import 'session_manager.dart';
 import 'settings_manager.dart';
 import 'shell_state.dart';
+import 'team_runs.dart';
 import 'ui/chat.dart';
 import 'ui/engine_page.dart'; // F3（ISSUE-072）：统计条改订阅共享的 engineSelfTestReceipt
 import 'widgets.dart';
@@ -1874,40 +1875,130 @@ class _ChatPageState extends State<ChatPage>
         state: _svc.isRunning ? '就绪' : '—',
       ),
     ];
+    // D26 阶段 3：委派运行视图——数据取「本会话里的 subagent 工具卡」（App 侧唯一稳定帧源；
+    // pi 1.0.4 的 RPC 不回吐扩展命令文本、run 目录在私有路径，见 RESEARCH R18）。
+    final runs = teamRuns(_reducer.msgs);
+    final summary = teamRunSummary(runs);
+    final ctx = _ctxPercent == null ? '—' : '${(_ctxPercent! * 100).round()}%';
+    IconData runIcon(TeamRun r) => r.running
+        ? Icons.play_circle_outline
+        : r.failed
+            ? Icons.error_outline
+            : r.aborted
+                ? Icons.cancel_outlined
+                : Icons.check_circle_outline;
+    Color runColor(TeamRun r) => r.running
+        ? t.accent
+        : r.failed
+            ? t.errText
+            : r.aborted
+                ? t.text3
+                : t.ok;
+
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
-              child: Text('智能体团队（$_teamRoleCount）',
-                  style: piTitle(t, size: 16, weight: FontWeight.w700)),
-            ),
-            ...roles.map((r) => ListTile(
-                  dense: true,
-                  leading: Icon(Icons.smart_toy_outlined, color: t.accent),
-                  title: Text(r.role, style: piText(t, size: 14, weight: FontWeight.w600)),
-                  subtitle: Text(r.who,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: piText(t, size: 12, mono: true, color: t.text2)),
-                  trailing: Text(r.state,
-                      style: piText(t, size: 11.5, color: _svc.isRunning ? t.ok : t.text3)),
-                )),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
-              child: Text(
-                '角色视图：数据来自本机真实状态（模型 / 内置工具 / 上次自检），非演示数据。'
-                '新增扩展或技能后，对应角色能力会随之变化。',
-                style: piText(t, size: 11.5, height: 1.5, color: t.text3),
+      isScrollControlled: true,
+      builder: (ctx2) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx2).size.height * 0.78),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 2),
+                child: Text('智能体团队（$_teamRoleCount 角色）',
+                    style: piTitle(t, size: 16, weight: FontWeight.w700)),
               ),
-            ),
-          ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                child: Text('委派运行 · $summary',
+                    style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text2)),
+              ),
+              if (runs.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 2, 18, 10),
+                  child: Text(
+                    '本轮还没有委派。在输入框里说「用 scout 看看 …」即可派一个只读子代理；'
+                    '移动端只支持前台委派（Android 无后台 runner）。',
+                    style: piText(t, size: 11.5, height: 1.5, color: t.text3),
+                  ),
+                )
+              else
+                ...runs.reversed.map((r) => ListTile(
+                      dense: true,
+                      leading: Icon(runIcon(r), color: runColor(r)),
+                      title: Text(teamRunTitle(r),
+                          style: piText(t, size: 14, weight: FontWeight.w600)),
+                      subtitle: Text(r.subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: piText(t, size: 11.5, height: 1.35, color: t.text2)),
+                      trailing: Text(r.status,
+                          style: piText(t, size: 11.5, weight: FontWeight.w600, color: runColor(r))),
+                      onTap: r.hasOutput ? () => _showRunOutput(r) : null,
+                    )),
+              if (runs.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                  child: Text('点一行查看该次委派的结果；结果原文也在聊天页的工具卡里。',
+                      style: piText(t, size: 11.5, color: t.text3)),
+                ),
+              const Divider(height: 18),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
+                child: Text('角色视图',
+                    style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text2)),
+              ),
+              ...roles.map((r) => ListTile(
+                    dense: true,
+                    leading: Icon(Icons.smart_toy_outlined, color: t.accent),
+                    title: Text(r.role, style: piText(t, size: 14, weight: FontWeight.w600)),
+                    subtitle: Text(r.who,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: piText(t, size: 12, mono: true, color: t.text2)),
+                    trailing: Text(r.state,
+                        style: piText(t, size: 11.5, color: _svc.isRunning ? t.ok : t.text3)),
+                  )),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
+                child: Text(
+                  '本会话花费 $_costText · 上下文 $ctx。'
+                  '角色视图数据来自本机真实状态（模型 / 内置工具 / 上次自检）；'
+                  '委派运行数据来自本会话的 subagent 工具卡。移动端只支持前台委派：'
+                  '运行随本轮结束，异步/后台与 steer 不可用（D26 的 L3 不做项）。',
+                  style: piText(t, size: 11.5, height: 1.5, color: t.text3),
+                ),
+              ),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+
+  /// 单次委派的结果原文（工具卡的 `output`）。
+  Future<void> _showRunOutput(TeamRun r) async {
+    final t = PiTokens.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${teamRunTitle(r)} 的结果',
+            style: piText(t, size: 15, weight: FontWeight.w700)),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: SelectableText(r.output,
+                style: piText(t, size: 12, height: 1.45, mono: true, color: t.text)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('关闭'),
+          ),
+        ],
       ),
     );
   }

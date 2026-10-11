@@ -1001,3 +1001,21 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 > `project-files/`、`tools/gen_project_files.mjs`）。
 > **残余（UNKNOWN）**：全局 spawn/fan-out 上限与 `toolActivation=eager` 无法从项目侧设置（私有 config）⇒ 依赖指令 + 成本护栏；
 > 多样本依从性未做（判据 = 重复 3 次均出现 `subagent` 卡）；手机侧项目文件待补推。
+
+## 59. 团队协作阶段 3：App 团队页（phase-153, 2026-10-11, **v1.2.39 / 228**）
+
+| # | 判据 | 结果 |
+|---|---|---|
+| 1 | 数据面决策 | ✅ 采用 `subagent` 工具卡（`args`/`output`/`seconds`/状态位）；排除「RPC 不回吐的扩展文本」与「私有路径 run artifacts」 |
+| 2 | 纯逻辑 + 测试（D10） | ✅ `app/lib/team_runs.dart`（不 import flutter）+ `team_runs_test.dart` 23 断言；`dart analyze` 0；逻辑测试 **47/47** |
+| 3 | 团队页 · 委派运行 | ✅ 面板 `委派运行 · 成功 1` + 行 `scout / <任务摘要> / 成功`（截图 `51_team_sheet.png`） |
+| 4 | 团队页 · 结果 | ✅ 点行弹窗 `scout 的结果`：完整子代理输出（含 `Run fan-out: 1/64 used` 与两条标记） |
+| 5 | 团队页 · 成本 | ✅ 页脚 `本会话花费 $0.01 · 上下文 0%`（真实 `get_session_stats`） |
+| 6 | 角色视图未回归 | ✅ 保留 3 条真实状态（模型 / 内置工具 ×10 / 上次自检 1.7s） |
+| 7 | 真实委派（唯一计费步骤） | ✅ 工具卡 `subagent 执行成功`，入参 `{"agent":"scout","async":false}`，结果 `FX3-MARKER-ALPHA-7788`/`BETA-9900`，`$0.01 · 2 步 · 8.9k tok` |
+| 8 | 产物 | ✅ `7914E850…FD2F`（75,148,678 B）三处同哈希（镜像 = releases = 平板拉回）；`√ Built (71.7MB)`；平板 1.2.39/228 |
+| 9 | 设备还原 | ✅ 探针会话全删（含子会话）、`fx3/` 删除、工作区 = 用户文件 + 阶段 2 交付文件、IME 恢复 |
+
+> 证据：`_scratch/pi-subagents-stage3-2026-10-11/`（`README.md`、`verify.txt`、`shots/50..52`）；交付记录 `pipocket/releases/VERSIONS-v1.2.39.md`。
+> **残余（UNKNOWN）**：steer（前台同步运行下无意义；异步在 Android 不可用 = L3 不做项）；停止复用既有「停止生成」；
+> 跨会话/历史运行聚合与 per-run 子会话费用拆分未做；手机侧 v1.2.39 待补装。
