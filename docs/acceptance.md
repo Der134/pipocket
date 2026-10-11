@@ -1073,3 +1073,21 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 > 交付记录 `pipocket/releases/VERSIONS-v1.2.43.md`。
 > **残余（UNKNOWN）**：停止/steer 的**效果**未按 runId 逐份取证（按钮可达 + 命令已发 = 已验证；下一轮查该 run 的
 > `process-terminal.json`/日志是否在点击后提前收尾）；App 未做后台完成主动通知（靠 `bg_wait` 回收）；per-run 费用拆分未做；手机侧待补装。
+
+## 63. 手机端 TODO 清空（phase-157, 2026-10-11, **手机补装 v1.2.49 / 238**）
+
+| # | 判据 | 结果 |
+|---|---|---|
+| 1 | 手机补装 | ✅ OPPO PMA110 `3B1647011PA00000`：v1.2.36 / 225 → **v1.2.49 / 238**（覆盖安装）；设备 `pm path` 拉回 `base.apk` sha256 = `8DAD7FE5A3D994CC2F9B78A325F8BD7F94A41CB63FCDF8AD6F3490F0EA58FFAA` = `releases/` 一致 |
+| 2 | 手机冒烟 | ✅ App 起、**引擎运行中**（前台 Service · 电池白名单 ✓ · 上次自检 1.8s ✓）、引擎页/聊天页正常上屏（`smoke.txt`、`shots/300..302`） |
+| 3 | 身份线（手机） | ✅ 已由 A11 手机 22 套截图 + `IDENTITY-RECHECK.md`（22/22 canvas Δ0）收口；原「手机端仍待验证」条目已加「已结案」留痕 |
+| 4 | B8 / ISSUE-066（helper 逐字断言） | ✅ PASS（v1.2.36）；本轮零设备复核：helper 文案与判据**仍一致**（`settings_page.dart:470`，无 UI 漂移） |
+| 5 | **B8 / ISSUE-065**（清除语义 + 停引擎清空落点） | ⏳ **未跑**：手机引擎资产仍 `assetVersion 7`（内嵌 9）⇒ 缺 jiti；**FACT：v9 资产 `pi.tgz` 内已含 23 个 jiti 成员**（`pi-apk/node_modules/jiti/…`；8519 成员 / 12,037,845 B）⇒ 重装资产后必可跑 |
+| 6 | A17 底部导航 UNKNOWN | ✅ 结案（v1.1.35 用户决定**保留**；TODO 内加结案留痕） |
+| 7 | C4 残余（进度弹窗截图） | ✅ 既定收口：人工 30 秒路径（弹窗不可自动化） |
+| 8 | A8 手机侧导入 E2E | ✅ 结案：2026-10-11 判定「明确放弃自动化」（三重依据，人工路径保留） |
+| 9 | 一键恢复脚本 | ✅ `_scratch/phone-todo-2026-10-11/tools/resume.py`：安全门（前台非本 App ⇒ 零输入退出，已实测两次）+ 保活 + 实时 box 点重装（3 个 y 偏移 × 长按；判据含 `失败:`）+ 重启校验 + 串跑 `b8b.py`/`b8_cleanup.py` |
+
+> 证据：`_scratch/phone-todo-2026-10-11/`（`smoke.txt`、`reattach_assets.txt`、`resume.txt`、`shots/300..302`、`330`）。
+> **阻塞（UNKNOWN）**：第 5 项需手机空闲时点一次「⤓ 重装引擎资产」+ 重启（或跑 `resume.py`）；其余手机端条目**均已结清**。
+> 执行纪律：AGENTS §5.3 ⑥（前台包名安全门）。
