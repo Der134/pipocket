@@ -148,9 +148,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     ];
 
     final Widget body = switch (density) {
+      // 键盘弹起时**底部导航不占位**（2026-10-12 用户手机实测报障「打字时输入框离键盘太高」）：
+      // 壳层是 Column(Expanded(页面), PiBottomNav)，而聊天页底部又按 `viewInsets.bottom` 把输入区整体上移
+      // ⇒ 若导航条仍占 66dp，输入区会在「已缩短的可用高度」里再上移一次，多出一个导航条高度的空隙。
+      // 隐藏后输入框直接贴键盘（与 `resizeToAvoidBottomInset: false` 的既有约定一致：IME 只由聊天页消费一次）。
       PiDensity.phone => Column(children: [
           Expanded(child: IndexedStack(index: _index, children: pages)),
-          PiBottomNav(index: _index, onSelect: _select),
+          if (MediaQuery.viewInsetsOf(context).bottom == 0)
+            PiBottomNav(index: _index, onSelect: _select),
         ]),
       PiDensity.phoneLandscape => Row(children: [
           PiRail(
