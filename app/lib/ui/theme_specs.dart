@@ -35,6 +35,16 @@ enum PiMotif {
   gauge,
   aurora,
   perspectiveGrid,
+  // ── 2026-10-12 用户需求：除 21/22（官方双变体）外，每套主题都要有「与主题对应的装饰图案」──
+  bentoGrid, // 01 便当盒网格：不规则分块
+  softBlobs, // 03 毛玻璃拟态：大圆角光斑
+  hardDiag, // 04 新野兽派：粗硬斜块
+  flatShapes, // 06 现代纯平：几何色块
+  layeredBands, // 07 多维分层：斜向层带
+  softWaves, // 08 新拟态进化：柔和波纹
+  heroRays, // 10 主角中心：一角发散射线
+  storyArcs, // 12 叙事驱动：大弧线
+  leaves, // 15 有机亲自然：叶脉曲线
 }
 
 enum PiSyntaxPreset { vsDark, warmOnDark, vsLight, neonDark }
@@ -247,6 +257,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'bento',
     num: 1,
+    motif: PiMotif.bentoGrid,
     nameZh: '便当盒网格',
     nameEn: 'Bento Box Grid',
     dark: false,
@@ -354,6 +365,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'glass',
     num: 3,
+    motif: PiMotif.softBlobs,
     nameZh: '毛玻璃拟态',
     nameEn: 'Glassmorphism',
     dark: false,
@@ -409,6 +421,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'neubrutalism',
     num: 4,
+    motif: PiMotif.hardDiag,
     nameZh: '新野兽派',
     nameEn: 'Neubrutalism',
     dark: false,
@@ -461,6 +474,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'exaggerated',
     num: 5,
+    motif: PiMotif.dots,
     nameZh: '夸张极简',
     nameEn: 'Exaggerated Minimalism',
     dark: false,
@@ -510,6 +524,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'flat',
     num: 6,
+    motif: PiMotif.flatShapes,
     nameZh: '现代纯平',
     nameEn: 'Flat Design 2.0',
     dark: false,
@@ -552,6 +567,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'dimensional',
     num: 7,
+    motif: PiMotif.layeredBands,
     nameZh: '多维分层',
     nameEn: 'Dimensional Layering',
     dark: false,
@@ -606,6 +622,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'softui',
     num: 8,
+    motif: PiMotif.softWaves,
     nameZh: '新拟态进化',
     nameEn: 'Soft UI Evolution',
     dark: false,
@@ -709,6 +726,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'hero',
     num: 10,
+    motif: PiMotif.heroRays,
     nameZh: '主角中心',
     nameEn: 'Hero-Centric Design',
     dark: false,
@@ -756,6 +774,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'feature',
     num: 11,
+    motif: PiMotif.hairlineGrid,
     nameZh: '功能矩阵',
     nameEn: 'Feature-Rich Showcase',
     dark: false,
@@ -812,6 +831,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'story',
     num: 12,
+    motif: PiMotif.storyArcs,
     nameZh: '叙事驱动',
     nameEn: 'Storytelling-Driven',
     dark: false,
@@ -859,6 +879,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'executive',
     num: 13,
+    motif: PiMotif.grid,
     nameZh: '高管驾驶舱',
     nameEn: 'Executive Dashboard',
     dark: false,
@@ -955,6 +976,7 @@ const List<PiThemeSpec> piThemeSpecs = <PiThemeSpec>[
   PiThemeSpec(
     id: 'organic',
     num: 15,
+    motif: PiMotif.leaves,
     nameZh: '有机亲自然',
     nameEn: 'Organic Biophilic',
     dark: false,
