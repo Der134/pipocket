@@ -1,0 +1,153 @@
+/// pi 1.1.0 新能力接入的纯逻辑断言（`dart run test/logic/pi110_features_test.dart`）。
+///
+/// 覆盖：
+/// ① `agent_settled.aborted`（pi 1.1.0 权威字段）⇒ 工具体「已中止」；缺字段回落旧行为；
+/// ② `tool_execution_end.durationMs` ⇒ 工具卡徽标 + 实时统计用引擎实测值，缺字段回落自算；
+/// ③ `defaultTools` 的 `+name`/`-name` 增量语义（pi 1.1.0 `resolveDefaultTools`）：解析 + 读写不混用。
+library;
+
+import '../../lib/chat_reducer.dart';
+import '../../lib/settings_merge.dart' as sm;
+
+int _pass = 0, _fail = 0;
+
+void _check(bool ok, String what, [String extra = '']) {
+  if (ok) {
+    _pass++;
+    print('  PASS  $what');
+  } else {
+    _fail++;
+    print('  FAIL  $what ${extra.isEmpty ? '' : '→ $extra'}');
+  }
+}
+
+ChatReducer _withRunningTool(String name, {String id = ''}) {
+  final r = ChatReducer();
+  r.handleEvent({'type': 'agent_start'});
+  r.handleEvent({
+    'type': 'message_update',
+    'assistantMessageEvent': {
+      'type': 'toolcall_start',
+      'contentIndex': 0,
+      if (id.isNotEmpty) 'id': id,
+      'toolName': name,
+    },
+  });
+  return r;
+}
+
+void main() {
+  // ── ① agent_settled.aborted ──────────────────────────────────────────
+  {
+    final r = _withRunningTool('bash', id: 'c1');
+    final b = r.msgs.last.blocks[0];
+    _check(b.runningTool, '① 起始工具卡运行中');
+    r.handleEvent({'type': 'agent_settled', 'aborted': true});
+    _check(b.aborted && !b.runningTool, '① aborted=true ⇒ 工具卡立刻「已中止」');
+    _check(!b.isError, '① 中止 ≠ 失败（isError=false）');
+  }
+  {
+    // aborted=false：清掉本轮覆盖 ⇒ 下一轮普通错误仍按失败显示
+    final r = _withRunningTool('bash', id: 'c1');
+    r.markRunningToolsAborted();
+    r.handleEvent({'type': 'agent_settled', 'aborted': false});
+    r.handleEvent({'type': 'agent_start'});
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'toolcall_start', 'contentIndex': 0, 'toolName': 'bash'},
+    });
+    final b = r.msgs.last.blocks[0];
+    r.handleEvent({
+      'type': 'tool_execution_end',
+      'toolCallId': '',
+      'toolName': 'bash',
+      'isError': true,
+      'result': {'content': 'boom'},
+    });
+    _check(b.isError && !b.aborted, '① aborted=false 清覆盖 ⇒ 新轮次错误照常显示失败');
+  }
+  {
+    // 旧引擎（1.0.4）无 aborted 字段：不得抛异常、行为与改动前一致
+    final r = _withRunningTool('bash', id: 'c1');
+    var threw = false;
+    try {
+      r.handleEvent({'type': 'agent_settled'});
+    } catch (_) {
+      threw = true;
+    }
+    _check(!threw, '① 缺 aborted 字段（pi 1.0.4）不抛异常');
+    _check(r.msgs.last.blocks[0].runningTool, '① 缺字段 ⇒ 保持改动前行为（不清运行态）');
+  }
+
+  // ── ② tool_execution_end.durationMs ─────────────────────────────────
+  {
+    final r = _withRunningTool('bash', id: 'c2');
+    r.handleEvent({
+      'type': 'tool_execution_end',
+      'toolCallId': 'c2',
+      'toolName': 'bash',
+      'isError': false,
+      'durationMs': 1700,
+      'result': {
+        'content': [
+          {'type': 'text', 'text': 'ok'},
+        ],
+      },
+    });
+    final b = r.msgs.last.blocks[0];
+    _check(b.seconds == '1.7s', '② durationMs=1700 ⇒ 徽标 1.7s', '${b.seconds}');
+    _check(b.output == 'ok', '② 输出回填不受影响');
+    _check(r.liveStats.toolSeconds == 1.7, '② 实时统计用引擎值 1.7s', '${r.liveStats.toolSeconds}');
+  }
+  {
+    // 缺 durationMs（1.0.4）⇒ seconds 保持 null，App 自算计时器兜底
+    final r = _withRunningTool('bash', id: 'c3');
+    r.handleEvent({
+      'type': 'tool_execution_end',
+      'toolCallId': 'c3',
+      'toolName': 'bash',
+      'isError': false,
+      'result': {'content': 'ok'},
+    });
+    _check(r.msgs.last.blocks[0].seconds == null, '② 缺 durationMs ⇒ seconds 仍为 null（回落自算）');
+  }
+  _check(fmtToolMs(400) == '0.4s', '② fmtToolMs(400) = 0.4s', fmtToolMs(400));
+
+  // ── ③ defaultTools 的 +name / -name 增量语义 ────────────────────────
+  {
+    // plain 列表：替换语义与改动前逐字一致
+    final st = sm.toolStatesFrom(['read', 'bash']);
+    _check(st['read'] == true && st['bash'] == true, '③ plain 列表：在列表内 ⇒ 开');
+    _check(st['edit'] == false && st['powershell'] == false, '③ plain 列表：不在列表内 ⇒ 关');
+    // 缺省（defaultTools 未设）回落 App 既有默认 5 项
+    final d = sm.toolStatesFrom(null);
+    _check(d['read'] == true && d['powershell'] == true && d['codemode'] == false,
+        '③ defaultTools 缺省 ⇒ 回落 kDefaultEnabledToolNames');
+    // 纯增量：基线 = pi DEFAULT_TOOL_NAMES（read/bash/edit/write，settings-manager.js:35）
+    final inc = sm.toolStatesFrom(['-write', '+codemode']);
+    _check(inc['read'] == true && inc['edit'] == true, '③ 纯增量基线含 pi 默认 read/edit');
+    _check(inc['write'] == false, '③ -write ⇒ 关');
+    _check(inc['codemode'] == true, '③ +codemode ⇒ 开');
+    _check(inc['powershell'] == false, '③ 增量基线不含 powershell');
+    _check(sm.resolveDefaultTools(['+grep']).contains('grep'), '③ resolveDefaultTools(+grep) 含 grep');
+    _check(!sm.resolveDefaultTools(['-read']).contains('read'), '③ resolveDefaultTools(-read) 去 read');
+  }
+  {
+    // 写回：保持列表模式，绝不把 plain 与 +/- 混用（pi getToolListError 会拒绝，settings-manager.js:45-55）
+    final delta = sm.toggleTool(['-write'], 'codemode', true);
+    _check(delta.every(sm.isToolModifier), '③ 纯增量进 ⇒ 纯增量出（不混用）', '$delta');
+    _check(delta.contains('+codemode') && delta.contains('-write'), '③ 纯增量：+codemode / -write 保留', '$delta');
+    final back = sm.toggleTool(delta, 'codemode', false);
+    _check(!back.contains('+codemode') && back.contains('-codemode'), '③ 纯增量：关 ⇒ -codemode', '$back');
+    final plain = sm.toggleTool(['read', 'bash'], 'edit', true);
+    _check(!plain.any(sm.isToolModifier), '③ plain 进 ⇒ plain 出（不混用）', '$plain');
+    _check(plain.contains('edit') && plain.contains('read'), '③ plain：开 edit 追加', '$plain');
+    final off = sm.toggleTool(['read', 'bash'], 'bash', false);
+    _check(!off.contains('bash') && off.contains('read'), '③ plain：关 bash 移除', '$off');
+    final anon = sm.toggleTool(null, 'codemode', true);
+    _check(!anon.any(sm.isToolModifier), '③ 无值 ⇒ 从 App 默认 plain 列表起步', '$anon');
+  }
+
+  print('pi110_features_test: $_pass 通过 / $_fail 失败');
+  if (_fail > 0) throw StateError('pi110_features_test 有 $_fail 条断言失败');
+}

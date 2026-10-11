@@ -32,6 +32,10 @@ int revealStep(int backlog) {
   return s < 6 ? 6 : s;
 }
 
+/// 工具耗时（引擎 `tool_execution_end.durationMs`，毫秒）→ 工具卡徽标文案 `1.7s` / `0.4s`。
+/// 与工具卡实时计时器（`ui/chat.dart` `_elapsed`）同格式，避免终态数字跳变。
+String fmtToolMs(double ms) => '${(ms / 1000).toStringAsFixed(1)}s';
+
 /// 一张图片块（ISSUE-085 F5）。pi 的规范形状（回源 `tools/.../read.js:27,38`、
 /// `core/agent-session.js:1499`）：`{ type:"image", data:<base64>, mimeType:"image/png", note?:string }`。
 ///
@@ -280,6 +284,12 @@ class ChatReducer {
   /// 该 flag 在本轮结束时清掉 —— 它只覆盖「用户主动中止」这一种终态。
   void markRunningToolsAborted() {
     _userAborted = true;
+    _markRunningToolsAborted();
+  }
+
+  /// 把所有仍在运行的工具体标记为「已中止」—— 客户端按停止 与 引擎 `agent_settled.aborted`
+  /// （pi 1.1.0 权威字段）两条路径共用。
+  void _markRunningToolsAborted() {
     for (final m in msgs) {
       for (final b in m.blocks) {
         if (b.kind == 'tool' && b.runningTool) {
@@ -376,6 +386,7 @@ class ChatReducer {
     required String output,
     required bool isError,
     List<PiImagePart> images = const <PiImagePart>[],
+    double? durationMs,
   }) {
     ChatBlock? byName;
     ChatBlock? anyEmpty;
@@ -383,7 +394,7 @@ class ChatReducer {
       for (final b in msg.blocks.reversed) {
         if (b.kind != 'tool' || b.output.isNotEmpty || b.images.isNotEmpty) continue;
         if (id.isNotEmpty && b.id == id) {
-          _applyToolResult(b, output, isError, images);
+          _applyToolResult(b, output, isError, images, durationMs);
           return true;
         }
         if (byName == null && name.isNotEmpty && b.toolName == name) byName = b;
@@ -392,14 +403,17 @@ class ChatReducer {
     }
     final target = byName ?? anyEmpty;
     if (target == null) return false;
-    _applyToolResult(target, output, isError, images);
+    _applyToolResult(target, output, isError, images, durationMs);
     return true;
   }
 
   void _applyToolResult(ChatBlock b, String output, bool isError,
-      [List<PiImagePart> images = const <PiImagePart>[]]) {
+      [List<PiImagePart> images = const <PiImagePart>[], double? durationMs]) {
     b.output = output;
     b.images.addAll(images);
+    // pi 1.1.0 的 `tool_execution_end.durationMs`：工具卡徽标显示引擎实测耗时
+    // （此前 `.seconds` 从不赋值 ⇒ 终态只能显示 App 实时计时器的值）。
+    if (durationMs != null && durationMs >= 0) b.seconds = fmtToolMs(durationMs);
     // 用户本轮按过停止 ⇒ pi 的中止会以 isError 上报，这里统一显示为「已中止」（见 markRunningToolsAborted）。
     _applyToolTerminal(b, isError);
     b.runningTool = false;
@@ -583,12 +597,16 @@ class ChatReducer {
       return o;
     }
     if (type == 'tool_execution_end') {
-      // 实时统计：工具用时。
+      // 工具用时：pi 1.1.0 起 `tool_execution_end` 带 `durationMs`（单调钟实测，
+      // `pi-agent-core/dist/types.d.ts:485-491`）⇒ 优先用引擎值；
+      // 旧引擎没有该字段 ⇒ 回落到 App 自算的 start→end 差值。
       final tid = (e['toolCallId'] as String?) ?? '';
+      final durMs = (e['durationMs'] as num?)?.toDouble();
       final tStarted = _toolStartedAt.remove(tid);
-      if (tStarted != null) {
-        usage.addToolDuration(DateTime.now().difference(tStarted));
-      }
+      final toolDur = durMs != null && durMs >= 0
+          ? Duration(milliseconds: durMs.round())
+          : (tStarted == null ? null : DateTime.now().difference(tStarted));
+      if (toolDur != null) usage.addToolDuration(toolDur);
       final result = (e['result'] as Map?)?.cast<String, dynamic>();
       _fillToolResult(
         id: (e['toolCallId'] as String?) ?? '',
@@ -597,13 +615,22 @@ class ChatReducer {
         isError: (e['isError'] as bool?) ?? false,
         // ISSUE-085（F5）：实时路径同样要带走图片（此前只取文本 ⇒ 图片静默丢失）
         images: imageParts(result?['content']),
+        durationMs: durMs,
       );
       o.structural = true;
       return o;
     }
     if (type == 'agent_settled') {
+      // pi 1.1.0：`agent_settled` 带 `aborted` 权威字段（`dist/core/agent-session.d.ts:53-55`）。
+      // 旧引擎（1.0.4）没有该字段 ⇒ 缺省 false，行为与改动前一致。
+      final aborted = (e['aborted'] as bool?) ?? false;
+      if (aborted) {
+        _userAborted = true; // 引擎确认本轮中止 ⇒ 晚到的 tool_execution_end 也按「已中止」渲染
+        _markRunningToolsAborted(); // 兜底：非客户端停止路径下仍标记为运行中的工具
+      } else {
+        _userAborted = false; // 正常结束 ⇒ 「用户中止」覆盖只在本轮内有效
+      }
       o.streamEnded = true;
-      _userAborted = false; // 本轮结束 ⇒ 「用户中止」覆盖只在本轮内有效
       return o;
     }
     if (type == 'agent_start') {

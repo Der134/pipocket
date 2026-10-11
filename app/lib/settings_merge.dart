@@ -73,22 +73,66 @@ const List<String> kDefaultEnabledToolNames = [
   'write',
 ];
 
+/// pi 1.1.0 的启动默认工具（`dist/core/settings-manager.js:35` `DEFAULT_TOOL_NAMES`）——
+/// 纯 `+name`/`-name` 增量列表的**基线**（[resolveDefaultTools] 用）。
+const List<String> kPiDefaultToolNames = ['read', 'bash', 'edit', 'write'];
+
+/// 条目是否为 `+name`/`-name` 增量（pi 1.1.0 `isToolModifier`，`settings-manager.js:37-39`）。
+bool isToolModifier(String entry) => entry.startsWith('+') || entry.startsWith('-');
+
+/// `defaultTools`（settings.json 原始值）→ **生效工具名集合**，照抄 pi 1.1.0
+/// `resolveDefaultTools`（`settings-manager.js:90-93`）：
+/// ① 含 plain 名 ⇒ 用 plain 名**替换**基线（1.0.4 起的既有语义）；
+/// ② 纯 `+/-` 增量 ⇒ 基线 = [kPiDefaultToolNames]，再按列表顺序增删。
+/// ⚠️ pi 侧禁止 plain 与 `+/-` 混用（`getToolListError`，`settings-manager.js:45-55`）⇒ 混合时按替换处理。
+Set<String> resolveDefaultTools(Object? defaultTools) {
+  final entries =
+      defaultTools is List ? defaultTools.map((e) => e.toString()).toList() : const <String>[];
+  final plain = entries.where((e) => !isToolModifier(e)).toList();
+  final out = <String>[...(plain.isNotEmpty ? plain : kPiDefaultToolNames)];
+  for (final e in entries.where(isToolModifier)) {
+    final name = e.substring(1);
+    if (name.isEmpty) continue;
+    if (e.startsWith('+')) {
+      if (!out.contains(name)) out.add(name);
+    } else {
+      out.remove(name);
+    }
+  }
+  return out.toSet();
+}
+
 /// `defaultTools`（settings.json 原始值）→ 每工具开关态。
-/// 键缺失/类型不对 ⇒ 回落 [kDefaultEnabledToolNames]（扩展工具因此默认关）。
+/// 键缺失/类型不对 ⇒ 回落 [kDefaultEnabledToolNames]（扩展工具因此默认关）；
+/// 纯 `+/-` 增量（pi 1.1.0 新语义）⇒ 走 [resolveDefaultTools] 解析。
 Map<String, bool> toolStatesFrom(Object? defaultTools) {
   final list = defaultTools is List
       ? defaultTools.map((e) => e.toString()).toList()
       : null;
+  if (list != null && list.any(isToolModifier)) {
+    final eff = resolveDefaultTools(defaultTools);
+    return {for (final t in kAllToolNames) t: eff.contains(t)};
+  }
   return {
     for (final t in kAllToolNames)
       t: list?.contains(t) ?? kDefaultEnabledToolNames.contains(t),
   };
 }
 
-/// 切换单个工具，返回要写回 `defaultTools` 的**完整列表**（整体重写语义，与改动前一致）。
-/// 未知条目（用户手写的 `+name`/`-name` 或其他工具名）**原样保留**，不静默丢弃。
+/// 切换单个工具，返回要写回 `defaultTools` 的**完整列表**。
+///
+/// **保持列表模式**（pi 1.1.0 禁止 plain 与 `+/-` 混用）：
+/// - 既有 plain 列表 ⇒ 继续整体替换语义（与改动前逐字一致）；
+/// - 纯 `+/-` 增量列表 ⇒ 只改该工具的 `+name`/`-name`（其余增量原样保留），保持「改基线」语义。
+/// 未知条目（用户手写的其它工具名/增量）**原样保留**，不静默丢弃。
 List<String> toggleTool(List<String>? current, String tool, bool on) {
   final list = [...(current ?? kDefaultEnabledToolNames)];
+  final pureDelta = list.isNotEmpty && list.every(isToolModifier);
+  if (pureDelta) {
+    final out = list.where((e) => e != '+$tool' && e != '-$tool').toList();
+    out.add(on ? '+$tool' : '-$tool');
+    return out;
+  }
   if (on) {
     if (!list.contains(tool)) list.add(tool);
   } else {
