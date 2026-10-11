@@ -26,6 +26,7 @@ import 'extension_ui.dart';
 import 'local_commands.dart';
 import 'markdown_view.dart';
 import 'model_default.dart';
+import 'model_picker.dart';
 import 'scroll_follow.dart';
 import 'session_manager.dart';
 import 'session_stats.dart';
@@ -607,6 +608,10 @@ class _ChatPageState extends State<ChatPage>
       } catch (_) {}
     }
     if (!mounted) return;
+    // 2C-C1：按 pi 条目的 `type` 分组 —— 对话模型可点；分类器 · 决策模型单列只读
+    // （它们走 codemode 的 models.classify() / Decisions API，set_model 只设聊天模型）。
+    final groups = groupModels(models);
+    final t = PiTokens.of(context);
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -624,41 +629,72 @@ class _ChatPageState extends State<ChatPage>
                 style: TextStyle(fontSize: 12.5, height: 1.7, color: PaletteScope.of(ctx).onSurfaceDim),
               ),
             ),
-          for (final m in models)
-            ListTile(
-              dense: true,
-              title: Text('${m['provider']}/${m['id']}', style: const TextStyle(fontSize: 13.5)),
-              subtitle: m['name'] == null ? null : Text('${m['name']}', style: const TextStyle(fontSize: 11.5)),
-              trailing: m['id'] == _modelId ? const Icon(Icons.check, size: 18) : null,
-              onTap: () async {
-                Navigator.pop(ctx);
-                try {
-                  await _svc.rpc({'type': 'set_model', 'provider': m['provider'], 'modelId': m['id']});
-                  // 固化默认模型（真机 v1.2.48：pi 的 RPC set_model 不带 persist ⇒ 默认模型不落盘，
-                  // 引擎/App 重启后回到旧默认）。这里按 pi 的 settings.json 键名合并写回。
-                  try {
-                    await SettingsManager.instance.writeSettings(
-                        defaultModelPatch('${m['provider']}', '${m['id']}'));
-                  } catch (_) {}
-                  final st = await _svc.rpc({'type': 'get_state'}, timeout: const Duration(seconds: 8));
-                  final data = st['data'] as Map<String, dynamic>? ?? {};
-                  if (mounted) {
-                    setState(() {
-                      _modelId = (data['model']?['id'] ?? _modelId) as String;
-                      _modelProvider =
-                          (data['model']?['provider'] as String?) ?? _modelProvider;
-                      _thinking = (data['thinkingLevel'] ?? _thinking) as String;
-                    });
-                    final label = _modelProvider.isEmpty ? _modelId : '$_modelProvider · $_modelId';
-                    _toast('已切换并设为默认模型：$label（重启后仍生效）');
-                  }
-                } catch (e) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('切换失败: $e')));
-                  }
-                }
-              },
-            ),
+          for (final g in groups)
+            if (g.rows.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+                child: Text(g.title,
+                    style: piText(t, size: 11.5, weight: FontWeight.w600, color: t.text2)),
+              ),
+              if (g.note != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Text(g.note!, style: piText(t, size: 11, height: 1.5, color: t.text3)),
+                ),
+              for (final row in g.rows)
+                ListTile(
+                  dense: true,
+                  enabled: row.selectable,
+                  title: Row(children: [
+                    Flexible(
+                      child: Text('${row.model['provider']}/${row.model['id']}',
+                          overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
+                    ),
+                    // 3B：pi 1.1.0 新增模型（claude-haiku-5-5 / gpt-6-luna）打 NEW
+                    if (row.isNew) ...[
+                      const SizedBox(width: 6),
+                      PiBadge(label: 'NEW', fg: t.accent, mono: false, fontSize: 10),
+                    ],
+                  ]),
+                  subtitle: row.model['name'] == null
+                      ? null
+                      : Text('${row.model['name']}', style: const TextStyle(fontSize: 11.5)),
+                  trailing: row.selectable && row.model['id'] == _modelId
+                      ? const Icon(Icons.check, size: 18)
+                      : null,
+                  onTap: row.selectable
+                      ? () async {
+                          Navigator.pop(ctx);
+                          try {
+                            await _svc.rpc(
+                                {'type': 'set_model', 'provider': row.model['provider'], 'modelId': row.model['id']});
+                            // 固化默认模型（真机 v1.2.48：pi 的 RPC set_model 不带 persist ⇒ 默认模型不落盘，
+                            // 引擎/App 重启后回到旧默认）。这里按 pi 的 settings.json 键名合并写回。
+                            try {
+                              await SettingsManager.instance.writeSettings(defaultModelPatch(
+                                  '${row.model['provider']}', '${row.model['id']}'));
+                            } catch (_) {}
+                            final st = await _svc.rpc({'type': 'get_state'}, timeout: const Duration(seconds: 8));
+                            final data = st['data'] as Map<String, dynamic>? ?? {};
+                            if (mounted) {
+                              setState(() {
+                                _modelId = (data['model']?['id'] ?? _modelId) as String;
+                                _modelProvider =
+                                    (data['model']?['provider'] as String?) ?? _modelProvider;
+                                _thinking = (data['thinkingLevel'] ?? _thinking) as String;
+                              });
+                              final label = _modelProvider.isEmpty ? _modelId : '$_modelProvider · $_modelId';
+                              _toast('已切换并设为默认模型：$label（重启后仍生效）');
+                            }
+                          } catch (e) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('切换失败: $e')));
+                            }
+                          }
+                        }
+                      : null,
+                ),
+            ],
         ]),
       ),
     );

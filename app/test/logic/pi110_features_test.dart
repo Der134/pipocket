@@ -3,7 +3,8 @@
 /// 覆盖：
 /// ① `agent_settled.aborted`（pi 1.1.0 权威字段）⇒ 工具体「已中止」；缺字段回落旧行为；
 /// ② `tool_execution_end.durationMs` ⇒ 工具卡徽标 + 实时统计用引擎实测值，缺字段回落自算；
-/// ③ `defaultTools` 的 `+name`/`-name` 增量语义（pi 1.1.0 `resolveDefaultTools`）：解析 + 读写不混用。
+/// ③ `defaultTools` 的 `+name`/`-name` 增量语义（pi 1.1.0 `resolveDefaultTools`）：解析 + 读写不混用
+/// （4B 起写回一律纯增量，见 `tool_delta_test.dart`）。
 library;
 
 import '../../lib/chat_reducer.dart';
@@ -113,7 +114,7 @@ void main() {
   }
   _check(fmtToolMs(400) == '0.4s', '② fmtToolMs(400) = 0.4s', fmtToolMs(400));
 
-  // ── ③ defaultTools 的 +name / -name 增量语义 ────────────────────────
+  // ── ③ defaultTools 的 +name / -name 增量语义（解析）+ 4B 纯增量写回 ──
   {
     // plain 列表：替换语义与改动前逐字一致
     final st = sm.toolStatesFrom(['read', 'bash']);
@@ -133,19 +134,22 @@ void main() {
     _check(!sm.resolveDefaultTools(['-read']).contains('read'), '③ resolveDefaultTools(-read) 去 read');
   }
   {
-    // 写回：保持列表模式，绝不把 plain 与 +/- 混用（pi getToolListError 会拒绝，settings-manager.js:45-55）
+    // 写回（4B：纯增量）：绝不把 plain 与 +/- 混用（pi getToolListError 会拒绝，settings-manager.js:45-55）
     final delta = sm.toggleTool(['-write'], 'codemode', true);
     _check(delta.every(sm.isToolModifier), '③ 纯增量进 ⇒ 纯增量出（不混用）', '$delta');
     _check(delta.contains('+codemode') && delta.contains('-write'), '③ 纯增量：+codemode / -write 保留', '$delta');
     final back = sm.toggleTool(delta, 'codemode', false);
-    _check(!back.contains('+codemode') && back.contains('-codemode'), '③ 纯增量：关 ⇒ -codemode', '$back');
+    _check(!back.contains('+codemode') && !back.contains('-codemode'), '③ 纯增量：关 ⇒ +codemode 净消失', '$back');
+    _check(back.contains('-write'), '③ 关 codemode 不动 -write', '$back');
     final plain = sm.toggleTool(['read', 'bash'], 'edit', true);
-    _check(!plain.any(sm.isToolModifier), '③ plain 进 ⇒ plain 出（不混用）', '$plain');
-    _check(plain.contains('edit') && plain.contains('read'), '③ plain：开 edit 追加', '$plain');
+    _check(plain.every(sm.isToolModifier), '③ plain 进 ⇒ 纯增量出（不混用）', '$plain');
+    _check(plain.join(',') == '-write', '③ plain：开 edit ⇒ 只补基线差异 -write', '$plain');
     final off = sm.toggleTool(['read', 'bash'], 'bash', false);
-    _check(!off.contains('bash') && off.contains('read'), '③ plain：关 bash 移除', '$off');
+    _check(off.join(',') == '-bash,-edit,-write', '③ plain：关 bash ⇒ -bash + 基线差异', '$off');
     final anon = sm.toggleTool(null, 'codemode', true);
-    _check(!anon.any(sm.isToolModifier), '③ 无值 ⇒ 从 App 默认 plain 列表起步', '$anon');
+    _check(anon.every(sm.isToolModifier), '③ 无值 ⇒ 纯增量起步（不写 App 全量 plain 清单）', '$anon');
+    _check(anon.join(',') == '+powershell,+codemode',
+        '③ 无值开 codemode ⇒ 保住 App 默认 powershell + 新项', '$anon');
   }
 
   print('pi110_features_test: $_pass 通过 / $_fail 失败');

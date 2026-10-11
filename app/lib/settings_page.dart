@@ -952,8 +952,11 @@ class _SettingsPageState extends State<SettingsPage> {
               );
             }),
           ),
-          _note('关闭中的工具下次启动不再注册（--no-builtin-tools / --exclude-tools '
-              '等高级排除可用 defaultTools 全覆盖，不单独提供）。\n'
+          _note('开关写回 defaultTools 的是纯增量：默认开而现在关 ⇒ -name，默认关而现在开 ⇒ +name，'
+              '基线 = pi 1.1.0 的默认工具（read / bash / edit / write）——'
+              '所以 pi 以后新增的默认工具会自动跟随，不会被 App 的旧列表挡住；'
+              '+name 与 -name 不能和 plain 工具名混写（混用 pi 会判为非法）。'
+              '关闭中的工具下次启动不再注册（需要更细的排除时仍可直接手写 settings.json 的 defaultTools）。\n'
               'codemode = 沙箱脚本工具（模型写 JS 批量调工具）；tool_search = 按需载入未声明的工具（如 deferred 的 MCP 工具）。'
               '两者默认关闭：开启后其工具说明会占用每轮请求的 prompt token（codemode 描述预算默认约 3000 token），'
               '关闭后该增量消失；改完需重启引擎生效。'),
