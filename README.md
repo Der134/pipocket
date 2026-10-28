@@ -38,17 +38,17 @@
 ## 2. 三步上手
 
 ```text
-1. 安装 `releases/pipocket-v1.4.4-arm64-release.apk`（**77,876,426 B ≈ 74.3MiB**，arm64-v8a，Android 7.0+）
+1. 安装 `releases/pipocket-v1.4.4-arm64-release.apk`（**77,876,582 B ≈ 74.3MiB**，arm64-v8a，Android 7.0+）
 2. 引擎页：点「安装引擎资产」→「启动引擎」；设置 → 供应商凭证里录一家 API Key
 3. 聊天页：新建会话 → 提问 → 看工具调用跑起来
 ```
 
 > 当前交付 **v1.4.4 / 253 单包**（同签名 `450abf95…10b556`，可覆盖升级、数据保留）；
-> **平板已装 release**：@ 2026-10-28 23:49:13（`firstInstallTime` 未变）；**手机仍 v1.4.3 / 252**。
-> 「关于·重新探测版本」= **pi 1.3.0 / assetVersion 12**；APK `5586639f…f329d`（AAB 本轮未打）。
-> 本版 = **会话批量多选**（长按进入；删除 / 导出 ZIP / 克隆 / 加前缀重命名；多选含「全选」与单会话「更多」）。
+> **平板已装 release**：@ 2026-10-29 00:09:58（`firstInstallTime` 未变）；**手机仍 v1.4.3 / 252**。
+> 「关于·重新探测版本」= **pi 1.3.0 / assetVersion 12**；APK `60c6f7c4…7eca2c`（AAB 本轮未打）。
+> 本版 = **会话批量多选**（长按进入；删除 / 导出 ZIP / 克隆 / 加前缀重命名；多选含「全选」与单会话「更多」；前缀保留尾空格）。
 > 已更正（2026-10-28）：原「当前交付 **v1.4.3 / 252、双端已装**」→ 现「**v1.4.4 / 253、平板已装、手机仍 1.4.3/252**」。
-> （依据：`adb shell dumpsys package` = 1.4.4/253、`lastUpdateTime=2026-10-28 23:49:13`；`releases/VERSIONS-v1.4.4.md`）
+> （依据：`adb shell dumpsys package` = 1.4.4/253、`lastUpdateTime=2026-10-29 00:09:58`；`releases/VERSIONS-v1.4.4.md`）
 > 验收明细见 [`docs/acceptance.md`](docs/acceptance.md)、[`docs/progress.md`](docs/progress.md)
 > 与 `releases/VERSIONS-v1.4.4.md`。
 >

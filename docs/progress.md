@@ -1,8 +1,8 @@
 # PiPocket 进度表
 
 > 当前代码基线：**v1.4.4 / 253（2026-10-28；pipocket HEAD = 最新提交）**；
-> 本轮发布版本 **v1.4.4 / 253**：`releases/pipocket-v1.4.4-arm64-release.apk`（77,876,426 B，sha256 `5586639f…f329d`）；
-> 平板已 `install -r` 覆盖安装（2026-10-28 23:49:13，数据保留）；**手机仍 v1.4.3 / 252**；本版 AAB 未打。
+> 本轮发布版本 **v1.4.4 / 253**：`releases/pipocket-v1.4.4-arm64-release.apk`（77,876,582 B，sha256 `60c6f7c4…7eca2c`）；
+> 平板已 `install -r` 覆盖安装（2026-10-29 00:09:58，数据保留）；**手机仍 v1.4.3 / 252**；本版 AAB 未打。
 > ⚠️ 本表头曾长期停在旧值（2026-09 的 phase-84/v1.1.7 → v1.2.35 → v1.4.2）——2026-10-21 已按 v1.4.3 更正；以本表各 phase 段与 git log 为准。
 > 历史头部（保留）：原「当前代码基线：phase-84（平板侧，2026-09-28）」与 v1.1.7/119 的口径**已过期**（那时值：
 > `pipog-v1.1.7-arm64-release.apk`（70,345,473 B，sha256 `ECFC976D…DED2FB`）；平板已 `install -r` 覆盖安装（Success，2.57s）
@@ -3583,10 +3583,10 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
 
 - **需求**（用户 2026-10-28）：会话页与聊天窗左侧会话列需要会话批量多选；用户拍板四项操作全要、长按进入、构建并装机验证。
 - **实现**：新增 `session_selection.dart` 纯状态机 + `session_selection_test`（先 RED 后绿，12 断言）；
-  `ui/sessions_page.dart` 接入长按多选、全选/取消全选、底部操作条（删除 / 导出 ZIP / 克隆 / 加前缀重命名 / 单选中更多）；
+  `ui/sessions_page.dart` 接入长按多选、全选/取消全选、底部操作条（删除 / 导出 ZIP / 克隆 / 加前缀重命名 / 单选中更多）；前缀保留尾空格（首建后修复重建）；
   `SessionManager.renameSession` 补 `_ensureRpcOk` 成功位（引擎拒绝不再假成功）。
-- **闸门**：`dart analyze` 0；逻辑 **56/56**；APK **77,876,426 B** / sha256 `5586639f…f329d`；
-  平板 2026-10-28 23:49:13 覆盖装（`firstInstallTime` 未变）；设备回拉 `base.apk` = 镜像 = `releases/`；**零模型调用**。
+- **闸门**：`dart analyze` 0；逻辑 **56/56**；APK **77,876,582 B** / sha256 `60c6f7c4…7eca2c`；
+  平板 2026-10-29 00:09:58 覆盖装（`firstInstallTime` 未变）；设备回拉 `base.apk` = 镜像 = `releases/`；**零模型调用**。
 - **真机**：四项批量操作 + 全选/取消全选 + 单选中「更多」菜单 + 整页布局全 PASS；
   含当前会话的批量删除、流式中途批量操作登记 **UNKNOWN**；手机端未装 v1.4.4。
 - **证据**：`_scratch/batch-select-2026-10-28/`；交付记录 `releases/VERSIONS-v1.4.4.md`。

@@ -624,7 +624,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
-          final prefix = ctrl.text.trim();
+          final raw = ctrl.text;
           return AlertDialog(
             title: Text('给 $count 个会话加前缀'),
             content: TextField(
@@ -634,8 +634,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
               decoration: const InputDecoration(hintText: '例如：归档 · '),
               onChanged: (_) => setDialogState(() {}),
               onSubmitted: (x) {
-                final p = x.trim();
-                if (p.isNotEmpty) Navigator.of(ctx).pop(p);
+                if (x.trim().isNotEmpty) Navigator.of(ctx).pop(x);
               },
             ),
             actions: [
@@ -647,7 +646,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
                 label: '确定',
                 expand: false,
                 height: 36,
-                onTap: prefix.isEmpty ? null : () => Navigator.of(ctx).pop(prefix),
+                onTap: raw.trim().isEmpty ? null : () => Navigator.of(ctx).pop(raw),
               ),
             ],
           );
@@ -655,8 +654,9 @@ class _SessionBrowserState extends State<SessionBrowser> {
       ),
     );
     ctrl.dispose();
-    final prefix = (v ?? '').trim();
-    return prefix.isEmpty ? null : prefix;
+    // 只拒绝空白前缀；保留用户输入的首尾空格（「归档 · 」这种前缀需要尾空格）。
+    if (v == null || v.trim().isEmpty) return null;
+    return v;
   }
 
   /// 批量操作后切回原会话（逐个切换的副作用不能留在用户身上）。

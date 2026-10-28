@@ -13,7 +13,7 @@
 
 | 项 | 说明 |
 |----|------|
-| 安装包 | `releases/pipocket-v1.4.4-arm64-release.apk` · **77,876,426 B** · sha256 `5586639f…f329d`（已签名） |
+| 安装包 | `releases/pipocket-v1.4.4-arm64-release.apk` · **77,876,582 B** · sha256 `60c6f7c4…7eca2c`（已签名） |
 | 商店包 | 本版**未打 AAB**；v1.4.3 的 `pipocket-v1.4.3-arm64-release.aab`（88,411,790 B / `9e49e56f…3164d`）仍为最近一份（Play 提审材料仍待补） |
 | 包名 / 版本 | `com.pipocket.pipoc` · versionCode **253** · versionName **1.4.4** |
 | 签名 | 自签名证书 CN=PiPocket，SHA-256 `450abf95a807d7e4d39fe6dc8dec8f37c60b7fe5402c2891c0df6c6f4310b556`；与历史版本同证书 ⇒ **可覆盖升级、保留数据**。keystore 在 `releases/pipocket-release.keystore`（已 gitignore，**务必自行备份**，丢失将无法覆盖升级） |
