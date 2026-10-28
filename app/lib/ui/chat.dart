@@ -542,7 +542,18 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
     final outLines = widget.output.isEmpty ? const <String>[] : widget.output.split('\n');
     final badge = _badge(t);
     final p = _parsed;
-    return Container(
+    // A26：工具卡此前不在无障碍语义树里（TalkBack 读不到「哪个工具在跑/是否已中止」）。
+    final stateLabel = widget.aborted
+        ? '已中止'
+        : widget.running
+            ? '运行中'
+            : widget.isError
+                ? '执行失败'
+                : '执行成功';
+    final toolLabel = p.mcp ? '${p.server} ${p.tool}' : widget.toolName;
+    final semanticLabel = '工具 $toolLabel，$stateLabel'
+        '${widget.seconds == null ? '' : '，耗时 ${widget.seconds}'}';
+    final card = Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
         color: t.bgRaised,
@@ -668,6 +679,11 @@ class _PiToolCallCardState extends State<PiToolCallCard> {
           ],
         ],
       ),
+    );
+    return Semantics(
+      container: true,
+      label: semanticLabel,
+      child: card,
     );
   }
 

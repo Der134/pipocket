@@ -316,7 +316,7 @@ class ChatReducer {
   }
 
   /// 把一条 pi message（get_entries 或 message_end）转换为渲染消息
-  void absorbMessage(Map<String, dynamic>? m) {
+  void absorbMessage(Map<String, dynamic>? m, {bool notifyFailure = false}) {
     if (m == null) return;
     // 用量累加（口径见 usage_metrics.dart：assistant / toolResult 的 usage 同并一组 totals）。
     if (m['usage'] is Map) {
@@ -371,6 +371,15 @@ class ChatReducer {
               msg.blocks.add(ChatBlock('image')..images.add(img));
             }
         }
+      }
+    }
+    // 历史回放（get_entries）不经过 message_end，失败/中止的提示要在这里补，
+    // 否则重启后半截内容还在、「已中止」却消失（真机 2026-10-20）。
+    if (notifyFailure && role == 'assistant') {
+      final err = m['errorMessage'] as String?;
+      final stop = '${m['stopReason'] ?? ''}';
+      if (err != null || stop == 'error' || stop == 'aborted') {
+        msg.blocks.add(ChatBlock('error')..text = friendlyError(err));
       }
     }
     if (msg.blocks.isNotEmpty) msgs.add(msg);
@@ -582,18 +591,20 @@ class ChatReducer {
         //      工具卡常活在**已吸收的普通消息**里（`toolcall_start` 之后先来过一次 `message_end`，`_curAssistant` 已置空），
         //      从 `_curAssistant` 取 ⇒ 搬运为空 ⇒ 卡随消息一起被删。
         final carried = <ChatBlock>[];
+        final partial = <ChatBlock>[];
         for (final b in _curAssistant?.blocks ?? const <ChatBlock>[]) {
           if (b.kind == 'tool' && (b.runningTool || b.aborted)) carried.add(b);
-        }
-        for (final b in _curAssistant?.blocks ?? const <ChatBlock>[]) {
           b.reveal = -1;
         }
         _curAssistant = null;
         final last = msgs.isNotEmpty && msgs.last.role == 'assistant' ? msgs.last : null;
         if (last != null) {
           for (final b in last.blocks) {
-            if (b.kind == 'tool' && (b.runningTool || b.aborted) && !carried.contains(b)) {
-              carried.add(b);
+            if (b.kind == 'tool') {
+              if ((b.runningTool || b.aborted) && !carried.contains(b)) carried.add(b);
+            } else if ((b.text.isNotEmpty || b.images.isNotEmpty) && !partial.contains(b)) {
+              b.reveal = -1;
+              partial.add(b);
             }
           }
           msgs.removeLast();
@@ -603,12 +614,14 @@ class ChatReducer {
         // ——用户看到的就是"发出去了、没反应"，这是本 App 最严重的静默失败。
         final err = m?['errorMessage'] as String?;
         final failed = err != null || m?['stopReason'] == 'error';
-        if (failed) {
-          final msg = ChatMessage('assistant');
-          msg.blocks.add(ChatBlock('error')..text = friendlyError(err));
+        // 「半截内容 + 提示」并存（2026-10-20）：中止/断流时 message_end 的 content
+        // 就是已产出的部分内容，旧实现整条丢弃 ⇒ 点停止后只剩错误卡。
+        // 失败终稿 content 为空时（工具中止后的失败消息），用被移除消息里的正文兜底。
+        final beforeAbsorb = msgs.length;
+        absorbMessage(m);
+        if (failed && msgs.length == beforeAbsorb && partial.isNotEmpty) {
+          final msg = ChatMessage('assistant')..blocks.addAll(partial);
           msgs.add(msg);
-        } else {
-          absorbMessage(m);
         }
         // A25/L72②：把「在飞 / 已中止」的工具体补回权威消息之后（同 id/同名已存在则不重复），
         // 否则中止时卡片会整张消失、用户看不到「已中止」。
@@ -633,6 +646,16 @@ class ChatReducer {
             }
           }
         }
+        if (failed) {
+          final errBlock = ChatBlock('error')..text = friendlyError(err);
+          if (msgs.isNotEmpty && msgs.last.role == 'assistant') {
+            msgs.last.blocks.add(errBlock);
+          } else {
+            final msg = ChatMessage('assistant')..blocks.add(errBlock);
+            msgs.add(msg);
+          }
+        }
+        _curAssistant = null; // carried 补块可能重建过 _curAssistant（终稿后不得继续追加）
         o.structural = true;
         o.scroll = true;
       }

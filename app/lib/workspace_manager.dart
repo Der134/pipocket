@@ -16,7 +16,7 @@
 /// 本类只做三件事，**不 import EngineService**，避免循环依赖：
 /// 1. 持久化：当前工作区 + 最近使用列表（shared_preferences）
 /// 2. 纯路径计算：目录校验、session 目录 slug、种 session 文件
-/// 3. 共享存储权限桥（MethodChannel `pipocket/storage`）
+/// 3. App 专属目录 / SAF 导入 / 另存为桥（MethodChannel `pipocket/storage` + `pipocket/picker`）
 ///
 /// "切换"这个编排动作放在 [SessionManager.enterWorkspace]（它本来就有 RPC 通道）。
 library;
@@ -48,6 +48,7 @@ class WorkspaceManager {
 
   static const _kCurrent = 'workspace.current';
   static const _kRecent = 'workspace.recent';
+  static const _kLegacy = 'workspace.legacy';
   static const _recentMax = 8;
 
   static const _channel = MethodChannel('pipocket/storage');
@@ -92,17 +93,8 @@ class WorkspaceManager {
     }
   }
 
-  /// 共享存储根（/storage/emulated/0）。拿不到时退化为私有目录。
-  Future<String> sharedRoot() async {
-    try {
-      final r = await _channel.invokeMethod<String>('sharedStorageRoot');
-      if (r != null && r.isNotEmpty) return r;
-    } catch (_) {}
-    return (await EngineSetup.supportDir()).path;
-  }
-
   /// App 专属外部目录（`/sdcard/Android/data/<pkg>/files`）。
-  /// **不需要任何权限**，所以它是「还没授权时的默认工作区」。
+  /// **不需要任何权限**（上架合规后的唯一工作区根）。
   Future<String> appExternalDir() async {
     try {
       final r = await _channel.invokeMethod<String>('appExternalFilesDir');
@@ -111,19 +103,23 @@ class WorkspaceManager {
     return (await EngineSetup.supportDir()).path;
   }
 
-  /// 「所有文件访问」权限是否已授予。
-  Future<bool> hasAllFilesAccess() async {
+  /// 导出文件「另存为」：把 [sourcePath] 拷到用户通过系统界面选定的位置。
+  ///
+  /// 为什么要走原生：Android 11+ 的 App 专属目录在文件管理器里不易直达，
+  /// `ACTION_CREATE_DOCUMENT` 让用户自己挑一个可访问的位置，原生只负责拷贝字节。
+  /// 返回 false = 用户取消或拷贝失败（调用方保留源文件并如实提示）。
+  Future<bool> saveFileViaSaf({
+    required String sourcePath,
+    required String suggestedName,
+    required String mime,
+  }) async {
     try {
-      return await _channel.invokeMethod<bool>('hasAllFilesAccess') ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// 跳系统设置里的「所有文件访问」授权页。
-  Future<bool> openAllFilesAccessSettings() async {
-    try {
-      return await _channel.invokeMethod<bool>('openAllFilesAccessSettings') ?? false;
+      return await _picker.invokeMethod<bool>('saveFile', {
+            'sourcePath': sourcePath,
+            'suggestedName': suggestedName,
+            'mime': mime,
+          }) ??
+          false;
     } catch (_) {
       return false;
     }
@@ -158,7 +154,7 @@ class WorkspaceManager {
       d.listSync().take(1).toList();
     } on FileSystemException catch (e) {
       return '目录不可读（${e.osError?.message ?? e.message}）'
-          '；/sdcard 下的目录需要开启「所有文件访问」权限';
+          '；请用「导入系统目录」把该目录复制进 App 工作区';
     }
     // 试写：agent 要在工作目录里建文件/改文件，只读目录等于不可用
     final probe = File('$p/.pipocket-write-probe');
@@ -221,6 +217,24 @@ class WorkspaceManager {
   Future<List<String>> recentPaths() async {
     final sp = await SharedPreferences.getInstance();
     return sp.getStringList(_kRecent) ?? const <String>[];
+  }
+
+  /// 上架合规迁移（2026-10-20）：旧版本留下的、当前已不可用的工作区路径。
+  /// 引擎页据此提示用户用「导入系统目录」把原目录重新拷进来。
+  Future<String?> legacyPath() async {
+    final sp = await SharedPreferences.getInstance();
+    final v = sp.getString(_kLegacy);
+    return (v == null || v.isEmpty) ? null : v;
+  }
+
+  Future<void> markLegacyPath(String path) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString(_kLegacy, path);
+  }
+
+  Future<void> clearLegacyPath() async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.remove(_kLegacy);
   }
 
   /// 首次运行时的默认工作区：优先 App 专属外部目录（文件管理器可见、无需权限）。

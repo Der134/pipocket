@@ -1,12 +1,12 @@
-/// 目录浏览器（ISSUE-029）：选一个目录作为工作区。
+/// 目录浏览器（ISSUE-029；上架合规版 2026-10-20）：在 App 专属目录里选工作区。
 ///
-/// ## 为什么不用 SAF（`ACTION_OPEN_DOCUMENT_TREE`）
+/// ## 为什么不再浏览 /sdcard
 ///
 /// 工作区（cwd）必须是**真实文件系统路径**：引擎是 App 的子进程、做裸文件系统 I/O，
-/// 而 SAF 给的是内容 URI + 一次性授权，那个授权对 `open()` **不起作用**。
-/// 所以无论如何都要开「所有文件访问」权限；开了之后 App 自己就能列目录 ——
-/// 自建浏览器比 SAF 少一层 URI→路径 转换（那一步在非 primary volume 上不可靠），
-/// 还能只列出**真的读得到**的目录，避免用户选了个打不开的。
+/// SAF 给的内容 URI 对 `open()`/`spawn` **不起作用**。而「所有文件访问」
+/// （MANAGE_EXTERNAL_STORAGE）是 Play 的上架阻断项 ⇒ 工作区根固定在
+/// App 专属外部目录（`/sdcard/Android/data/<pkg>/files`，无需权限）。
+/// 系统里的其他目录走「导入系统目录」：SAF 选中 → 原生递归拷贝进来，一次性、不双向同步。
 ///
 /// 返回选中的绝对路径；用户取消返回 null。
 library;
@@ -39,19 +39,14 @@ class _DirPickerPageState extends State<_DirPickerPage> {
   final _ws = WorkspaceManager.instance;
 
   late String _path;
-  /// 导航根：共享存储根（通常是 `/storage/emulated/0`）。
-  ///
-  /// 为什么不从 `/` 开始：真机测试发现 App 的 uid **列不了 `/`**
-  /// （SELinux 拦掉，`list()` 返回空且不报错），面包屑上给一个 `/` 是死路；
-  /// 更糟的是在 `/` 上点「使用此目录」会选到一个只读根目录。
-  /// 所以导航被限制在共享存储根之内，「.. 」到这里为止。
-  String _root = '/storage/emulated/0';
+  /// 导航根：App 专属外部目录（`/sdcard/Android/data/<pkg>/files`）。
+  /// `..` 到这里为止，不能越界（越界目录在没有「所有文件访问」时也读不到）。
+  String _root = '';
   List<Directory> _dirs = const [];
   List<File> _files = const [];
   List<String> _recent = const [];
   bool _loading = true;
   String? _error;
-  bool? _hasAccess;
 
   /// 当前目录下的会话数（面包屑右侧 / 底部说明用）。
   int? _sessionCount;
@@ -64,15 +59,19 @@ class _DirPickerPageState extends State<_DirPickerPage> {
   }
 
   Future<void> _bootstrap() async {
-    final access = await _ws.hasAllFilesAccess();
-    final root = await _ws.sharedRoot();
-    final recent = await _ws.recentPaths();
+    final root = await _ws.appExternalDir();
+    final recent = (await _ws.recentPaths())
+        .where((e) => e == root || e.startsWith('$root/'))
+        .toList();
+    final initial = widget.initial;
     if (!mounted) return;
     setState(() {
-      _hasAccess = access;
       _recent = recent;
       _root = root;
-      _path = widget.initial ?? root;
+      _path = (initial != null &&
+              (initial == root || initial.startsWith('$root/')))
+          ? initial
+          : root;
     });
     await _load(_path);
   }
@@ -121,27 +120,7 @@ class _DirPickerPageState extends State<_DirPickerPage> {
     } catch (_) {}
   }
 
-  Future<void> _requestAccess() async {
-    final ok = await _ws.openAllFilesAccessSettings();
-    if (!mounted) return;
-    // 系统授权页回来后不会回调，这里给一个「我已授权，重新检测」入口，
-    // 而不是假装知道了结果 —— 猜错比问一下更烦人。
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(ok
-          ? '请在系统页面里勾选「允许管理所有文件」，回来后点「重新检测」'
-          : '打不开系统授权页，请到「设置 → 应用 → pipocket → 权限」手动开启'),
-      duration: const Duration(seconds: 6),
-    ));
-  }
-
-  Future<void> _recheck() async {
-    final access = await _ws.hasAllFilesAccess();
-    if (!mounted) return;
-    setState(() => _hasAccess = access);
-    await _load(_path);
-  }
-
-  /// A8 方案 B（2026-10-10）：**SAF 选目录 → 原生递归拷贝进 App 专属工作区** ⇒ 免「所有文件访问」。
+  /// 上架合规（2026-10-20）：**SAF 选目录 → 原生递归拷贝进 App 专属工作区**。
   /// 为什么可行：引擎是子进程、要真实路径（内容 URI 对 open()/spawn 无效），
   /// 所以「SAF 单目录授权」的正确落地方式是**把内容拷成真实路径**，而不是把 URI 当工作区。
   /// 语义代价（已在入口处明示）：一次性拷贝、不与源目录同步；同名重复导入＝整目录替换。
@@ -154,7 +133,6 @@ class _DirPickerPageState extends State<_DirPickerPage> {
         title: const Text('导入系统目录'),
         content: Text(
           '下一步会打开系统目录选择器。选中的目录会被**拷贝**到 App 专属工作区：\n'
-          '· 免「所有文件访问」权限\n'
           '· **一次性拷贝**，之后源目录的改动不会同步\n'
           '· 同名目录再次导入会**整目录替换**\n'
           '· 大目录可能耗时（上限 5000 个文件）',
@@ -283,23 +261,19 @@ class _DirPickerPageState extends State<_DirPickerPage> {
     }
   }
 
-  /// 是否还能往上走（到共享存储根为止）。
+  /// 是否还能往上走（到 App 工作区根为止）。
   bool get _canGoUp {
     final t = _path.replaceAll(RegExp(r'/+$'), '');
-    if (t.isEmpty || t == '/') return false;
-    if (t == _root) return false;
-    // 只在共享存储根之内限制；用户在根之外（如 App 私有目录）时允许继续向上
-    if (t.startsWith('$_root/')) return true;
-    return !t.startsWith(_root) && t != _root;
+    return t != _root && t.startsWith('$_root/');
   }
 
   String get _parent {
     final t = _path.replaceAll(RegExp(r'/+$'), '');
     final i = t.lastIndexOf('/');
-    if (i <= 0) return '/';
+    if (i <= 0) return _root;
     final up = t.substring(0, i);
-    // 不允许越过共享存储根：`/storage/emulated/0/x` 的上一层最多到根
-    if (_path.startsWith('$_root/') && !up.startsWith(_root)) return _root;
+    // 不允许越过 App 工作区根
+    if (!up.startsWith(_root)) return _root;
     return up;
   }
 
@@ -319,6 +293,11 @@ class _DirPickerPageState extends State<_DirPickerPage> {
         ),
         actions: [
           PiIconButton(
+            icon: Icons.drive_folder_upload_outlined,
+            tooltip: '导入系统目录',
+            onTap: _loading ? null : _importViaSaf,
+          ),
+          PiIconButton(
             icon: Icons.create_new_folder_outlined,
             tooltip: '新建文件夹',
             onTap: _loading ? null : _createFolder,
@@ -336,18 +315,15 @@ class _DirPickerPageState extends State<_DirPickerPage> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              // 权限闸口：没有「所有文件访问」时 /sdcard 下多数目录读不到
-              if (_hasAccess == false) _accessBanner(p),
+              if (_root.isNotEmpty) _importBanner(p),
               if (_recent.isNotEmpty) _recentRow(p),
               _breadcrumb(p),
               const SizedBox(height: 10),
               Expanded(child: _list(p)),
               const SizedBox(height: 6),
               Text(
-                _hasAccess == false
-                    ? '未授权时只能选 App 专属目录（Android/data/…），/sdcard 下其他目录读不到。'
-                    : '引擎会把这个目录当「项目」：会话按目录分组保存，工具的相对路径也以它为准。'
-                        '${_sessionCount == null ? '' : '当前目录已有 $_sessionCount 个会话。'}',
+                '引擎会把这个目录当「项目」：会话按目录分组保存，工具的相对路径也以它为准。'
+                '${_sessionCount == null ? '' : '当前目录已有 $_sessionCount 个会话。'}',
                 style: piText(t, size: 11.5, color: t.text3, height: 1.5),
               ),
             ]),
@@ -380,39 +356,27 @@ class _DirPickerPageState extends State<_DirPickerPage> {
     );
   }
 
-  Widget _accessBanner(Palette p) => Container(
+  Widget _importBanner(Palette p) => Container(
         width: double.infinity,
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: p.warn.withValues(alpha: .12),
+          color: p.accent.withValues(alpha: .08),
           borderRadius: BorderRadius.circular(p.radius),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Icon(Icons.folder_off_outlined, size: 17, color: p.warn),
+            Icon(Icons.folder_copy_outlined, size: 17, color: p.accent),
             const SizedBox(width: 8),
             Expanded(
-              child: Text('尚未开启「所有文件访问」',
+              child: Text('工作区在 App 专属目录',
                   style: TextStyle(fontSize: 13, color: p.onSurface)),
             ),
-          ]),
-          const SizedBox(height: 4),
-          Text('要让引擎在 /sdcard 下任意目录工作，必须先授权（侧载应用无上架限制）。',
-              style: TextStyle(fontSize: 11.5, color: p.onSurfaceDim, height: 1.5)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 4, children: [
-            FilledButton.tonal(
-                onPressed: _requestAccess, child: const Text('去授权')),
-            TextButton(onPressed: _recheck, child: const Text('已授权，重新检测')),
-            // A8 方案 B（2026-10-10）：**免授权**用任意系统目录的可行路径 ——
-            // SAF 选目录后由原生递归拷贝进 App 专属工作区（引擎只认真实路径，内容 URI 对 spawn/open 无效）。
             TextButton(
-                onPressed: _importViaSaf, child: const Text('免授权：导入系统目录')),
+                onPressed: _importViaSaf, child: const Text('导入系统目录')),
           ]),
-          const SizedBox(height: 6),
-          Text('「导入」= 把所选目录**一次性拷贝**到 App 专属工作区'
-              '（Android/data/…/files/imported/），**不与源目录同步**；大目录可能耗时。',
+          Text('手机里其他目录需先**一次性拷贝**进来（Android/data/…/files/imported/），'
+              '**不与源目录同步**；大目录可能耗时。',
               style: TextStyle(fontSize: 11, color: p.onSurfaceDim, height: 1.5)),
         ]),
       );
@@ -454,7 +418,7 @@ class _DirPickerPageState extends State<_DirPickerPage> {
           ),
         );
 
-    final items = <Widget>[crumb(underRoot ? '共享存储' : '/', underRoot ? _root : '/')];
+    final items = <Widget>[crumb(underRoot ? 'App 工作区' : '/', underRoot ? _root : '/')];
     for (final s in rel.split('/').where((e) => e.isNotEmpty)) {
       acc = '$acc/$s';
       final target = acc;

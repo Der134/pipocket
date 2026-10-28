@@ -16,9 +16,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'context_stats.dart';
 import 'engine_log.dart';
 import 'engine_setup.dart';
 import 'extension_ui.dart';
+import 'notification_permission.dart';
 import 'restart_policy.dart';
 import 'workspace_manager.dart';
 
@@ -178,7 +180,8 @@ class EngineService {
     }
   }
 
-  /// 拉起系统「允许应用随时在后台运行」对话框。
+  /// 打开系统「电池优化」列表页，由用户手动把本 App 设为不限制
+  /// （上架合规：不再使用需要受限权限的直达豁免对话框）。
   Future<bool> requestIgnoreBatteryOptimizations() async {
     try {
       return await _fgChannel.invokeMethod<bool>('requestIgnoreBatteryOptimizations') ?? false;
@@ -371,6 +374,8 @@ fi
         // 前台 Service 启动失败不阻塞引擎（降级为无保活模式）
         debugPrint('⚠ 前台 Service 启动失败（降级）: $e');
       }
+      // Play FGS 合规：Android 13+ 请求通知权限，让常驻通知真实可见。
+      unawaited(ensureNotificationPermission());
 
       _proc!.stdout
           .transform(const Utf8Decoder(allowMalformed: true))
@@ -712,23 +717,21 @@ fi
     return r as Map<String, dynamic>;
   }
 
-  /// ISSUE-079（pi 1.0.4）：`get_session_stats` **不再返回 `contextUsage`**（只剩 `tokens`/`cost`）。
-  /// 这里统一折算百分数（0~100，与旧 `contextUsage.percent` 同口径）：优先旧字段，
-  /// 否则用 `tokens.total / get_state.model.contextWindow`；两者都取不到 ⇒ null（UI 显示占位，不猜）。
+  /// `get_session_stats` 的上下文百分比（0~100）。
+  ///
+  /// pi 1.3.0 重新返回 `contextUsage`：键存在即权威（压缩后可能 `{tokens:null, percent:null}`
+  /// ⇒ 返回 null，**不**回落累计 `tokens.total`）；仅旧引擎（无该键）才用
+  /// `tokens.total / get_state.model.contextWindow` 折算。两者都取不到 ⇒ null。
   Future<double?> percentFromStats(Map<String, dynamic> stats) async {
     try {
-      final cu = stats['contextUsage'] as Map<String, dynamic>?;
-      final raw = (cu?['percent'] as num?)?.toDouble();
-      if (raw != null) return raw;
-      final tokObj = stats['tokens'] as Map<String, dynamic>?;
-      final tokens = (cu?['tokens'] as num?)?.toInt() ?? (tokObj?['total'] as num?)?.toInt();
-      if (tokens == null) return null;
+      final cs = parseContextStats(stats);
+      if (cs.present) return cs.percent;
+      if (cs.tokens == null) return null;
       final st = await rpc({'type': 'get_state'});
       final data = st['data'] as Map<String, dynamic>?;
       final model = data?['model'] as Map<String, dynamic>?;
       final cw = (model?['contextWindow'] as num?)?.toInt() ?? 0;
-      if (cw <= 0) return null;
-      return tokens / cw * 100;
+      return contextPercentFromStats(stats, legacyContextWindow: cw);
     } catch (_) {
       return null;
     }

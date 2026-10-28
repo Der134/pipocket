@@ -2,7 +2,11 @@
 
 > 逐条 PASS/FAIL。真机：Xiaomi Pad 7S Pro（25053RP5CC，Android 16 / SDK 36，serial 02888C1205441540）
 > 与 OPPO PMA110（3B1647011PA00000，Android 16 / ColorOS，360dp 手机）。
-> 更新日期：**2026-09-29**，同步到 **phase-86（平板 + 手机）**，交付版本 **v1.1.10 / 122**。
+> 更新日期：**2026-10-28**（表头条目）；**正文章节实到 §63 / phase-157（v1.2.49 / 238，2026-10-11）**；
+> 当前交付版本 **v1.4.3 / 252**（2026-10-21，双端已装）。
+> 已更正（2026-10-28）：原表头为「更新日期 2026-09-29，同步到 phase-86，交付版本 v1.1.10 / 122」——
+> 该值停留在 **v1.1.10 双 APK 时代**，正文却已写到 §63/phase-157，属表头与正文自相矛盾（LESSONS L16/L31）。
+> 以版本口径看工作区根 [CHANGELOG.md](../../CHANGELOG.md)，以验收口径看本文件正文。
 > **本轮（phase-86）四件事**：① **ISSUE-069（横屏键盘遮左 rail）修复真机 PASS**（手机，**观测版本 v1.1.9/121**：IME 态 rail 四项与 IME 矩形交集全为 0px；修复前基线 会话/聊天/设置 各被覆盖 176px = 44dp。本版 v1.1.10 只装了平板 —— `ui/nav.dart` 在 1.1.9→1.1.10 之间未改动，故结论对本版同样成立）；
 > ② **ISSUE-075（引擎运行中单击会话行静默 no-op）修复真机 PASS**（平板：同会话点击 → toast「已是当前会话」；草稿会话下点历史会话行 → **切换真的成功**并出新 toast）；
 > ③ **O8（内置 npm 11.19.0）真机端到端 PASS**（平板：`pi install npm:is-number` / `pi list` / `pi remove` 退出码均 0；原 `spawn npm ENOENT` 已消除）；
@@ -32,9 +36,10 @@
 | ISSUE-017 B | pi 0.85.1 RPC 模式真机跑通 | ✅ PASS | 同上 |
 | ISSUE-017 C | App 沙盒内 exec node 成功 | ✅ PASS | phase-05 |
 | **ISSUE-017 D** | **长时间稳定性** | ⚠️ **部分验证 → 已关闭（2026-09-23，phase-49）** | O3 首轮实测抓到真问题：ColorOS 切后台 26 秒 `o-stop` 杀进程（前台 Service 无效）→ ISSUE-050 三层加固 + 加白后后台存活 ≈30min、force-stop 自动恢复 PASS；**分场景长测（息屏/断网）用户拍板跳过**。见 §6 O3 |
-| ISSUE-018 | 引擎资产入 APK + 首启落盘 + 通信实测 | ✅ PASS | phase-08；后续 ISSUE-032 加了 `assetVersion` 版本判定，**时点值 = 5（pi 0.87.1）**；**当前资产 = 10（pi 1.1.0，v1.3.0 / 240）** |
+| ISSUE-018 | 引擎资产入 APK + 首启落盘 + 通信实测 | ✅ PASS | phase-08；后续 ISSUE-032 加了 `assetVersion` 版本判定，**时点值 = 5（pi 0.87.1）**；**当前资产 = 12（pi 1.3.0，v1.4.3 / 252）** |
 
-> 已更正（2026-10-11）：原「当前资产 = **5**（pi 0.87.1）」→ 现「**当前资产 = 10**（pi 1.1.0）」（5 = phase-61~85 期间的历史时点值；本文件 `:101` 记的 5→6 亦为历史）。（依据：`app/assets/engine/engine_manifest.json:1`；根仓 CHANGELOG.md:15-29；`releases/VERSIONS-v1.3.0.md:16,28`）
+> 已更正（2026-10-20 二次）：原「当前资产 = **10**（pi 1.1.0，v1.3.0 / 240）」→「**12**（pi 1.3.0，v1.4.1 / 250；11 = v1.4.0）」→「**12**（pi 1.3.0，v1.4.2 / 251）」→ 现「**12**（pi 1.3.0，v1.4.3 / 252）」。（依据：`app/assets/engine/engine_manifest.json:1`；`app/pubspec.yaml:19` = `version: 1.4.3+252`；`releases/VERSIONS-v1.4.3.md` §1）
+> 已更正（2026-10-11）：原「当前资产 = **5**（pi 0.87.1）」→「**当前资产 = 10**（pi 1.1.0）」（5 = phase-61~85 期间的历史时点值；本文件 `:101` 记的 5→6 亦为历史）。（依据：`app/assets/engine/engine_manifest.json:1`；根仓 CHANGELOG.md:15-29；`releases/VERSIONS-v1.3.0.md:16,28`）
 | ISSUE-019 | 引擎服务化 + 聊天页 E2E（流式/统计/停止） | ✅ PASS | phase-09 |
 | ISSUE-020 | key 录入 → 写私有目录 auth.json + 供应商状态 | ✅ PASS | phase-09/10；供应商目录已扩到 **38 家**（phase-13 + ISSUE-024 补 moonshotai；phase-81 复核 `app/lib/providers.dart` 共 38 条 `ProviderSpec`） |
 | ISSUE-021 | 内置 bash 工具链工具调用闭环 | ⚠️ **结论修正：见 ISSUE-044** | phase-10 当时判 PASS **是误判**——`libiconv.so` 错命名使 bash 一直链接失败，且工具卡实时输出从不上屏，两个 bug 互相掩盖。phase-44 真机修复并 E2E 复验（工具卡显示真实 `bash-link-fixed-99`），另加 `tools/check-engine-libs.dart` 守护 |
@@ -98,7 +103,7 @@
 | 09-28 01:2x | release APK（v1.1.4 / 116，phase-80） | ✅ `releases/pipoc|pipog-v1.1.4-arm64-release.apk`；同签名、`aapt2` 校验 `com.pipocket.pipoc|pipog` / 1.1.4 / 116；含 **A4 计数刷新**、**O10 装包目标回显**、**O2/D5 bash 可用 node**；平板真机复验：`pi remove/install` 后计数行在页面内 0↔1、确认框回显目标、bash 工具 `node -v` → `v26.4.0` |
 | 09-28 14:1x | release APK（v1.1.5 / 117，phase-81；**已被 v1.1.10 / 122 取代**） | ✅ `releases/pipoc-v1.1.5-arm64-release.apk`（70,355,989 B，sha256 `F799C745…A1A49`）/ `pipog-v1.1.5-arm64-release.apk`（70,343,989 B，sha256 `85656A85…81EA`）；同签名 `450abf95…10b556`（与 v1.1.4/v1.1.1 一致）；含 **ISSUE-067 旋转丢引擎页回执修复**。手机 OPPO PMA110（360×792dp）同签名覆盖安装 113→116→117 全部 `install -r`（未 uninstall / 未 pm clear），会话 4 条与 `opencode-go` 凭证保留。⚠️ 构建必须先钉 `JAVA_HOME=C:\Program Files\Java\jdk-22`——PATH 上的 JDK 27 会打断 Gradle `jlink`，两个 flavor 构建全失败（与 `progress.md:592-594/700-704` 同源） |
 | 09-29（phase-86 内） | release APK（v1.1.9 / 121，**中间产物，未交付**） | ⚠️ **从未交付**：只在测试机装过，产物已删除、**未入库**（`releases/` 内无 v1.1.9 文件），版本号升为 **1.1.10 / 122**，以免再现 phase-84 已消除的「同号不同内容」。**未留存字节数 / sha256** |
-| 09-29 14:1x | **当前交付 APK**（v1.1.10 / 122，phase-86） | ✅ `releases/pipoc-v1.1.10-arm64-release.apk` **73,747,214 B**，sha256 `5925E93E36094017BFDB89505F6D497F0C9057129781BFFF70EAFFB457A4ECBA`（本轮独立复核一致）/ `releases/pipog-v1.1.10-arm64-release.apk` **73,735,398 B**，sha256 `E9A21F363DB66E70FEF264013F8904FED308DAA8AEF9C65D6FAA4BF011289EC8`（同）。**同签名 `450abf95a807d7e4d39fe6dc8dec8f37c60b7fe5402c2891c0df6c6f4310b556`（两包一致，与 v1.1.5 一致）** ⇒ 可覆盖升级、数据保留。`aapt2`：`com.pipocket.pipoc` / `com.pipocket.pipog`，**versionCode 122 / versionName 1.1.10**，minSdk 24 / targetSdk 36 / compileSdk 36，arm64-v8a。**体积构成（如实）**：v1.1.8 `70,357,349 B` → v1.1.10 `73,747,214 B`（**+3,389,865 B**，≈ 新增 npm 资产 3,389,735 B + 代码）；**原因 = O8 把内置 npm（11.19.0，含自带 node_modules）打进资产**（`npm.tgz` 3,389,735 B，与入库文件逐字节同尺寸，已确认在 APK 内 `assets/flutter_assets/assets/engine/npm.tgz`）。**构建口径（可复现）**：私有副本构建、不在仓库内（`F:\workspace\tb86-build`）；`JAVA_HOME=C:\Program Files\Java\jdk-22`；`GRADLE_USER_HOME=F:\workspace\.gradle-home-tb`；清 `HTTP(S)_PROXY`；`--no-pub`；命令 `flutter build apk --release --flavor pipoc\|pipog --target-platform=android-arm64 --no-pub`（耗时 pipoc 13.6s / pipog 51.5s，Gradle 缓存热；v1.1.10 一轮合计 113.5s）。**源码冻结校验**：构建前后对 9 个关键文件（`pubspec.yaml` / `pubspec.lock` / `app_version.dart` / `main.dart` / `ui/nav.dart` / `engine_service.dart` / `engine_setup.dart` / `session_manager.dart` / `assets/engine/engine_manifest.json`）比对 SHA-256 ⇒ **drift = 0**。**宿主机闸门**：`dart analyze app` → `No issues found!`（exit 0）；`tools/run-logic-tests.ps1` → **24/24 全部通过**（基线 19 → 24） |
+| 09-29 14:1x | **当时交付 APK**（v1.1.10 / 122，phase-86） | ✅ `releases/pipoc-v1.1.10-arm64-release.apk` **73,747,214 B**，sha256 `5925E93E36094017BFDB89505F6D497F0C9057129781BFFF70EAFFB457A4ECBA`（本轮独立复核一致）/ `releases/pipog-v1.1.10-arm64-release.apk` **73,735,398 B**，sha256 `E9A21F363DB66E70FEF264013F8904FED308DAA8AEF9C65D6FAA4BF011289EC8`（同）。**同签名 `450abf95a807d7e4d39fe6dc8dec8f37c60b7fe5402c2891c0df6c6f4310b556`（两包一致，与 v1.1.5 一致）** ⇒ 可覆盖升级、数据保留。`aapt2`：`com.pipocket.pipoc` / `com.pipocket.pipog`，**versionCode 122 / versionName 1.1.10**，minSdk 24 / targetSdk 36 / compileSdk 36，arm64-v8a。**体积构成（如实）**：v1.1.8 `70,357,349 B` → v1.1.10 `73,747,214 B`（**+3,389,865 B**，≈ 新增 npm 资产 3,389,735 B + 代码）；**原因 = O8 把内置 npm（11.19.0，含自带 node_modules）打进资产**（`npm.tgz` 3,389,735 B，与入库文件逐字节同尺寸，已确认在 APK 内 `assets/flutter_assets/assets/engine/npm.tgz`）。**构建口径（可复现）**：私有副本构建、不在仓库内（`F:\workspace\tb86-build`）；`JAVA_HOME=C:\Program Files\Java\jdk-22`；`GRADLE_USER_HOME=F:\workspace\.gradle-home-tb`；清 `HTTP(S)_PROXY`；`--no-pub`；命令 `flutter build apk --release --flavor pipoc\|pipog --target-platform=android-arm64 --no-pub`（耗时 pipoc 13.6s / pipog 51.5s，Gradle 缓存热；v1.1.10 一轮合计 113.5s）。**源码冻结校验**：构建前后对 9 个关键文件（`pubspec.yaml` / `pubspec.lock` / `app_version.dart` / `main.dart` / `ui/nav.dart` / `engine_service.dart` / `engine_setup.dart` / `session_manager.dart` / `assets/engine/engine_manifest.json`）比对 SHA-256 ⇒ **drift = 0**。**宿主机闸门**：`dart analyze app` → `No issues found!`（exit 0）；`tools/run-logic-tests.ps1` → **24/24 全部通过**（基线 19 → 24） |
 | 09-29 14:2x | v1.1.10/122（平板）+ v1.1.9/121（手机）覆盖安装 | ✅ 平板 Xiaomi Pad 7S Pro（`02888C1205441540`，Android 16 / HyperOS，854×1280dp）`install -r --user 0` Success → **1.1.10 / 122**，`firstInstallTime` **2026-09-26 12:41:19 未变**（未 uninstall / 未 pm clear），凭证 **3 家**（opencode-go / deepseek / moonshotai-cn）保留、用户会话保留。手机 OPPO PMA110（`3B1647011PA00000`，ColorOS，792dp 横屏）：1.1.8/120 → **1.1.9/121**（同 phase 中间产物；**v1.1.10 未装到手机**），`firstInstallTime` **2026-09-26 14:27:43 未变**（subagent 执行）。**设备收尾**：平板测试会话已删（仅剩用户 1 条 13 条会话）、引擎已停、`/sdcard` 顶层 xml/png 0 残留、竖屏；手机已从 adb 掉线（终态 **1.1.9/121**） |
 | 09-29（phase-86） | v1.1.10/122 真机验收摘要 | ✅ **资产升级链路（assetVersion 5→6 顺带触发，真实一次）**：新包首启出现「引擎资产已过期：设备已装 assetVersion 5、内嵌 assetVersion 6，停止引擎后点『重装引擎资产』，下次启动生效。」→ 点「重装引擎资产」→ 进度 `已解压 9808 个文件…` → 过期条消失 → 引擎可启动 ⇒ 同时验证 **ISSUE-032 版本防线**与 **ISSUE-073 D-C 的文案修复**（修复前此处把内嵌期望值误写成「设备 assetVersion」）。**O8**：诊断包 `settings.json` 含 `"npmCommand": ["/data/app/~~…/lib/arm64/libnode.so", "/data/user/0/com.pipocket.pipoc/files/npm/bin/npm-cli.js"]`（该注入只在入口文件存在时发生 ⇒ 同时证明 npm 资产已真机解压落盘），`npm:` 装/查/卸三项退出码均 0（详见 §6 O8）。**ISSUE-069**：手机 IME 态 rail 四项与 IME 矩形交集 0px、点击穿透 PASS（详见 §6 O14）。**ISSUE-075**：平板同会话 toast「已是当前会话」+ 草稿会话下切历史会话真的成功（详见 §6 O19）。**ISSUE-061 诊断面**：落盘命中，**stall 仍「不可判定」**（详见 §6 O12）。**回归**：平板 rail 显示 `v1.1.10`；四栏并置（rail `x=62..128` + 聊天统计条 `x=2072..2348` + 引擎面板 `x=2498..3165`）；同屏三处自检回执同为 `上次自检 1.7s ✓`（**ISSUE-072 / F3 不回归**）；平板 `logcat -d` **321,296 行**，`overflowed` / `RenderFlex` / `FlutterError` **0 命中** |
 
@@ -1096,3 +1101,23 @@ Compose UI ≤1.11.x（1.12+ 需 37）；无需 appcompat（系统主题即可�
 > 证据：`_scratch/phone-todo-2026-10-11/`（`smoke.txt`、`reattach_assets.txt`、`resume.txt`、`shots/300..302`、`330`）。
 > **本轮闭环（2026-10-11 16:10）**：第 5 项已 PASS（见上）；其余手机端条目**均已结清**。
 > 执行纪律：AGENTS §5.3 ⑥（前台包名安全门）。
+
+## 64. v1.2.50 → v1.4.3 的验收记录缺口（2026-10-28 登记，**未补写**）
+
+> **登记原因（FACT）**：本文件正文章节止于 **§63 / phase-157（v1.2.49 / 238，2026-10-11）**。
+> 其后的 **v1.2.50 / 239 → v1.4.3 / 252**（共 12 个交付版本、2026-10-11 → 2026-10-21）**没有**在本文件建立验收章节 —— 如实登记，**不补写、不虚构判据**。
+>
+> 这一段的验收证据**确实存在**，只是记在版本交付记录里，查证请去：
+
+| 版本 | 验收内容位置 |
+|---|---|
+| v1.2.50 / 239 | `releases/VERSIONS-v1.2.50.md` |
+| v1.3.0 / 240（引擎换代 pi 1.1.0） | `releases/VERSIONS-v1.3.0.md` §1/§4 + `_scratch/pi110-2026-10-11/` |
+| v1.3.1 → v1.3.8 | `releases/VERSIONS-v1.3.x.md` + `_scratch/v138-2026-10-12/` |
+| v1.4.0 / 249 | `releases/VERSIONS-v1.4.0.md` + `_scratch/pi130-2026-10-20/`、`_scratch/emu-2026-10-20/` |
+| v1.4.1 / 250 | `releases/VERSIONS-v1.4.1.md` + `_scratch/release-2026-10-20/` |
+| v1.4.2 / 251 | `releases/VERSIONS-v1.4.2.md` + `_scratch/saf-2026-10-20/` |
+| v1.4.3 / 252 | `releases/VERSIONS-v1.4.3.md` §3.1–§3.3 + `_scratch/saf-2026-10-20/shots/130–141-*` |
+
+> **口径**：本文件 §1–§63 仍是**有效历史结论**（判据成立的版本见各行标注）；
+> 引用「当前版本是否验收通过」时，请以上表对应 `VERSIONS-v*.md` 为准，并注意 **AGENTS §5.5** 的「升版后回扫当前值」纪律。

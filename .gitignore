@@ -7,8 +7,10 @@ releases/*.keystore
 releases/key.properties  
 app/android/key.properties  
 releases/*.apk  
+releases/*.aab  
 releases/*.bak  
 releases/*.apk.*  
+releases/*.aab.*  
 app/android/build/  
 app/android/.gradle.stale/  
 docs/install2.md  

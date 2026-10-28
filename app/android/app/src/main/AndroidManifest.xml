@@ -1,5 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 引擎需直连模型供应商 API（如 api.deepseek.com） -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- 前台 Service：防止 HyperOS 3.0 在后台杀死 pi 引擎进程 -->
@@ -7,29 +6,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <!-- Android 13+ 需要此权限才能显示通知 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <!-- ISSUE-050：后台保活——请求电池优化豁免。
-         ColorOS 实测：未加白时 App 失去前台约 26 秒即被系统 o-stop（前台 Service 无效），
-         引擎页「后台保活」卡用此权限拉起系统「允许随时在后台运行」对话框。 -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
-    <!-- ISSUE-029：工作区（cwd）必须是**真实文件系统路径**。
-         引擎是 App 的子进程、做裸文件系统 I/O，SAF 的内容 URI 授权对它无效，
-         所以要让用户把 /sdcard 下的任意目录当工作区，只能申请"所有文件访问"。
-         本项目为自签名侧载分发，不受 Play 商店该权限的上架限制。 -->
-    <uses-permission
-        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
-        tools:ignore="ScopedStorage"/>
-    <!-- ISSUE-051：设备上做安卓开发（Termux 桥）。
-         AI 的 bash 工具用 `am startservice` 调 Termux RunCommandService 执行构建脚本，
-         Termux 侧要求调用方持有此权限（dangerous 级，安装后需 pm grant 或用户授权）。
-         配套：allow-external-apps=true 写在 Termux 的 ~/.termux/termux.properties。 -->
-    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
-    <!-- ISSUE-051：构建产物 APK 需要拉起系统安装器（Android 8+ 要求调用方持有此权限）。 -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <!-- ISSUE-051：Termux 桥接收器只允许同签名 App（即本 App 自己）触发。 -->
-    <permission
-        android:name="${termuxPermission}"
-        android:protectionLevel="signature"/>
-    <uses-permission android:name="${termuxPermission}"/>
+    <!-- 上架合规（2026-10-20）：不再申请 MANAGE_EXTERNAL_STORAGE。
+         工作区改用 App 专属外部目录（无需权限）；外部目录经 SAF 一次性导入。 -->
     <application
         android:label="@string/app_name"
         android:name="${applicationName}"
@@ -57,17 +35,6 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- ISSUE-051：Termux 桥的运行时权限申请页（透明无界面）。
-             com.termux.permission.RUN_COMMAND 在 Termux 侧是 dangerous（运行时）权限，
-             只声明 uses-permission 不会生效；ColorOS 又拒绝 shell 的 pm grant，
-             所以只能由 App 自己弹一次系统授权框。由 TermuxBridgeReceiver 在
-             SecurityException 时拉起，授权成功后它重发原广播。 -->
-        <activity
-            android:name=".BridgePermissionActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- 引擎前台 Service：保证 pi 子进程后台不被杀。
              foregroundServiceType="specialUse" 适用于 Android 14+（SDK 34+），
              用于非标准分类的长时间后台任务（此处为 pi coding agent 推理） -->
@@ -77,31 +44,8 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Running pi coding agent engine for AI-assisted coding"/>
+                android:value="Runs the user-installed pi coding-agent CLI as a local child process so user-initiated AI coding/reasoning requests, which can take several minutes, finish while the app is backgrounded; killing the process discards the in-progress response. No standard foreground service type applies: there is no data transfer/sync, media playback, location, camera, microphone or connected-device work. A visible ongoing notification shows that the engine is running."/>
         </service>
-        <!-- ISSUE-051：Termux 桥接收器。AI 的 bash 工具发同 App 内广播触发，
-             由原生代码以本 App 身份启动 Termux 的 RunCommandService
-             （`am startservice` 会因包名/UID 不匹配被系统拒绝，真机实测见 ISSUE-051）。 -->
-        <receiver
-            android:name=".TermuxBridgeReceiver"
-            android:exported="true"
-            android:permission="${termuxPermission}">
-            <intent-filter>
-                <action android:name="${termuxRunAction}"/>
-                <action android:name="${termuxInstallAction}"/>
-            </intent-filter>
-        </receiver>
-        <!-- ISSUE-051：安装桥用 FileProvider（content:// 拉起系统安装器；
-             file:// 会被 targetSdk 拦截，且 `am start` 从 App UID 调用会被包名归属检查拒绝）。 -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${fileproviderAuthority}"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths"/>
-        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

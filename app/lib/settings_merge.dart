@@ -74,7 +74,7 @@ const List<String> kDefaultEnabledToolNames = [
   'write',
 ];
 
-/// pi 1.1.0 的启动默认工具（`dist/core/settings-manager.js:35` `DEFAULT_TOOL_NAMES`）——
+/// pi 1.3.0 的启动默认工具（`dist/core/settings-manager.js:35` `DEFAULT_TOOL_NAMES`，与 1.1.0 相同）——
 /// 纯 `+name`/`-name` 增量列表的**基线**（[resolveDefaultTools] 用）。
 const List<String> kPiDefaultToolNames = ['read', 'bash', 'edit', 'write'];
 

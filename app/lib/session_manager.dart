@@ -442,6 +442,7 @@ class SessionManager {
     if (bad != null) return WorkspaceEnterResult(ok: false, message: bad);
 
     await _ws.setCurrentPath(path);
+    await _ws.clearLegacyPath();
     _svc.cwdOverride = path;
 
     if (!_svc.isRunning) {

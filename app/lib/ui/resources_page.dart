@@ -3,8 +3,8 @@
 // 为什么只读（详见 `pipocket/issues/ISSUE-084.md` §4）：
 // ① 写入等于**自己重做 pi 的目录扫描 + frontmatter 校验**（`core/skills.js:58-88`、`core/prompt-templates.js:92-128`）
 //    ⇒ 正是 D19 的教训面（绕过语义收敛点，引擎一升级就漂移）；
-// ② 写文件后必须重启引擎才生效，而 App 内**没有文件选择器**（`dir_picker.dart` 只能选目录且 root 固定共享存储）；
-// ③ 用户已有等价零风险通道：设置页的 `skills`/`prompts`/`themes` **路径列表**可指向 `/sdcard` 目录。
+// ② 写文件后必须重启引擎才生效，而 App 内**没有文件选择器**（`dir_picker.dart` 只能选目录，root 固定 App 专属目录）；
+// ③ 用户已有等价零风险通道：设置页的 `skills`/`prompts`/`themes` **路径列表**可指向 App 工作区目录。
 //
 // 数据源：技能/提示模板 = RPC `get_commands`（pi 自己解析+校验的权威清单，App 已有缓存）；
 //        主题 = `<pihome>/themes` 目录文件名（**pi 的终端界面消费，对 App 是否生效未验证** ⇒ 页面如实标注）。

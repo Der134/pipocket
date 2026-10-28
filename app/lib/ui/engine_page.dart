@@ -63,8 +63,8 @@ class EngineViewModel extends ChangeNotifier {
   final _ws = WorkspaceManager.instance;
 
   bool? batteryIgnoring;
-  bool? hasAllFilesAccess;
   String? workspacePath;
+  String? legacyWorkspace;
   int? sessionCount;
   int assetVersion = 0;
   String piVersion = '—';
@@ -171,6 +171,7 @@ class EngineViewModel extends ChangeNotifier {
   Future<void> refreshWorkspace() async {
     try {
       workspacePath = await _ws.currentPath() ?? await _ws.defaultPath();
+      legacyWorkspace = await _ws.legacyPath();
       final sessions = await _sess.listSessions();
       final cwd = workspacePath;
       sessionCount = sessions.where((s) => s['cwd'] == cwd).length;
@@ -181,9 +182,6 @@ class EngineViewModel extends ChangeNotifier {
   Future<void> refresh() async {
     try {
       batteryIgnoring = await _svc.isIgnoringBatteryOptimizations();
-    } catch (_) {}
-    try {
-      hasAllFilesAccess = await _ws.hasAllFilesAccess();
     } catch (_) {}
     await refreshWorkspace();
     // ISSUE-094：本页「导出 HTML」读 `_sess.currentSessionFile`，而冷启动后无人写入它
@@ -219,7 +217,7 @@ class EngineViewModel extends ChangeNotifier {
         final st = await _svc.rpc({'type': 'get_session_stats'});
         rpcMs = sw.elapsedMicroseconds / 1000.0;
         final d = st['data'] as Map<String, dynamic>? ?? {};
-        // ISSUE-079：pi 1.0.4 移除 contextUsage ⇒ 统一走 percentFromStats 折算。
+        // pi 1.3.0：contextUsage 键存在即权威；旧引擎才走 tokens/contextWindow 折算。
         final pct = await _svc.percentFromStats(d);
         ctxPercent = pct == null ? null : (pct / 100).clamp(0.0, 1.0);
         costText = d['cost'] == null ? '—' : '\$${(d['cost'] as num).toStringAsFixed(2)}';
@@ -840,7 +838,7 @@ class _EnginePageState extends State<EnginePage> {
         if (!ok) ...[
           const SizedBox(height: 8),
           PiGhostButton(
-            label: '允许后台运行',
+            label: '去系统设置允许后台运行',
             height: 32,
             onTap: () => svc.requestIgnoreBatteryOptimizations(),
           ),
@@ -956,19 +954,21 @@ class _EnginePageState extends State<EnginePage> {
   }
 
   Future<void> _exportDiagnostics(EngineService svc) async {
+    final messenger = ScaffoldMessenger.of(context);
     setState(() => exporting = true);
     try {
-      final path = await svc.exportDiagnostics();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('诊断包已导出（key 已脱敏）：\n$path'),
-          duration: const Duration(seconds: 6),
-        ));
-      }
+      final p = await svc.exportDiagnostics();
+      final saved = await WorkspaceManager.instance.saveFileViaSaf(
+        sourcePath: p,
+        suggestedName: p.split('/').last,
+        mime: 'text/plain',
+      );
+      messenger.showSnackBar(SnackBar(
+        content: Text(saved ? '诊断包已保存到你选择的位置' : '已取消保存；诊断包仍在：$p'),
+        duration: const Duration(seconds: 5),
+      ));
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('导出失败：$e')));
-      }
+      messenger.showSnackBar(SnackBar(content: Text('导出失败：$e')));
     } finally {
       if (mounted) setState(() => exporting = false);
     }
@@ -1016,6 +1016,22 @@ class _EnginePageState extends State<EnginePage> {
         Text('GUI 与 /cd 共用同一入口；切换不重启引擎（PID 不变、零模型调用）。'
             '${running ? '' : ' 引擎未运行：下次启动使用该目录。'}',
             style: piText(t, size: 10.5, height: 1.6, color: t.text3)),
+        if (vm.legacyWorkspace != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: t.warn.withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '旧工作区已不可用：${vm.legacyWorkspace}\n'
+              '已切换到 App 工作区。请用「更换工作区… → 导入系统目录」重新导入原目录（一次性拷贝）。',
+              style: piText(t, size: 10.5, height: 1.55, color: t.text2),
+            ),
+          ),
+        ],
         const SizedBox(height: 10),
         Row(children: [
           PiGhostButton(
@@ -1328,11 +1344,19 @@ class _EnginePaneState extends State<EnginePane> {
     );
   }
 
+  /// 上架合规（2026-10-20）：导出先写到 App 专属目录，再走系统「另存为」交给用户。
+  /// 用户取消时如实说明源文件位置（App 专属目录在文件管理器里不易直达）。
   Future<void> _exportHtml() async {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final p = await vm.exportHtml();
-      messenger.showSnackBar(SnackBar(content: Text('已导出：$p')));
+      final saved = await WorkspaceManager.instance.saveFileViaSaf(
+        sourcePath: p,
+        suggestedName: p.split('/').last,
+        mime: 'text/html',
+      );
+      messenger.showSnackBar(SnackBar(
+          content: Text(saved ? '已保存到你选择的位置' : '已取消保存；文件仍在：$p')));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('导出失败：$e')));
     }
@@ -1342,8 +1366,13 @@ class _EnginePaneState extends State<EnginePane> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final p = await vm.exportDiagnostics();
+      final saved = await WorkspaceManager.instance.saveFileViaSaf(
+        sourcePath: p,
+        suggestedName: p.split('/').last,
+        mime: 'text/plain',
+      );
       messenger.showSnackBar(SnackBar(
-        content: Text('诊断包已导出：$p'),
+        content: Text(saved ? '诊断包已保存到你选择的位置' : '已取消保存；诊断包仍在：$p'),
         duration: const Duration(seconds: 5),
       ));
     } catch (e) {

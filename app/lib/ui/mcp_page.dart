@@ -285,6 +285,10 @@ class _McpPageState extends State<McpPage> {
               PiBadge(label: 'http', fg: t.accent, bg: t.accentSoft, mono: false),
               const SizedBox(width: 6),
             ],
+            if (s.resources) ...[
+              PiBadge(label: 'resources', fg: t.text2, bg: t.bgSoft, mono: false),
+              const SizedBox(width: 6),
+            ],
             PiBadge(
               label: stateOk ? '已连接' : (s.error == null ? '未连接' : '连接失败'),
               fg: stateOk ? t.ok : t.errText,

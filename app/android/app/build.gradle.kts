@@ -39,11 +39,6 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // 原按 flavor 分设的占位符，合并后固定为 pipoc 一套（Termux 桥动作名 / FileProvider authority）。
-        manifestPlaceholders["fileproviderAuthority"] = "com.pipocket.pipoc.fileprovider"
-        manifestPlaceholders["termuxPermission"] = "com.pipocket.pipoc.permission.TERMUX_BRIDGE"
-        manifestPlaceholders["termuxRunAction"] = "com.pipocket.pipoc.TERMUX_RUN"
-        manifestPlaceholders["termuxInstallAction"] = "com.pipocket.pipoc.INSTALL_APK"
     }
 
     signingConfigs {
@@ -56,6 +51,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 用发布证书签名：debug 包可覆盖安装到已装 release 的设备，保留数据且仍可调试。
+            signingConfig = signingConfigs.getByName("release")
+        }
         release {
             signingConfig = signingConfigs.getByName("release")
         }
@@ -64,11 +63,6 @@ android {
     // 合并为单 App（2026-10-09 用户拍板）：原 pipoc/pipog 双 flavor 已删除。
     // 包名固定 com.pipocket.pipoc；构建不再需要 --flavor。
     // 双风格仍保留 —— 22 套主题运行时可切换（21 = PiPoC 暖白，22 = PiPoG 深色），默认 21。
-
-    // v2 双 App：Termux 桥动作名需要 BuildConfig.APPLICATION_ID 参与拼接。
-    buildFeatures {
-        buildConfig = true
-    }
 
     packaging {
         // 内嵌引擎（ISSUE-017）：libnode.so 必须解压到 nativeLibraryDir 才能被 exec。

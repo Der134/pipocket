@@ -50,6 +50,7 @@ class McpServer {
     required this.transport,
     required this.state,
     required this.tools,
+    this.resources = false,
     this.error,
     this.overridePath,
   });
@@ -62,6 +63,10 @@ class McpServer {
   final String transport; // stdio: "cmd args"；http: url
   final String state; // ok | failed | ...
   final List<String> tools;
+
+  /// pi 1.2.0 起 `pi mcp list --json` 用 `resources: true` 表示服务器提供 resources
+  /// （不再返回 resources/resourceTemplates 计数）。
+  final bool resources;
   final String? error;
 
   /// 项目级 `.pi/mcp.json` 覆盖该服务器时的覆盖文件路径（pi `list --json` 的 `override` 字段）。
@@ -80,6 +85,7 @@ class McpServer {
         transport: '${j['transport'] ?? ''}',
         state: '${j['state'] ?? 'unknown'}',
         tools: (j['tools'] as List?)?.map((e) => '$e').toList() ?? const <String>[],
+        resources: j['resources'] == true,
         error: j['error'] == null ? null : '${j['error']}',
         overridePath: j['override'] == null ? null : '${j['override']}',
       );

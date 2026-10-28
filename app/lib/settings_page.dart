@@ -953,7 +953,7 @@ class _SettingsPageState extends State<SettingsPage> {
             }),
           ),
           _note('开关写回 defaultTools 的是纯增量：默认开而现在关 ⇒ -name，默认关而现在开 ⇒ +name，'
-              '基线 = pi 1.1.0 的默认工具（read / bash / edit / write）——'
+              '基线 = pi 的默认工具（read / bash / edit / write）——'
               '所以 pi 以后新增的默认工具会自动跟随，不会被 App 的旧列表挡住；'
               '+name 与 -name 不能和 plain 工具名混写（混用 pi 会判为非法）。'
               '关闭中的工具下次启动不再注册（需要更细的排除时仍可直接手写 settings.json 的 defaultTools）。\n'

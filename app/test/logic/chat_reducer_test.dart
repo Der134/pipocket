@@ -219,6 +219,128 @@ void main() {
     check(r2.msgs.length == 1 && r2.msgs[0].blocks[0].kind == 'error', '无 errorMessage 的失败同样不丢');
   }
 
+  // ── 5b. 中止/断流：半截内容 + 提示并存（2026-10-20 用户需求）──────────
+  {
+    // ① 文本流中止：message_end 带部分 content + stopReason=aborted
+    final r = ChatReducer();
+    r.handleEvent({'type': 'agent_start'});
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'text_start', 'contentIndex': 0},
+    });
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'text_delta', 'contentIndex': 0, 'delta': '半截回复…'},
+    });
+    r.markRunningToolsAborted();
+    final o = r.handleEvent({
+      'type': 'message_end',
+      'message': {
+        'role': 'assistant',
+        'content': [
+          {'type': 'text', 'text': '半截回复…'},
+        ],
+        'stopReason': 'aborted',
+        'errorMessage': 'Request was aborted',
+      },
+    });
+    check(o.structural && o.scroll, '中止终稿要求刷新+滚动');
+    check(r.msgs.length == 1, '中止不丢消息、不重复', '实际 ${r.msgs.length}');
+    final bs = r.msgs.last.blocks;
+    check(bs.length == 2 && bs.first.kind == 'text' && bs.first.text == '半截回复…',
+        '半截正文保留在提示之前');
+    check(bs.last.kind == 'error' && bs.last.text.contains('已按你的要求中止'),
+        '提示与半截内容并存');
+    check(r.curAssistant == null, '中止终稿后无进行中的 assistant');
+  }
+  {
+    // ② 工具执行中中止：失败终稿 content 为空 ⇒ 用被移除消息的正文兜底
+    final r = ChatReducer();
+    r.handleEvent({'type': 'agent_start'});
+    r.handleEvent({
+      'type': 'message_end',
+      'message': {
+        'role': 'assistant',
+        'content': [
+          {'type': 'text', 'text': '我先查一下。'},
+          {'type': 'toolCall', 'id': 'c1', 'name': 'bash', 'arguments': {'command': 'sleep 30'}},
+        ],
+      },
+    });
+    r.handleEvent({'type': 'tool_execution_start', 'toolCallId': 'c1', 'toolName': 'bash'});
+    r.markRunningToolsAborted();
+    r.handleEvent({
+      'type': 'tool_execution_end',
+      'toolCallId': 'c1',
+      'toolName': 'bash',
+      'isError': true,
+      'result': {'content': 'Operation aborted'},
+    });
+    r.handleEvent({
+      'type': 'message_end',
+      'message': {
+        'role': 'assistant',
+        'content': <dynamic>[],
+        'stopReason': 'aborted',
+        'errorMessage': 'Request was aborted',
+      },
+    });
+    check(r.msgs.length == 1, '工具中止仍是一条消息', '实际 ${r.msgs.length}');
+    final bs = r.msgs.last.blocks;
+    check(bs.any((b) => b.kind == 'text' && b.text == '我先查一下。'), '已产出的正文不丢');
+    final card = bs.where((b) => b.kind == 'tool').single;
+    check(card.aborted && !card.runningTool, '工具卡仍为已中止');
+    check(bs.last.kind == 'error' && bs.last.text.contains('已按你的要求中止'), '提示追加在末尾');
+  }
+  {
+    // ③ 断流（非用户中止）带部分内容：同样保留半截 + 网络归因提示
+    final r = ChatReducer();
+    r.handleEvent({'type': 'agent_start'});
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {'type': 'text_start', 'contentIndex': 0},
+    });
+    r.handleEvent({
+      'type': 'message_update',
+      'assistantMessageEvent': {
+        'type': 'text_delta', 'contentIndex': 0, 'delta': '已经写了一半',
+      },
+    });
+    r.handleEvent({
+      'type': 'message_end',
+      'message': {
+        'role': 'assistant',
+        'content': [
+          {'type': 'text', 'text': '已经写了一半'},
+        ],
+        'stopReason': 'error',
+        'errorMessage': 'Connection error.',
+      },
+    });
+    final bs = r.msgs.last.blocks;
+    check(bs.first.kind == 'text' && bs.first.text == '已经写了一半', '断流也保留半截');
+    check(bs.last.kind == 'error' && bs.last.text.contains('网络不可达'), '断流提示归因不变');
+  }
+  {
+    // ④ 重启后历史回放：JSONL 里 stopReason=aborted 的终稿也要「半截 + 提示」
+    // （真机 2026-10-20：重启后半截文字在、提示丢 —— get_entries 回放未补 error 块）
+    final r = ChatReducer();
+    r.absorbMessage({
+      'role': 'assistant',
+      'content': [
+        {'type': 'text', 'text': 'A very long essay is best written'},
+      ],
+      'stopReason': 'aborted',
+      'errorMessage': 'Request was aborted',
+    }, notifyFailure: true);
+    check(r.msgs.length == 1, '历史回放不丢中止消息', '实际 ${r.msgs.length}');
+    final bs = r.msgs.last.blocks;
+    check(bs.first.kind == 'text' && bs.first.text == 'A very long essay is best written',
+        '历史回放保留半截');
+    check(bs.last.kind == 'error' && bs.last.text.contains('已按你的要求中止'),
+        '历史回放补出中止提示');
+  }
+
   // ── 6. tool_execution_end 回填（真实事件顺序）+ agent_settled ───────
   // ISSUE-044 回归：pi 的事件顺序是**先 message_end**（权威终稿重建整条消息的块，
   // runningTool 归 false、output 清空）**再 tool_execution_end**。

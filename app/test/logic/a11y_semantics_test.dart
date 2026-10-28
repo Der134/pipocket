@@ -73,6 +73,14 @@ void main() {
   check(chat.contains("Semantics(label: semanticLabel, button: true"), '圆钮用 button 角色 + 标签');
   check(chat.contains('if (semanticLabel == null) return btn;'), '未传标签时行为不变（不额外包一层）');
 
+  print('== 工具卡进入语义树（A26）==');
+  check(chat.contains('final semanticLabel ='), '工具卡生成语义标签');
+  check(chat.contains("'工具 \$toolLabel，\$stateLabel'"), '标签含工具名与状态');
+  check(chat.contains("? '已中止'") &&
+      chat.contains("? '运行中'") &&
+      chat.contains("? '执行失败'"), '状态覆盖已中止/运行中/执行失败');
+  check(chat.contains('return Semantics(') && chat.contains('child: card'), '工具卡包进 Semantics');
+
   print('== 口径：带 hint 的输入框不重复加标签 ==');
   check(!chat.contains("label: '输入消息"), 'composer 靠 hint 朗读，未重复加 label');
   check(!sess.contains("label: '搜索会话"), '搜索框靠 hint 朗读，未重复加 label');

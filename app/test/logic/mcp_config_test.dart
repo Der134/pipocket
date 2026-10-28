@@ -43,7 +43,8 @@ Added global MCP server "demo-http" in mcp.json.
       "exposure": "hidden",
       "transport": "node server.js --port 1",
       "state": "ok",
-      "tools": ["search", "fetch"]
+      "tools": ["search", "fetch"],
+      "resources": true
     }
   ],
   "errors": []
@@ -65,6 +66,8 @@ void main() {
     check(!b.isHttp, 'stdio 不判为 http');
     check(b.isOk, 'ok 形态识别');
     check(b.tools.length == 2 && b.tools.first == 'search', 'tools 列表解析');
+    check(!a.resources, '无 resources 字段 ⇒ false');
+    check(b.resources, 'resources:true 解析（pi 1.2.0 形态）');
     check(b.scope == 'project', 'scope 解析');
     check(!b.enabled, 'enabled=false 解析');
     check(b.exposure == 'hidden', 'exposure 解析');

@@ -66,8 +66,16 @@ void main() {
   print('== Kotlin：SAF 选择器起点 extra —— 实验证伪，已回退（不留投机代码） ==');
   // 注意两点：① 回退注释里**仍会提到** EXTRA_INITIAL_URI 字样，不能按字符串存在性断言；
   // ② `buildDocumentUriUsingTree` 是 A8 导入实现**本身**在用的合法 API（构建文档 URI），不能当成"起点 extra"的痕迹。
-  // 因此只断言：intent 上不再挂任何额外 extra，且回退意图有留痕。
-  check(!kt.contains('putExtra('), 'intent 上不再挂额外 extra（本机 MIUI 不理会 EXTRA_INITIAL_URI，见证据 §29）');
+  // 因此只断言：**选目录这段**的 intent 不再挂任何额外 extra，且回退意图有留痕。
+  // （2026-10-20 另存为 saveFile 也会 putExtra，故不能对全文件做存在性断言。）
+  final treeStart = kt.indexOf('"pickDirectoryAndImport"');
+  // 后一个方法是 2026-10-20 新增的 saveFile（它合法地使用 putExtra），用它截断。
+  final treeEnd = treeStart < 0 ? -1 : kt.indexOf('"saveFile"', treeStart);
+  final treeBlock = (treeStart >= 0 && treeEnd > treeStart)
+      ? kt.substring(treeStart, treeEnd)
+      : '';
+  check(treeBlock.isNotEmpty && !treeBlock.contains('putExtra('),
+      '选目录 intent 上不再挂额外 extra（本机 MIUI 不理会 EXTRA_INITIAL_URI，见证据 §29）');
   check(kt.contains('已回退'), '回退结论在源码留痕（避免将来又被"顺手加回去"）');
 
   print('== 「最近」路径：复用既有写入链 ==');

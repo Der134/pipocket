@@ -62,11 +62,11 @@ class EngineForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // ISSUE-050：intent == null 表示这是系统（START_STICKY）在进程被杀后的重启，
-        // 而不是 Dart 侧调用 startForeground。此时 pi 子进程并不存在，
-        // 通知不能再说"运行中"（那正是 ISSUE-027 消灭过的幻觉状态），
-        // 改说"已被系统停止"，用户点按回 App 后由 Dart 侧自动恢复引擎。
-        val restartedBySystem = intent == null
+        // Play FGS 合规（v1.4.3）：只有 Dart 侧确认 pi 子进程已启动才进入前台。
+        // 旧实现允许 START_STICKY 在系统杀进程后重启 Service，此时没有引擎却仍
+        // startForeground ⇒ 审核可判「前台服务空转」。现在改为 START_NOT_STICKY：
+        // 系统杀进程后不再自动拉起；用户重开 App 由 Dart 的 engine_active 标记自动恢复
+        // （EngineService.autoResumeIfNeeded），进入前台时引擎一定存在。
 
         // 构建点击通知时回到 App 的 Intent
         val tapIntent = Intent(this, MainActivity::class.java).apply {
@@ -80,14 +80,9 @@ class EngineForegroundService : Service() {
 
         // 构建常驻通知：低优先级，不发声不震动，仅在通知栏常驻
         // ISSUE-035：小图标必须用自绘单色 alpha 图标（白色 π）。
-        // 此前用 android.R.drawable.ic_menu_manage（系统图标），Android 要求
-        // 单色 alpha，系统图标在多数 ROM 上渲染成白色方块。
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(if (restartedBySystem) "Pi 引擎已被系统停止" else "Pi 引擎运行中")
-            .setContentText(
-                if (restartedBySystem) "点按返回 App 恢复引擎（系统后台限制）"
-                else "正在运行 pi coding agent，点击返回 App"
-            )
+            .setContentTitle("Pi 引擎运行中")
+            .setContentText("正在运行 pi coding agent，点击返回 App")
             .setSmallIcon(R.drawable.ic_stat_engine)
             .setContentIntent(pendingIntent)
             .setOngoing(true)           // 不可滑动清除
@@ -99,11 +94,8 @@ class EngineForegroundService : Service() {
         // 启动前台 Service。Android 14+ 需要在 manifest 声明 foregroundServiceType。
         startForeground(NOTIFICATION_ID, notification)
 
-        // ISSUE-050：START_STICKY —— 被系统（非用户）杀死后请求系统重启本 Service。
-        // 实测背景：ColorOS 的 o-stop 在 App 失去前台约 26 秒后杀进程，前台 Service 无效；
-        // 该重启是尽力而为（OEM 可能不给），真正的兜底是 Dart 侧 engine_active 标记
-        // （重开 App 自动恢复引擎，见 EngineService.autoResumeIfNeeded）。
-        return START_STICKY
+        // Play FGS 合规：不请求系统重启（否则会出现「无引擎的前台服务」）。
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

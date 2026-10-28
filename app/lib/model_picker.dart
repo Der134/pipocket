@@ -42,6 +42,27 @@ String modelTypeOf(Map<String, dynamic> model) {
 bool isPi110NewModel(Map<String, dynamic> model) =>
     pi110NewModelIds.contains(modelIdOf(model));
 
+/// 搜索文本 = id + provider + name（大小写不敏感）。
+String modelSearchText(Map<String, dynamic> model) =>
+    '${modelIdOf(model)} ${model['provider'] ?? ''} ${model['name'] ?? ''}'
+        .toLowerCase();
+
+/// 多词 AND 匹配（空格分词）；空查询 = 全部命中。
+bool modelMatchesQuery(Map<String, dynamic> model, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return true;
+  final hay = modelSearchText(model);
+  return q.split(RegExp(r'\s+')).every(hay.contains);
+}
+
+/// 按搜索词过滤（保持输入顺序）。OpenRouter 按 key 返回的模型可能上百条，
+/// 渲染层用它在同一分组结构里收窄。
+List<Map<String, dynamic>> filterModels(
+  List<Map<String, dynamic>> models,
+  String query,
+) =>
+    models.where((m) => modelMatchesQuery(m, query)).toList();
+
 /// 只有 chat 是对话模型：`set_model` 设的就是聊天模型，分类器/决策模型选进去会坏。
 bool isChatModel(Map<String, dynamic> model) => modelTypeOf(model) == 'chat';
 

@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'attach.dart';
 import 'async_runs.dart';
+import 'context_stats.dart';
 import 'engine_setup.dart';
 import 'usage_metrics.dart';
 import 'chat_reducer.dart';
@@ -462,7 +463,8 @@ class _ChatPageState extends State<ChatPage>
       _itemsDirty = true; // ISSUE-038
       for (final e in entries) {
         if (e is Map && e['type'] == 'message') {
-          _reducer.absorbMessage((e['message'] as Map?)?.cast<String, dynamic>());
+          _reducer.absorbMessage((e['message'] as Map?)?.cast<String, dynamic>(),
+              notifyFailure: true);
         }
       }
       await _refreshStats();
@@ -556,13 +558,11 @@ class _ChatPageState extends State<ChatPage>
     try {
       final s = await _svc.rpc({'type': 'get_session_stats'});
       final d = s['data'] as Map<String, dynamic>? ?? {};
-      final cu = d['contextUsage'] as Map<String, dynamic>?;
       // 实测修正（ISSUE-018 复测）：percent 已是百分数单位（如 0.15 = 0.15%），
       // 进度条需要 0~1 小数，这里换算（占位时置 null，整条不消失，ISSUE-060）。
-      // ISSUE-079：pi 1.0.4 移除 contextUsage ⇒ 由 tokens/contextWindow 折算。
+      // pi 1.3.0：contextUsage 键存在即权威；压缩后为 null 时不回落累计 tokens.total。
       final rawPct = await _svc.percentFromStats(d);
-      final tokObj = d['tokens'] as Map<String, dynamic>?;
-      final tokens = (cu?['tokens'] as num?)?.toInt() ?? (tokObj?['total'] as num?)?.toInt();
+      final tokens = contextTokensFromStats(d);
       setState(() {
         _statsDetail = d;
         _ctxPercent = rawPct == null ? null : (rawPct / 100).clamp(0.0, 1.0);
@@ -610,13 +610,64 @@ class _ChatPageState extends State<ChatPage>
     if (!mounted) return;
     // 2C-C1：按 pi 条目的 `type` 分组 —— 对话模型可点；分类器 · 决策模型单列只读
     // （它们走 codemode 的 models.classify() / Decisions API，set_model 只设聊天模型）。
-    final groups = groupModels(models);
+    // pi 1.3.0 / OpenRouter 按 key 列表：同一分组内加搜索，避免上百条模型翻找。
     final t = PiTokens.of(context);
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: ListView(shrinkWrap: true, children: [
-          const Padding(padding: EdgeInsets.all(12), child: Text('选择模型')),
+    final searchCtrl = TextEditingController();
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final groups = groupModels(filterModels(models, searchCtrl.text));
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+                child: ListView(shrinkWrap: true, children: [
+                  const Padding(padding: EdgeInsets.all(12), child: Text('选择模型')),
+                  if (models.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                      child: Container(
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: t.fieldBg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: t.border, width: t.cardBorderWidth),
+                          boxShadow: t.fieldShadow.isEmpty ? null : t.fieldShadow,
+                        ),
+                        child: Row(children: [
+                          const SizedBox(width: 10),
+                          Icon(Icons.search, size: 15, color: t.text3),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: TextField(
+                              controller: searchCtrl,
+                              onChanged: (_) => setSheetState(() {}),
+                              style: piText(t, size: 12.5, color: t.text),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                filled: false,
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                                hintText: '搜索模型 / 供应商（空格分词）',
+                                hintStyle: piText(t, size: 12.5, color: t.text3),
+                              ),
+                            ),
+                          ),
+                          if (searchCtrl.text.isNotEmpty)
+                            IconButton(
+                              icon: Icon(Icons.close, size: 16, color: t.text3),
+                              onPressed: () {
+                                searchCtrl.clear();
+                                setSheetState(() {});
+                              },
+                            ),
+                        ]),
+                      ),
+                    ),
           // ISSUE-022：无有效凭证时 pi 不给可用模型列表，这里要说明白原因
           if (models.isEmpty)
             Padding(
@@ -628,6 +679,14 @@ class _ChatPageState extends State<ChatPage>
                     : '没有取到模型列表，请确认引擎正在运行。',
                 style: TextStyle(fontSize: 12.5, height: 1.7, color: PaletteScope.of(ctx).onSurfaceDim),
               ),
+            ),
+          if (models.isNotEmpty &&
+              searchCtrl.text.trim().isNotEmpty &&
+              groups.every((g) => g.rows.isEmpty))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              child: Text('没有匹配的模型，换个关键词试试。',
+                  style: piText(t, size: 12.5, color: t.text3, height: 1.7)),
             ),
           for (final g in groups)
             if (g.rows.isNotEmpty) ...[
@@ -695,9 +754,15 @@ class _ChatPageState extends State<ChatPage>
                       : null,
                 ),
             ],
-        ]),
-      ),
-    );
+                ]),
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      searchCtrl.dispose();
+    }
   }
 
   /// 思考档位选择：数据源 get_available_thinking_levels（受模型 thinkingLevelMap 限制）
@@ -1452,7 +1517,12 @@ class _ChatPageState extends State<ChatPage>
             return;
           }
           final path = await _sess.exportHtml(_sessionId);
-          _toast('已导出：$path');
+          final saved = await WorkspaceManager.instance.saveFileViaSaf(
+            sourcePath: path,
+            suggestedName: path.split('/').last,
+            mime: 'text/html',
+          );
+          _toast(saved ? '已保存到你选择的位置' : '已取消保存；文件仍在：$path');
         } catch (e) {
           _toast('失败: $e');
         }

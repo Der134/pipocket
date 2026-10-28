@@ -74,8 +74,9 @@ const List<ProviderSpec> kProviders = [
   // 但名字极像，用户极易把开放平台的 key 录到 kimi-coding 上（端点是 Kimi Code
   // 订阅专用，只认 OAuth Bearer），表现为稳定 401。这里把区分写进 keyHint。
   ProviderSpec('kimi-coding', 'Kimi For Coding（订阅专用）', '订阅 OAuth 令牌，非开放平台 key',
-      note: '⚠️ 此端点为 Kimi Code 会员订阅专用（https://api.kimi.com/coding），'
-          '只接受会员订阅的 OAuth 令牌，**不接受**开放平台 API key。'
+      note: '⚠️ 此端点为 Kimi Code 会员订阅专用（自 pi 1.3.0 起为 https://api.kimi.com/coding/v1，'
+          'Chat Completions 协议），只接受会员订阅的 OAuth 令牌，**不接受**开放平台 API key。'
+          '如果你在 models.json 里覆盖过 baseUrl，**必须补上 /v1**；'
           '如果你在 platform.kimi.com 控制台创建过 key，请改用下面的「Kimi 开放平台（Moonshot）」两家。'),
   ProviderSpec('moonshotai-cn', 'Kimi 开放平台（Moonshot 中国站）', 'sk-…',
       note: '端点 https://api.moonshot.cn/v1，按量付费。'

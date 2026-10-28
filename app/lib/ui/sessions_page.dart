@@ -623,7 +623,12 @@ class _SessionBrowserState extends State<SessionBrowser> {
   Future<void> _export(Map<String, dynamic> s) async {
     try {
       final path = await _sess.exportHtml(s['id'] as String? ?? '');
-      _toast('已导出：$path');
+      final saved = await WorkspaceManager.instance.saveFileViaSaf(
+        sourcePath: path,
+        suggestedName: path.split('/').last,
+        mime: 'text/html',
+      );
+      _toast(saved ? '已保存到你选择的位置' : '已取消保存；文件仍在：$path');
     } catch (e) {
       _toast('导出失败：$e');
     }

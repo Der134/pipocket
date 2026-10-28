@@ -21,10 +21,11 @@ void _check(bool ok, String what, [String extra = '']) {
   }
 }
 
-Map<String, dynamic> _m(String id, {String? type, String? provider}) => {
+Map<String, dynamic> _m(String id, {String? type, String? provider, String? name}) => {
       'id': id,
       'provider': ?provider,
       'type': ?type,
+      'name': ?name,
     };
 
 void main() {
@@ -99,6 +100,23 @@ void main() {
   } catch (e) {
     _check(false, '④ 未知 type 兜底不抛异常', '$e');
   }
+
+  // ── ⑤ 搜索：OpenRouter 按 key 列表可能上百条 ───────────────────────
+  final pool = [
+    _m('anthropic/claude-sonnet-4.5', provider: 'openrouter', name: 'Claude Sonnet 4.5'),
+    _m('openai/gpt-6', provider: 'openrouter', name: 'GPT-6'),
+    _m('deepseek-flash', provider: 'deepseek', name: 'DeepSeek Flash'),
+  ];
+  _check(filterModels(pool, '').length == 3, '⑤ 空查询 ⇒ 全部');
+  _check(filterModels(pool, '   ').length == 3, '⑤ 纯空白 ⇒ 全部');
+  _check(filterModels(pool, 'claude').single['id'] == 'anthropic/claude-sonnet-4.5',
+      '⑤ 按 id 命中');
+  _check(filterModels(pool, 'openrouter').length == 2, '⑤ 按 provider 命中');
+  _check(filterModels(pool, 'gpt 6').single['id'] == 'openai/gpt-6', '⑤ 空格分词 AND');
+  _check(filterModels(pool, 'OPENROUTER deepseek').isEmpty, '⑤ 多词 AND 不命中');
+  _check(filterModels(pool, 'nope').isEmpty, '⑤ 无匹配 ⇒ 空');
+  _check(modelMatchesQuery(pool[0], '  '), '⑤ 纯空白查询匹配');
+  _check(filterModels(pool, 'deepseek').single['id'] == 'deepseek-flash', '⑤ 保持输入顺序');
 
   print('model_picker_test: $_pass 通过 / $_fail 失败');
   if (_fail > 0) throw StateError('model_picker_test 有 $_fail 条断言失败');

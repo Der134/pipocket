@@ -27,9 +27,19 @@ void main() async {
   PiFps.start(); // 实测帧率（遥测条 `xx 帧/秒` / `xx FPS` 用真实值，不用设计稿演示值）
   themeNotifier.value = await ThemeConfig.load();
   try {
-    final saved = await WorkspaceManager.instance.currentPath();
+    final ws = WorkspaceManager.instance;
+    final saved = await ws.currentPath();
     if (saved != null && saved.isNotEmpty) {
-      EngineService.instance.cwdOverride = saved;
+      // 上架合规迁移（2026-10-20）：旧版的 /sdcard 工作区在新版权限下可能已不可读。
+      // 可用就沿用；不可用则切回 App 专属目录并留痕，由引擎页提示重新导入。
+      if (await ws.validate(saved) == null) {
+        EngineService.instance.cwdOverride = saved;
+      } else {
+        final fallback = await ws.defaultPath();
+        await ws.setCurrentPath(fallback);
+        await ws.markLegacyPath(saved);
+        EngineService.instance.cwdOverride = fallback;
+      }
     }
   } catch (_) {}
   runApp(const PiPocketApp());
