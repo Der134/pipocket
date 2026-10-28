@@ -2,13 +2,16 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../engine_service.dart';
 import '../session_files.dart';
 import '../session_manager.dart';
+import '../session_selection.dart';
 import '../session_stats.dart';
 import '../session_stats_service.dart';
 import '../theme.dart';
@@ -60,6 +63,12 @@ class _SessionBrowserState extends State<SessionBrowser> {
   static const _prefKey = 'sessionsOnlyCurrentWorkspace';
   final Map<String, Future<SessionStats>> _statsFutures = {};
 
+  /// v1.4.4：会话批量多选（长按进入，操作条见 [_batchBar]）。
+  final _sel = SessionSelection();
+
+  /// 批量操作进行中的提示（非空时禁用卡片与操作条）。
+  String? _busyLabel;
+
   @override
   void initState() {
     super.initState();
@@ -107,6 +116,9 @@ class _SessionBrowserState extends State<SessionBrowser> {
       }
       final shown = orderSessionsByWorkspace(
           filterSessionsByWorkspace(list, ws, _onlyCurrentWs));
+      if (_sel.active) {
+        _sel.prune(shown.map((s) => s['file'] as String? ?? ''));
+      }
       if (!mounted) return;
       setState(() {
         _sessions = shown;
@@ -160,42 +172,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(padding, pane ? 14 : 18, padding, 0),
-          child: pane
-              ? Row(children: [
-                  Text('会话', style: piText(t, size: 13, weight: FontWeight.w600, color: t.text)),
-                  const Spacer(),
-                  // 设计稿（`*_tablet_wide_4pane.png`）：会话栏右上角是「＋ 新建」文字按钮。
-                  PiPrimaryButton(
-                    label: '新建',
-                    icon: Icons.add,
-                    expand: false,
-                    height: 28,
-                    onTap: _svc.isRunning ? _newSession : null,
-                  ),
-                ])
-              : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('会话',
-                          style: piTitle(t,
-                              size: 17, weight: FontWeight.w700, color: t.text, applyScale: false)),
-                      const SizedBox(height: 3),
-                      Text('按工作区（cwd）分组 · 与「在该目录新开 pi」等价 · 列表与聊天页统计同源',
-                          style: piText(t, size: 11.5, color: t.text3)),
-                    ]),
-                  ),
-                  const SizedBox(width: 12),
-                  PiPrimaryButton(
-                    label: '新建会话',
-                    icon: Icons.add,
-                    expand: false,
-                    height: 34,
-                    onTap: _svc.isRunning ? _newSession : null,
-                  ),
-                ]),
-        ),
+        _header(t, padding),
         Padding(
           padding: EdgeInsets.fromLTRB(padding, 12, padding, 0),
           child: Container(
@@ -312,8 +289,382 @@ class _SessionBrowserState extends State<SessionBrowser> {
                       children: _buildGroups(t, current),
                     ),
         ),
+        if (_sel.active) _batchBar(t, padding),
       ],
     );
+  }
+
+  Widget _header(PiTokens t, double padding) {
+    final pane = widget.pane;
+    final headingStyle = pane
+        ? piText(t, size: 13, weight: FontWeight.w600, color: t.text)
+        : piTitle(t, size: 17, weight: FontWeight.w700, color: t.text, applyScale: false);
+    if (_sel.active) {
+      final visible = _sessions.map((s) => s['file'] as String? ?? '').toSet();
+      final all = visible.isNotEmpty &&
+          _sel.count == visible.length &&
+          visible.every(_sel.isSelected);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(padding, pane ? 14 : 18, padding, 0),
+        child: Row(children: [
+          Text('已选 ${_sel.count}', style: headingStyle),
+          const Spacer(),
+          PiTextAction(
+            label: all ? '取消全选' : '全选',
+            fontSize: 11.5,
+            color: t.accent,
+            onTap: _busyLabel == null ? _toggleAll : null,
+          ),
+          const SizedBox(width: 10),
+          PiTextAction(
+            label: '取消',
+            fontSize: 11.5,
+            color: t.text3,
+            onTap: _busyLabel == null ? _exitSelection : null,
+          ),
+        ]),
+      );
+    }
+    return Padding(
+      padding: EdgeInsets.fromLTRB(padding, pane ? 14 : 18, padding, 0),
+      child: pane
+          ? Row(children: [
+              Text('会话', style: headingStyle),
+              const Spacer(),
+              // 设计稿（`*_tablet_wide_4pane.png`）：会话栏右上角是「＋ 新建」文字按钮。
+              PiPrimaryButton(
+                label: '新建',
+                icon: Icons.add,
+                expand: false,
+                height: 28,
+                onTap: _svc.isRunning ? _newSession : null,
+              ),
+            ])
+          : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('会话', style: headingStyle),
+                  const SizedBox(height: 3),
+                  Text('长按会话可多选 · 按工作区（cwd）分组 · 与「在该目录新开 pi」等价 · 列表与聊天页统计同源',
+                      style: piText(t, size: 11.5, color: t.text3)),
+                ]),
+              ),
+              const SizedBox(width: 12),
+              PiPrimaryButton(
+                label: '新建会话',
+                icon: Icons.add,
+                expand: false,
+                height: 34,
+                onTap: _svc.isRunning ? _newSession : null,
+              ),
+            ]),
+    );
+  }
+
+  /// v1.4.4：多选操作条。删除不依赖引擎；导出/克隆/重命名要切会话，引擎未运行则禁用。
+  Widget _batchBar(PiTokens t, double padding) {
+    final idle = _busyLabel == null && _sel.count > 0;
+    return Container(
+      decoration: BoxDecoration(
+        color: t.bgRaised,
+        border: Border(top: BorderSide(color: t.border, width: t.cardBorderWidth)),
+      ),
+      padding: EdgeInsets.fromLTRB(widget.pane ? 6 : padding, 6, widget.pane ? 6 : padding, 6),
+      child: _busyLabel != null
+          ? SizedBox(
+              height: 46,
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: t.accent),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(_busyLabel!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: piText(t, size: 11.5, color: t.text2)),
+                ),
+              ]),
+            )
+          : Row(children: [
+              _batchAction(t, Icons.delete_outline, '删除', t.errText,
+                  idle ? _batchDelete : null),
+              _batchAction(t, Icons.download_outlined, '导出', t.text2,
+                  idle && _svc.isRunning ? _batchExport : null),
+              _batchAction(t, Icons.copy_all_outlined, '克隆', t.text2,
+                  idle && _svc.isRunning ? _batchClone : null),
+              _batchAction(t, Icons.edit_outlined, '重命名', t.text2,
+                  idle && _svc.isRunning ? _batchRename : null),
+              if (_sel.count == 1)
+                _batchAction(t, Icons.more_horiz, '更多', t.text2,
+                    _busyLabel == null ? _moreSelected : null),
+            ]),
+    );
+  }
+
+  Widget _batchAction(
+      PiTokens t, IconData icon, String label, Color color, VoidCallback? onTap) {
+    final c = onTap == null ? t.text3.withValues(alpha: .4) : color;
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          height: 46,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 17, color: c),
+            const SizedBox(height: 3),
+            Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: piText(t, size: 10.5, color: c)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  List<Map<String, dynamic>> get _selectedSessions {
+    final files = _sel.files;
+    return _sessions.where((s) => files.contains(s['file'] as String? ?? '')).toList();
+  }
+
+  void _beginSelection(Map<String, dynamic> s) {
+    final file = s['file'] as String? ?? '';
+    if (file.isEmpty) return;
+    setState(() => _sel.begin(file));
+  }
+
+  void _toggleSelect(Map<String, dynamic> s) {
+    final file = s['file'] as String? ?? '';
+    if (file.isEmpty) return;
+    setState(() => _sel.toggle(file));
+  }
+
+  void _toggleAll() => setState(() {
+        _sel.selectAll(_sessions.map((s) => s['file'] as String? ?? ''));
+      });
+
+  void _exitSelection() => setState(_sel.clear);
+
+  /// 单个已选会话的完整菜单入口（保住分叉/继续等单会话动作）。
+  Future<void> _moreSelected() async {
+    final targets = _selectedSessions;
+    if (targets.length != 1) return;
+    final did = await _showMenu(targets.first);
+    if (!mounted || !did) return;
+    _sel.clear();
+    await _reload();
+  }
+
+  Future<void> _batchDelete() async {
+    final targets = _selectedSessions;
+    if (targets.isEmpty) return;
+    final names =
+        targets.take(3).map((s) => '· ${s['title'] ?? '（无标题）'}').join('\n');
+    final more = targets.length > 3 ? '\n… 还有 ${targets.length - 3} 个' : '';
+    final currentSelected =
+        targets.any((s) => s['file'] == _sess.currentSessionFile);
+    final ok = await piConfirm(
+      context,
+      title: '删除选中的 ${targets.length} 个会话？',
+      body: '$names$more\n\n'
+          '${currentSelected ? '其中包含当前会话，删除后会新建一个空会话。\n' : ''}'
+          '操作不可撤销，会话内消息与分支信息一并清除。',
+      confirmText: '删除',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busyLabel = '正在删除…');
+    var failed = 0;
+    for (final s in targets) {
+      try {
+        await _sess.deleteSession(s['file'] as String);
+        _statsFutures.remove(s['file']);
+      } catch (_) {
+        failed++;
+      }
+    }
+    // 当前会话被删掉时，引擎里还挂着已删除的文件 ⇒ 新建空会话重新锚定。
+    if (currentSelected && _svc.isRunning) {
+      try {
+        await _sess.newSession();
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() => _busyLabel = null);
+    _sel.clear();
+    await _reload();
+    _toast(failed == 0
+        ? '已删除 ${targets.length} 个会话'
+        : '已删除 ${targets.length - failed} 个，失败 $failed 个');
+  }
+
+  /// 批量导出：逐个切过去导出 HTML，打成一个 ZIP 走系统「另存为」。
+  /// 为什么不逐个另存：系统 SAF 一次只能保存一个文件，批量会连开 N 个选择器。
+  Future<void> _batchExport() async {
+    if (!_svc.isRunning) return;
+    final targets = _selectedSessions;
+    if (targets.isEmpty) return;
+    final original = _sess.currentSessionFile;
+    final paths = <String>[];
+    var failed = 0;
+    for (var i = 0; i < targets.length; i++) {
+      if (!mounted) return;
+      setState(() => _busyLabel = '正在导出 ${i + 1}/${targets.length}…');
+      final s = targets[i];
+      try {
+        final id = (s['id'] as String? ?? '').trim();
+        if (id.isEmpty) {
+          failed++;
+          continue;
+        }
+        if (s['file'] != _sess.currentSessionFile) {
+          await _sess.switchSession(s['file'] as String);
+        }
+        paths.add(await _sess.exportHtml(id));
+      } catch (_) {
+        failed++;
+      }
+    }
+    await _restoreCurrent(original);
+    String? zipPath;
+    if (paths.isNotEmpty) {
+      try {
+        final archive = Archive();
+        for (final p in paths) {
+          final f = File(p);
+          if (f.existsSync()) {
+            archive.addFile(ArchiveFile.bytes(p.split('/').last, f.readAsBytesSync()));
+          }
+        }
+        zipPath = '${File(paths.first).parent.path}/pipocket-exports-'
+            '${DateTime.now().millisecondsSinceEpoch}.zip';
+        File(zipPath).writeAsBytesSync(ZipEncoder().encodeBytes(archive));
+      } catch (_) {
+        zipPath = null;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _busyLabel = null);
+    if (zipPath == null) {
+      _toast('导出失败 $failed 个，没有可保存的文件');
+      await _reload();
+      return;
+    }
+    final saved = await WorkspaceManager.instance.saveFileViaSaf(
+      sourcePath: zipPath,
+      suggestedName: zipPath.split('/').last,
+      mime: 'application/zip',
+    );
+    if (!mounted) return;
+    final tail = failed > 0 ? '（失败 $failed 个）' : '';
+    _toast(saved ? '已导出 ${paths.length} 个会话为 ZIP$tail' : '已导出到 $zipPath$tail');
+    await _reload();
+  }
+
+  Future<void> _batchClone() async {
+    if (!_svc.isRunning) return;
+    final targets = _selectedSessions;
+    if (targets.isEmpty) return;
+    final original = _sess.currentSessionFile;
+    var ok = 0, failed = 0;
+    for (var i = 0; i < targets.length; i++) {
+      if (!mounted) return;
+      setState(() => _busyLabel = '正在克隆 ${i + 1}/${targets.length}…');
+      try {
+        await _sess.switchSession(targets[i]['file'] as String);
+        await _sess.cloneSession();
+        ok++;
+      } catch (_) {
+        failed++;
+      }
+    }
+    await _restoreCurrent(original);
+    if (!mounted) return;
+    setState(() => _busyLabel = null);
+    _toast(failed == 0 ? '已克隆 $ok 个会话' : '已克隆 $ok 个，失败 $failed 个');
+    await _reload();
+  }
+
+  Future<void> _batchRename() async {
+    if (!_svc.isRunning) return;
+    final targets = _selectedSessions;
+    if (targets.isEmpty) return;
+    final prefix = await _askPrefix(targets.length);
+    if (prefix == null || !mounted) return;
+    final original = _sess.currentSessionFile;
+    var ok = 0, failed = 0;
+    for (var i = 0; i < targets.length; i++) {
+      if (!mounted) return;
+      setState(() => _busyLabel = '正在重命名 ${i + 1}/${targets.length}…');
+      try {
+        final title = (targets[i]['title'] as String? ?? '').trim();
+        await _sess.renameSession(targets[i]['file'] as String, '$prefix$title',
+            backTo: null);
+        ok++;
+      } catch (_) {
+        failed++;
+      }
+    }
+    await _restoreCurrent(original);
+    if (!mounted) return;
+    setState(() => _busyLabel = null);
+    _toast(failed == 0 ? '已重命名 $ok 个会话' : '已重命名 $ok 个，失败 $failed 个');
+    await _reload();
+  }
+
+  Future<String?> _askPrefix(int count) async {
+    final t = PiTokens.of(context);
+    final ctrl = TextEditingController();
+    final v = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final prefix = ctrl.text.trim();
+          return AlertDialog(
+            title: Text('给 $count 个会话加前缀'),
+            content: TextField(
+              controller: ctrl,
+              autofocus: true,
+              style: piText(t, size: 13.5, color: t.text),
+              decoration: const InputDecoration(hintText: '例如：归档 · '),
+              onChanged: (_) => setDialogState(() {}),
+              onSubmitted: (x) {
+                final p = x.trim();
+                if (p.isNotEmpty) Navigator.of(ctx).pop(p);
+              },
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text('取消', style: piText(t, size: 13, color: t.text2)),
+              ),
+              PiPrimaryButton(
+                label: '确定',
+                expand: false,
+                height: 36,
+                onTap: prefix.isEmpty ? null : () => Navigator.of(ctx).pop(prefix),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    ctrl.dispose();
+    final prefix = (v ?? '').trim();
+    return prefix.isEmpty ? null : prefix;
+  }
+
+  /// 批量操作后切回原会话（逐个切换的副作用不能留在用户身上）。
+  Future<void> _restoreCurrent(String? file) async {
+    if (file == null || file.isEmpty || _sess.currentSessionFile == file) return;
+    try {
+      await _sess.switchSession(file);
+    } catch (_) {}
   }
 
   List<Widget> _buildGroups(PiTokens t, String? current) {
@@ -344,6 +695,8 @@ class _SessionBrowserState extends State<SessionBrowser> {
   Widget _item(PiTokens t, Map<String, dynamic> s, String? current) {
     final file = s['file'] as String? ?? '';
     final active = current != null && file == current;
+    final selecting = _sel.active;
+    final selected = selecting && _sel.isSelected(file);
     final mtime = s['mtime'] as DateTime?;
     final cwd = (s['cwd'] as String? ?? '').trim();
     return Padding(
@@ -354,19 +707,24 @@ class _SessionBrowserState extends State<SessionBrowser> {
         decoration: BoxDecoration(
           // `listActiveBg` 在浅色主题里等于普通卡底色（看不出选中）——按设计稿改用**主题软强调底**，
           // 与左侧 5px 强调条、强调描边一起构成「当前会话」的突出显示。
-          color: active ? (t.dark ? t.bgBubble : t.accentSoft) : t.bgRaised,
+          color: selected ? t.accentSoft : (active ? (t.dark ? t.bgBubble : t.accentSoft) : t.bgRaised),
           borderRadius: BorderRadius.circular(t.cardRadius),
-          border: Border.all(color: active ? t.accent : t.border, width: active ? 1.4 : 1),
+          border: Border.all(color: selected || active ? t.accent : t.border, width: selected || active ? 1.4 : 1),
           // A13 按稿补绘（18 极光）：稿里**带强调条的选中卡同样有青晕** ⇒ aurora 下不再因 active 置空；
-          // 其余 21 套保持原行为（选中卡不投影）。
-          boxShadow: t.shadow.isEmpty || (active && !t.glowCards) ? null : t.shadow,
+          // 其余 21 套保持原行为（选中卡不投影）。多选勾选卡与 active 同口径。
+          boxShadow: t.shadow.isEmpty || ((active || selected) && !t.glowCards) ? null : t.shadow,
         ),
         clipBehavior: Clip.antiAlias,
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: () => _continue(s),
-            onLongPress: () => _showMenu(s),
+            onTap: _busyLabel != null
+                ? null
+                : (selecting ? () => _toggleSelect(s) : () => _continue(s)),
+            // v1.4.4：长按进入多选并选中该项（原单会话菜单移到操作条的「更多」）。
+            onLongPress: _busyLabel != null
+                ? null
+                : (selecting ? () => _toggleSelect(s) : () => _beginSelection(s)),
             child: Stack(children: [
               if (active)
                 Positioned(
@@ -377,42 +735,58 @@ class _SessionBrowserState extends State<SessionBrowser> {
                 ),
               Padding(
                 padding: EdgeInsets.fromLTRB(active ? 13 : 10, 8, 10, 8),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text.rich(
-                    _highlight(
-                      t,
-                      s['title'] as String? ?? '（无标题）',
-                      piText(t,
-                          size: 13,
-                          weight: active ? FontWeight.w700 : FontWeight.w500,
-                          color: t.text),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (selecting) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                        size: 18,
+                        color: selected ? t.accent : t.text3,
+                        semanticLabel: selected ? '已选中' : '未选中',
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  FutureBuilder<SessionStats>(
-                    future: _statsFor(file),
-                    builder: (context, snap) {
-                      final stats = snap.data;
-                      final meta = [
-                        if (mtime != null) _timeLabel(mtime),
-                        if (stats != null) '${stats.totalMessages} 条',
-                        if (stats != null) formatCost(stats),
-                      ].join(' · ');
-                      return Text(
-                        meta.isEmpty ? '…' : meta,
-                        style: piText(t, size: 11, color: t.text2),
-                      );
-                    },
-                  ),
-                  if (active && cwd.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text('工作区 · $cwd',
+                    const SizedBox(width: 7),
+                  ],
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text.rich(
+                        _highlight(
+                          t,
+                          s['title'] as String? ?? '（无标题）',
+                          piText(t,
+                              size: 13,
+                              weight: active ? FontWeight.w700 : FontWeight.w500,
+                              color: t.text),
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: piText(t, size: 10.5, mono: true, color: t.text3)),
-                  ],
+                      ),
+                      const SizedBox(height: 2),
+                      FutureBuilder<SessionStats>(
+                        future: _statsFor(file),
+                        builder: (context, snap) {
+                          final stats = snap.data;
+                          final meta = [
+                            if (mtime != null) _timeLabel(mtime),
+                            if (stats != null) '${stats.totalMessages} 条',
+                            if (stats != null) formatCost(stats),
+                          ].join(' · ');
+                          return Text(
+                            meta.isEmpty ? '…' : meta,
+                            style: piText(t, size: 11, color: t.text2),
+                          );
+                        },
+                      ),
+                      if (active && cwd.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text('工作区 · $cwd',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: piText(t, size: 10.5, mono: true, color: t.text3)),
+                      ],
+                    ]),
+                  ),
                 ]),
               ),
             ]),
@@ -491,7 +865,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
     }
   }
 
-  Future<void> _showMenu(Map<String, dynamic> s) async {
+  Future<bool> _showMenu(Map<String, dynamic> s) async {
     final t = PiTokens.of(context);
     final action = await piSheet<String>(
       context,
@@ -518,7 +892,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
         ]),
       ),
     );
-    if (action == null || !mounted) return;
+    if (action == null || !mounted) return false;
     switch (action) {
       case 'continue':
         await _continue(s);
@@ -533,6 +907,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
       case 'delete':
         await _delete(s);
     }
+    return true;
   }
 
   Future<void> _rename(Map<String, dynamic> s) async {

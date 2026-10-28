@@ -56,7 +56,7 @@ void main() {
 
   print('== ① 极光发光：渲染路径 ==');
   check(tokens.contains("bool get glowCards => spec.id == 'aurora';"), '新增 glowCards 开关（仅 aurora）');
-  check(sessions.contains('t.shadow.isEmpty || (active && !t.glowCards)'), '选中卡在 aurora 下不再置空阴影');
+  check(sessions.contains('(active || selected) && !t.glowCards'), '选中卡（含多选勾选卡）在 aurora 下不再置空阴影');
   check(sessions.contains('boxShadow: t.shadow'), '会话卡走 token 阴影（自建 decoration）');
   check(!sessions.contains('boxShadow: active || t.shadow.isEmpty'), '旧的 active 置空逻辑已移除');
 

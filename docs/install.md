@@ -1,21 +1,21 @@
 # PiPocket 安装指南
 
-> 版本：**v1.4.3 / 252**（**单 App**：包名 `com.pipocket.pipoc`，应用标签 PiPocket；22 套主题运行时可切换，默认 21 PiPoC 暖白）
+> 版本：**v1.4.4 / 253**（**单 App**：包名 `com.pipocket.pipoc`，应用标签 PiPocket；22 套主题运行时可切换，默认 21 PiPoC 暖白）
 > 更新日期：**2026-10-28**
-> 交付记录：`releases/VERSIONS-v1.4.3.md`；架构与决策见仓库根 `README.md` 与 `DECISIONS.md`。
+> 交付记录：`releases/VERSIONS-v1.4.4.md`；架构与决策见仓库根 `README.md` 与 `DECISIONS.md`。
 
 > 已更正（2026-10-28）：原文停留「v1.1.10 / 122，双风格两个 APK（PiPoC / PiPoG），两个独立包名可同时安装」。
 > 该形态已由 **D22（2026-10-09）合并为单 App** 取代：只有一个包 `com.pipocket.pipoc`，双风格降级为**运行时可切换的主题**
 > （21 = PiPoC 暖白默认 / 22 = PiPoG 深色）。依据：`app/android/app/build.gradle.kts:31,63-65`（`applicationId = "com.pipocket.pipoc"`，
-> 「原 pipoc/pipog 双 flavor 已删除，构建不再需要 --flavor」）；`app/pubspec.yaml:19` = `version: 1.4.3+252`。
+> 「原 pipoc/pipog 双 flavor 已删除，构建不再需要 --flavor」）；`app/pubspec.yaml:19` = `version: 1.4.4+253`。
 
 ## 1. 交付物
 
 | 项 | 说明 |
 |----|------|
-| 安装包 | `releases/pipocket-v1.4.3-arm64-release.apk` · **77,847,794 B** · sha256 `0afc0fb5…d6da97`（已签名） |
-| 商店包 | `releases/pipocket-v1.4.3-arm64-release.aab` · **88,411,790 B** · sha256 `9e49e56f…3164d`（Play 上传用，不可直接安装） |
-| 包名 / 版本 | `com.pipocket.pipoc` · versionCode **252** · versionName **1.4.3** |
+| 安装包 | `releases/pipocket-v1.4.4-arm64-release.apk` · **77,876,426 B** · sha256 `5586639f…f329d`（已签名） |
+| 商店包 | 本版**未打 AAB**；v1.4.3 的 `pipocket-v1.4.3-arm64-release.aab`（88,411,790 B / `9e49e56f…3164d`）仍为最近一份（Play 提审材料仍待补） |
+| 包名 / 版本 | `com.pipocket.pipoc` · versionCode **253** · versionName **1.4.4** |
 | 签名 | 自签名证书 CN=PiPocket，SHA-256 `450abf95a807d7e4d39fe6dc8dec8f37c60b7fe5402c2891c0df6c6f4310b556`；与历史版本同证书 ⇒ **可覆盖升级、保留数据**。keystore 在 `releases/pipocket-release.keystore`（已 gitignore，**务必自行备份**，丢失将无法覆盖升级） |
 | 内嵌引擎 | ARM64 **Node 26.4.0** + **pi 1.3.0**（RPC 模式，资产 **assetVersion 12**）+ bash 工具链 + **内置 npm 11.19.0**（`npm.tgz` 3.39 MB） |
 | 系统要求 | Android 7.0（API 24 / minSdk 24）及以上；targetSdk 36 |
@@ -32,8 +32,8 @@
 ```powershell
 # 多台设备同时连接时必须指定 serial
 #   小米平板：02888C1205441540     OPPO 手机：3B1647011PA00000
-adb -s 02888C1205441540 install -r releases/pipocket-v1.4.3-arm64-release.apk
-adb -s 3B1647011PA00000 install -r releases/pipocket-v1.4.3-arm64-release.apk
+adb -s 02888C1205441540 install -r releases/pipocket-v1.4.4-arm64-release.apk
+adb -s 3B1647011PA00000 install -r releases/pipocket-v1.4.4-arm64-release.apk
 
 # 开发期 debug 包（构建类型 debug 同样用发布证书签名，可覆盖安装 release 且保留数据）：
 #   flutter build apk --debug --target-platform=android-arm64

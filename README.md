@@ -38,21 +38,21 @@
 ## 2. 三步上手
 
 ```text
-1. 安装 `releases/pipocket-v1.4.1-arm64-release.apk`（**77,854,290 B ≈ 74.2MiB**，arm64-v8a，Android 7.0+）
+1. 安装 `releases/pipocket-v1.4.4-arm64-release.apk`（**77,876,426 B ≈ 74.3MiB**，arm64-v8a，Android 7.0+）
 2. 引擎页：点「安装引擎资产」→「启动引擎」；设置 → 供应商凭证里录一家 API Key
 3. 聊天页：新建会话 → 提问 → 看工具调用跑起来
 ```
 
-> 当前交付 **v1.4.3 / 252 单包**（同签名 `450abf95…10b556`，可覆盖升级、数据保留）；
-> **双端已装 release**：手机 @ 2026-10-21 03:02:34、平板 @ 03:42:21（`firstInstallTime` 均未变）。
-> 「关于·重新探测版本」= **pi 1.3.0 / assetVersion 12**；APK `0afc0fb5…d6da97` / AAB `9e49e56f…3164d`。
-> 本版 = Play FGS 合规（通知权限 + START_NOT_STICKY + specialUse 说明）。
-> 已更正（2026-10-21）：原「双端 `1.4.2 / 251`」→ 现「**双端 `1.4.3 / 252`**」。
-> （依据：手机 `adb shell dumpsys package` 实测 + `releases/VERSIONS-v1.4.3.md` §3.2）
+> 当前交付 **v1.4.4 / 253 单包**（同签名 `450abf95…10b556`，可覆盖升级、数据保留）；
+> **平板已装 release**：@ 2026-10-28 23:49:13（`firstInstallTime` 未变）；**手机仍 v1.4.3 / 252**。
+> 「关于·重新探测版本」= **pi 1.3.0 / assetVersion 12**；APK `5586639f…f329d`（AAB 本轮未打）。
+> 本版 = **会话批量多选**（长按进入；删除 / 导出 ZIP / 克隆 / 加前缀重命名；多选含「全选」与单会话「更多」）。
+> 已更正（2026-10-28）：原「当前交付 **v1.4.3 / 252、双端已装**」→ 现「**v1.4.4 / 253、平板已装、手机仍 1.4.3/252**」。
+> （依据：`adb shell dumpsys package` = 1.4.4/253、`lastUpdateTime=2026-10-28 23:49:13`；`releases/VERSIONS-v1.4.4.md`）
 > 验收明细见 [`docs/acceptance.md`](docs/acceptance.md)、[`docs/progress.md`](docs/progress.md)
-> 与 `releases/VERSIONS-v1.4.3.md`。
+> 与 `releases/VERSIONS-v1.4.4.md`。
 >
-> 已更正（2026-10-20）：原「当前交付 **v1.3.0 / 240**｜`pipocket-v1.3.0-arm64-release.apk`（75,213,914 B）｜`VERSIONS-v1.3.0.md`」→「**v1.4.1 / 250**｜`pipocket-v1.4.1-arm64-release.apk`（77,854,290 B）｜`VERSIONS-v1.4.1.md`」→ v1.4.2 / 251 → 现 v1.4.3 / 252。（依据：`releases/VERSIONS-v1.4.3.md` §1；根仓 CHANGELOG.md 2026-10-21 条）
+> 已更正（2026-10-20）：原「当前交付 **v1.3.0 / 240**｜`pipocket-v1.3.0-arm64-release.apk`（75,213,914 B）｜`VERSIONS-v1.3.0.md`」→「**v1.4.1 / 250**｜`pipocket-v1.4.1-arm64-release.apk`（77,854,290 B）｜`VERSIONS-v1.4.1.md`」→ v1.4.2 / 251 → v1.4.3 / 252 → 现 v1.4.4 / 253。（依据：`releases/VERSIONS-v1.4.4.md` §1；根仓 CHANGELOG.md 2026-10-28 条）
 > 已更正（2026-10-11）：原「当前交付 **v1.2.0 (189)**｜安装 `releases/pipocket-v1.2.0-arm64-release.apk`（72,216,786 B）｜验收 `releases/VERSIONS-v1.2.0.md`」
 > → 现「**v1.3.0 / 240**｜`pipocket-v1.3.0-arm64-release.apk`（75,213,914 B）」（v1.2.0 为历史时点）。（依据：`releases/VERSIONS-v1.3.0.md:10-13`；根仓 `CHANGELOG.md:15-32`）
 > ⚠️ `assetVersion` 由 11 升到 12（v1.4.1）：**覆盖安装新 APK 后首次启动会提示「引擎资产已过期」**，

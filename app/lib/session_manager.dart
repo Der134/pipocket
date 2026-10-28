@@ -251,9 +251,14 @@ class SessionManager {
   Future<void> renameSession(String path, String name,
       {String? backTo}) async {
     await switchSession(path);
-    await _svc.rpc({'type': 'set_session_name', 'name': name},
+    final r = await _svc.rpc({'type': 'set_session_name', 'name': name},
         timeout: const Duration(seconds: 10));
-    if (backTo != null) await switchSession(backTo);
+    // v1.4.4：批量重命名要按成功/失败计数，不能把引擎拒绝当成改名成功（与 ISSUE-075 同口径）。
+    try {
+      _ensureRpcOk(r, 'set_session_name');
+    } finally {
+      if (backTo != null) await switchSession(backTo);
+    }
   }
 
   /// 删除会话文件（仅允许 pihome/sessions 内，防误删）。
