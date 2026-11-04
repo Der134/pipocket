@@ -47,6 +47,8 @@ def verify(args):
     sdk = pathlib.Path(args.sdk) / "build-tools" / args.build_tools
     aapt = sdk / "aapt.exe"
     badging = run(str(aapt), "dump", "badging", str(apk))
+    if args.release and "application-debuggable" in badging:
+        fail("release APK is debuggable")
     expected = (
         f"name='{args.package}'", f"versionCode='{args.version_code}'",
         f"versionName='{args.version_name}'", f"sdkVersion:'{args.min_sdk}'",
@@ -81,7 +83,15 @@ def verify(args):
     align = run(str(sdk / "zipalign.exe"), "-c", "-P", "16", "-v", "4", str(apk))
     if "Verification successful" not in align:
         fail("16KB alignment not confirmed")
-    run(str(sdk / "apksigner.bat"), "verify", "--print-certs", str(apk))
+    certificates = run(str(sdk / "apksigner.bat"), "verify", "--print-certs", str(apk))
+    if args.release:
+        if not args.expected_cert_sha256:
+            fail("release certificate identity required")
+        if "CN=Android Debug" in certificates:
+            fail("debug certificate forbidden for release")
+        actual = re.search(r"Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]+)", certificates)
+        if not actual or actual.group(1).lower() != args.expected_cert_sha256.lower():
+            fail("release certificate identity mismatch")
     if args.device_serial:
         adb = pathlib.Path(args.sdk) / "platform-tools" / "adb.exe"
         package_path = run(str(adb), "-s", args.device_serial, "shell", "pm", "path", args.package).strip()
@@ -119,6 +129,8 @@ def main():
     parser.add_argument("--build-tools", default="36.0.0")
     parser.add_argument("--min-sdk", default="24")
     parser.add_argument("--target-sdk", default="36")
+    parser.add_argument("--release", action="store_true")
+    parser.add_argument("--expected-cert-sha256")
     args = parser.parse_args()
     try:
         verify(args)
