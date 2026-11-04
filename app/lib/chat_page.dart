@@ -22,6 +22,8 @@ import 'chat_reducer.dart';
 import 'compact_receipt.dart';
 import 'dir_picker.dart';
 import 'engine_service.dart';
+import 'ui/run_recovery.dart';
+import 'engine_log.dart';
 import 'error_attribution.dart';
 import 'extension_ui.dart';
 import 'local_commands.dart';
@@ -133,6 +135,9 @@ class _ChatPageState extends State<ChatPage>
   /// 不监听则普通打字不触发重建 → 发送键永远禁用（phase-74 真机抓到）。
   bool _canSend = false;
   bool _streaming = false;
+  bool _stoppingRun = false;
+  bool _abortNoticeShown = false;
+  late final Object _runConsumer;
   /// A3 残余（2026-10-10 用户拍板「现在就做」）：手动压缩进行中 —— 压紧期间输入区
   /// 显示「停止」（走同一个 `abort` 链路：pi 的 `abort` → `session.abort()` →
   /// `abortCompaction()`，见 `dist/modes/rpc/rpc-mode.js:327`），避免 10 分钟超时前无法中止。
@@ -261,12 +266,14 @@ class _ChatPageState extends State<ChatPage>
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
+    _runConsumer = _sess.attachConsumer();
     _sub = _svc.events.listen(_onEvent);
     // ISSUE-056：扩展的 set_editor_text 直接落到输入框（其余 fire-and-forget 上引擎页卡）。
     _extSub = _svc.extensionUi.listen((r) {
       if (r is SetEditorTextRequest && mounted) _input.text = r.text;
     });
     _sess.sessionChanged.addListener(_onSessionChanged);
+    _svc.runBarrierVersion.addListener(_onRunBarrierChanged);
     _svc.status.addListener(_onEngineRunningChanged);
     _input.addListener(_onInputChanged); // ISSUE-029：/ 命令补全提示
     // ISSUE-056（E17）：get_commands 缓存更新时重画补全条。
@@ -284,7 +291,22 @@ class _ChatPageState extends State<ChatPage>
     if (mounted) setState(() {});
   }
 
+  void _onRunBarrierChanged() {
+    if (mounted) setState(() { if (!_svc.hasRunBarrier) _stoppingRun = false; });
+    if (!_svc.runUnknown) _abortNoticeShown = false;
+    if (mounted && _svc.runUnknown && !_abortNoticeShown) {
+      _abortNoticeShown = true;
+      final token = _svc.sessionToken;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _svc.runUnknown && token == _svc.sessionToken) {
+          showRunRecovery(context, _svc);
+        }
+      });
+    }
+  }
+
   void _onSessionChanged() {
+    if (mounted) setState(() {});
     if (_svc.isRunning) _refreshState();
     // ISSUE-056（E17）：会话换了，pi 侧命令表可能随项目不同而不同 —— 重拉一次。
     _svc.refreshCommands();
@@ -303,11 +325,13 @@ class _ChatPageState extends State<ChatPage>
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _ticker?.dispose();
     _sess.sessionChanged.removeListener(_onSessionChanged);
+    _svc.runBarrierVersion.removeListener(_onRunBarrierChanged);
     _svc.status.removeListener(_onEngineRunningChanged);
     _input.removeListener(_onInputChanged);
     _svc.commandsVersion.removeListener(_onCommandsChanged);
     engineSelfTestReceipt.removeListener(_onEngineSelfTestReceipt);
     _sub?.cancel();
+    _sess.detachConsumer(_runConsumer);
     _extSub?.cancel();
     _asyncWatch?.cancel();
     _input.dispose();
@@ -423,13 +447,18 @@ class _ChatPageState extends State<ChatPage>
     if (_follow) _startTicker();
   }
 
+  int _refreshSerial = 0;
   Future<void> _refreshState() async {
+    final serial = ++_refreshSerial;
+    final ticket = _sess.captureRead();
+    if (ticket == null) return;
+    bool valid() => mounted && serial == _refreshSerial && _sess.accepts(ticket);
     try {
-      final st = await _svc.rpc({'type': 'get_state'}, timeout: const Duration(seconds: 8));
+      final st = await _sess.readRpc(ticket, {'type': 'get_state'}, timeout: const Duration(seconds: 8));
       final data = st['data'] as Map<String, dynamic>? ?? {};
       // ISSUE-094：冷启动后 `currentSessionFile` 无人写入 ⇒ 引擎栏「导出 HTML」报
       // `Bad state: 当前没有会话文件`、会话列表也没有「当前会话」高亮。这里用**已有**回执补齐（零额外 RPC）。
-      _sess.applyState(data);
+      if (!valid() || !_sess.applyState(data, ticket)) return;
       final rawModel = (data['model']?['id'] ?? '—') as String;
       final isUnknown = rawModel.isEmpty || rawModel == 'unknown' || rawModel == '—';
       setState(() {
@@ -452,12 +481,14 @@ class _ChatPageState extends State<ChatPage>
         try {
           final s = await SettingsManager.instance.readSettings();
           final label = defaultModelLabel(s);
-          if (mounted) setState(() => _modelFallback = label);
+          if (valid()) setState(() => _modelFallback = label);
         } catch (_) {}
       } else if (_modelFallback.isNotEmpty) {
-        if (mounted) setState(() => _modelFallback = '');
+        if (valid()) setState(() => _modelFallback = '');
       }
-      final hist = await _svc.rpc({'type': 'get_entries'}, timeout: const Duration(seconds: 15));
+      if (!valid()) return;
+      final hist = await _sess.readRpc(ticket, {'type': 'get_entries'}, timeout: const Duration(seconds: 15));
+      if (!valid()) return;
       final entries = (hist['data']?['entries'] as List?) ?? const [];
       _reducer.reset();
       _itemsDirty = true; // ISSUE-038
@@ -467,8 +498,8 @@ class _ChatPageState extends State<ChatPage>
               notifyFailure: true);
         }
       }
-      await _refreshStats();
-      if (mounted) setState(() {});
+      await _refreshStats(ticket: ticket, refreshSerial: serial);
+      if (valid()) setState(() {});
     } catch (_) {}
   }
 
@@ -554,14 +585,21 @@ class _ChatPageState extends State<ChatPage>
 
   /// 拉取会话统计并刷新用量条；返回本次 `contextUsage.tokens`（拿不到返回 null）。
   /// ISSUE-060：compact 回执要用它算压缩前后差值。
-  Future<int?> _refreshStats() async {
+  int _statsSerial = 0;
+  Future<int?> _refreshStats({SessionReadTicket? ticket, int? refreshSerial}) async {
+    ticket ??= _sess.captureRead();
+    if (ticket == null) return null;
+    final serial = ++_statsSerial;
+    bool valid() => mounted && serial == _statsSerial && _sess.accepts(ticket!) &&
+        (refreshSerial == null || refreshSerial == _refreshSerial);
     try {
-      final s = await _svc.rpc({'type': 'get_session_stats'});
+      final s = await _sess.readRpc(ticket, {'type': 'get_session_stats'});
       final d = s['data'] as Map<String, dynamic>? ?? {};
       // 实测修正（ISSUE-018 复测）：percent 已是百分数单位（如 0.15 = 0.15%），
       // 进度条需要 0~1 小数，这里换算（占位时置 null，整条不消失，ISSUE-060）。
       // pi 1.3.0：contextUsage 键存在即权威；压缩后为 null 时不回落累计 tokens.total。
-      final rawPct = await _svc.percentFromStats(d);
+      final rawPct = await _svc.percentFromStats(d, expected: ticket.engine);
+      if (!valid()) return null;
       final tokens = contextTokensFromStats(d);
       setState(() {
         _statsDetail = d;
@@ -579,13 +617,22 @@ class _ChatPageState extends State<ChatPage>
   /// （ISSUE-033，可被纯 dart 测试覆盖），本方法只负责 UI 副作用：
   /// setState 时机、Ticker、滚动、统计刷新。
   void _onEvent(Map<String, dynamic> e) {
-    _itemsDirty = true; // ISSUE-038：reducer 状态可能变了，渲染序列标记待重建
-    final o = _reducer.handleEvent(e);
+    if (!mounted) return;
+    _itemsDirty = true; // Reducer state may change before a malformed event throws.
+    final EventOutcome? o;
+    try {
+      // Acknowledges reducer consumption only, not rendering or asynchronous work.
+      o = _sess.consumeRunEvent(e, _runConsumer, () => _reducer.handleEvent(e));
+    } catch (error) {
+      _toast('事件处理失败：${redactForUi(error)}');
+      return;
+    }
+    if (o == null) return;
     if (o.streamStarted) {
       setState(() => _streaming = true);
     }
     if (o.streamEnded) {
-      setState(() => _streaming = false);
+      setState(() { _streaming = false; _stoppingRun = false; });
       _refreshStats();
     }
     if (o.ticker) _startTicker();
@@ -596,10 +643,13 @@ class _ChatPageState extends State<ChatPage>
   /// 模型选择：数据源 get_available_models，选择后 set_model 即时生效
   Future<void> _pickModel() async {
     if (!_svc.isRunning) return;
+    final ticket = _sess.captureRead();
+    if (ticket == null) return;
     List<Map<String, dynamic>> models = _models;
     if (models.isEmpty) {
       try {
-        final r = await _svc.rpc({'type': 'get_available_models'});
+        final r = await _sess.readRpc(ticket, {'type': 'get_available_models'});
+        if (!mounted || !_sess.accepts(ticket)) return;
         models = ((r['data']?['models'] as List?) ?? const [])
             .whereType<Map<dynamic, dynamic>>()
             .map((m) => m.cast<String, dynamic>())
@@ -725,17 +775,18 @@ class _ChatPageState extends State<ChatPage>
                       ? () async {
                           Navigator.pop(ctx);
                           try {
-                            await _svc.rpc(
-                                {'type': 'set_model', 'provider': row.model['provider'], 'modelId': row.model['id']});
+                            await _sess.setModel('${row.model['provider']}', '${row.model['id']}');
                             // 固化默认模型（真机 v1.2.48：pi 的 RPC set_model 不带 persist ⇒ 默认模型不落盘，
                             // 引擎/App 重启后回到旧默认）。这里按 pi 的 settings.json 键名合并写回。
                             try {
                               await SettingsManager.instance.writeSettings(defaultModelPatch(
                                   '${row.model['provider']}', '${row.model['id']}'));
                             } catch (_) {}
-                            final st = await _svc.rpc({'type': 'get_state'}, timeout: const Duration(seconds: 8));
+                            final ticket = _sess.captureRead();
+                            if (ticket == null) return;
+                            final st = await _sess.readRpc(ticket, {'type': 'get_state'}, timeout: const Duration(seconds: 8));
                             final data = st['data'] as Map<String, dynamic>? ?? {};
-                            if (mounted) {
+                            if (mounted && _sess.accepts(ticket)) {
                               setState(() {
                                 _modelId = (data['model']?['id'] ?? _modelId) as String;
                                 _modelProvider =
@@ -747,7 +798,7 @@ class _ChatPageState extends State<ChatPage>
                             }
                           } catch (e) {
                             if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('切换失败: $e')));
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('切换失败: ${redactForUi(e)}')));
                             }
                           }
                         }
@@ -787,11 +838,11 @@ class _ChatPageState extends State<ChatPage>
               onTap: () async {
                 Navigator.pop(ctx);
                 try {
-                  await _svc.rpc({'type': 'set_thinking_level', 'level': lv});
-                  if (mounted) setState(() => _thinking = lv);
+                  await _sess.setThinking(lv);
+                  await _refreshState();
                 } catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('设置失败: $e')));
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('设置失败: ${redactForUi(e)}')));
                   }
                 }
               },
@@ -804,7 +855,12 @@ class _ChatPageState extends State<ChatPage>
   /// debug 自检：程序化发送英文提示，验证 bash 工具链（绕过 adb 输入法乱码问题）。
   /// v2：记录耗时回执（统计条右侧「上次自检 Ns ✓」，持久化）。
   Future<void> _selfTest() async {
+    if (_sess.isBusy) { _toast('正在切换会话/请稍候'); return; }
     const text = 'Use your bash tool to run: echo hello-pocket-99 then report its output.';
+    late final Future<Map<String, dynamic>> sending;
+    try {
+      sending = _sess.runPrompt({'type': 'prompt', 'message': text});
+    } catch (e) { _toast(redactForUi(e)); return; }
     setState(() {
       final m = ChatMessage('user')..blocks.add(ChatBlock('text')..text = text);
       _reducer.msgs.add(m);
@@ -814,7 +870,7 @@ class _ChatPageState extends State<ChatPage>
     _scrollDown();
     final sw = Stopwatch()..start();
     try {
-      final r = await _svc.rpc({'type': 'prompt', 'message': text});
+      final r = await sending;
       if (_handledNoRun(r)) {
         if (mounted) setState(() => _streaming = false);
         return;
@@ -891,11 +947,11 @@ class _ChatPageState extends State<ChatPage>
         return true;
 
       case 'pwd':
-        final cur = await WorkspaceManager.instance.currentPath() ??
+        final desired = await WorkspaceManager.instance.currentPath() ??
             await WorkspaceManager.instance.defaultPath();
-        _note('当前工作区：$cur\n'
-            '（引擎${_svc.isRunning ? '正在运行' : '未运行'}；'
-            '会话按目录分组保存，工具的相对路径也以它为准。）');
+        final effective = _sess.effectiveWorkspace;
+        _note('运行工作区：${_svc.isRunning ? effective ?? "未知，等待同步" : "未运行"}\n'
+            '已保存工作区（下次启动）：$desired');
         return true;
 
       case 'ws':
@@ -938,11 +994,13 @@ class _ChatPageState extends State<ChatPage>
           // 不 await 响应：扩展命令的 response 要等它所有对话框被答完才回，
           // 同步等会把"用户还没选"误报成"命令超时"（OPPO 真机实测）。
           // 失败改由响应帧的 onDone 兜底检出并回显。
-          _svc.rpcNoWait({'type': 'prompt', 'message': msg}, onDone: (r) {
-            if (r['success'] != true && mounted) {
-              _note('转发 `$msg` 失败：${r['error'] ?? '未知错误'}');
-            }
-          });
+          try {
+            final sending = _sess.runPrompt({'type': 'prompt', 'message': msg}, timeout: null);
+            _input.clear();
+            unawaited(sending.then<void>((r) {
+              if (r['success'] != true && mounted) _note('转发 `$msg` 失败：${r['error'] ?? '未知错误'}');
+            }, onError: (Object e) { if (mounted) _note('转发失败：${redactForUi(e)}'); }));
+          } catch (e) { _toast('转发失败：${redactForUi(e)}'); }
           return true;
         }
         // 关键：未知命令**不发模型**。发了既没效果又花钱，是最坏的一种"静默失败"。
@@ -967,20 +1025,24 @@ class _ChatPageState extends State<ChatPage>
           '导入会把文件复制到会话目录并按文件里的工作区切过去，过程中不调用模型。');
       return true;
     }
-    if (_streaming) {
+    if (_streaming || _svc.hasRunBarrier) {
       _note('引擎正在输出，暂时不能导入会话。\n'
           '先点停止（或等这一轮结束）再 `/import`。');
       return true;
     }
-    final cur = await WorkspaceManager.instance.currentPath() ??
-        await WorkspaceManager.instance.defaultPath();
-    final target = resolveToAbsolute(arg, cur);
+    final cur = _svc.isRunning ? _sess.effectiveWorkspace :
+        await WorkspaceManager.instance.currentPath() ?? await WorkspaceManager.instance.defaultPath();
+    if (cur == null && !arg.startsWith('/')) {
+      _note('运行工作区未知，请使用绝对路径');
+      return true;
+    }
+    final target = resolveToAbsolute(arg, cur ?? '/');
     _note('正在导入：$target');
     try {
       final r = await _sess.importSessionFile(target);
       _note(r.ok ? '✔ ${r.message}' : '✘ 导入失败：${r.message}');
     } catch (e) {
-      _note('✘ 导入失败：$e');
+      _note('✘ 导入失败：${redactForUi(e)}');
     }
     return true;
   }
@@ -994,19 +1056,12 @@ class _ChatPageState extends State<ChatPage>
     try {
       _note(await _sess.treeOverview());
     } catch (e) {
-      _note('✘ 读会话树失败：$e');
+      _note('✘ 读会话树失败：${redactForUi(e)}');
     }
     return true;
   }
 
   Future<bool> _cmdCd(String arg) async {
-    // 流式输出中不能切：switch_session 会把 engine 的 runtime 整个换掉，
-    // 正在流的那一轮就断了。宁可拒绝并说明，也不要让用户看到半截回答。
-    if (_streaming) {
-      _note('引擎正在输出，暂时不能切换工作区。\n'
-          '先点停止（或等这一轮结束）再 `/cd`。');
-      return true;
-    }
     final ws = WorkspaceManager.instance;
     String target;
     if (arg.isEmpty) {
@@ -1020,15 +1075,29 @@ class _ChatPageState extends State<ChatPage>
       }
       target = picked;
     } else {
-      final cur = await ws.currentPath() ?? await ws.defaultPath();
-      target = resolveToAbsolute(arg, cur);
+      final cur = _svc.isRunning ? _sess.effectiveWorkspace :
+          await ws.currentPath() ?? await ws.defaultPath();
+      if (cur == null && !arg.startsWith('/')) {
+        _note('运行工作区未知，请使用绝对路径');
+        return true;
+      }
+      target = resolveToAbsolute(arg, cur ?? '/');
     }
 
     _note('正在进入工作区：$target');
-    final r = await _sess.enterWorkspace(target);
+    WorkspaceEnterResult r;
+    try {
+      if (_svc.hasRunBarrier) {
+        if (!mounted || !await confirmStopAndSwitch(context) || !mounted) return true;
+        r = await _sess.stopAndEnterWorkspace(target);
+      } else {
+        r = await _sess.enterWorkspace(target);
+      }
+    }
+    catch (e) { _note('✘ 没能进入该工作区：${redactForUi(e)}'); return true; }
     // 成功时 enterWorkspace 会触发 sessionChanged → 本页 _refreshState 重建消息列表
     _note(r.ok
-        ? '✔ ${r.message}\n当前工作区：$target'
+        ? '✔ ${r.message}\n已选择：$target'
         : '✘ 没能进入该工作区：${r.message}');
     return true;
   }
@@ -1051,6 +1120,7 @@ class _ChatPageState extends State<ChatPage>
   }
 
   Future<void> _send() async {
+    if (_sess.isBusy) { _toast('正在切换会话/请稍候'); return; }
     final rawInput = _input.text;
     final text = rawInput.trim();
     final hasFiles = _pending.isNotEmpty;
@@ -1063,7 +1133,7 @@ class _ChatPageState extends State<ChatPage>
         !rawInput.startsWith(' ') && !rawInput.startsWith('\t')) {
       final cmd = parseLocalCommand(text);
       if (cmd != null) {
-        _input.clear();
+        if (cmd.known || !_svc.piCommands.any((c) => c['name'] == cmd.name)) _input.clear();
         await _handleLocalCommand(cmd);
         return; // ← 零 token
       }
@@ -1080,15 +1150,19 @@ class _ChatPageState extends State<ChatPage>
         imagesSupported: _currentModelSupportsImages());
 
     if (_streaming) {
-      await _sendDuringStream(composed.message, images: composed.images);
-      _clearPending();
+      if (await _sendDuringStream(composed.message, images: composed.images)) _clearPending();
       return;
     }
+    final images = composed.images;
+    late final Future<Map<String, dynamic>> sending;
+    try {
+      sending = _sess.runPrompt({'type': 'prompt', 'message': composed.message,
+        if (images.isNotEmpty) 'images': images});
+    } catch (e) { _toast('发送失败: ${redactForUi(e)}'); return; }
     _input.clear();
     // 本地回显必须与发出的 message **逐字一致**：message_start 回显去重按文本
     // 匹配（ISSUE-012），不一致就会出现"自己渲染的 + 引擎回显的"两份。
     _reducer.pendingUserEcho.add({'text': composed.message, 'mode': 'local'});
-    final images = composed.images;
     setState(() {
       final m =
           ChatMessage('user')..blocks.add(ChatBlock('text')..text = composed.message);
@@ -1099,11 +1173,7 @@ class _ChatPageState extends State<ChatPage>
     _clearPending();
     _scrollDown();
     try {
-      final r = await _svc.rpc({
-        'type': 'prompt',
-        'message': composed.message,
-        if (images.isNotEmpty) 'images': images,
-      });
+      final r = await sending;
       // ISSUE-079（pi 1.0.4）：disposition=handled ⇒ 输入被扩展命令/处理器消费，**本轮不起 run**，
       // 不能等 agent_settled（永不到来，UI 会一直转圈）。见 1.0.4 rpc-client.js 注释。
       if (_handledNoRun(r) && mounted) {
@@ -1114,7 +1184,7 @@ class _ChatPageState extends State<ChatPage>
     } catch (e) {
       setState(() => _streaming = false);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('发送失败: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('发送失败: ${redactForUi(e)}')));
       }
     }
   }
@@ -1167,7 +1237,7 @@ class _ChatPageState extends State<ChatPage>
         try {
           textContent = await File(path).readAsString();
         } catch (e) {
-          _toast('读取文件内容失败：$e');
+          _toast('读取文件内容失败：${redactForUi(e)}');
           return;
         }
       }
@@ -1177,7 +1247,7 @@ class _ChatPageState extends State<ChatPage>
             textContent: textContent, base64: base64));
       });
     } catch (e) {
-      _toast('选择文件失败：$e');
+      _toast('选择文件失败：${redactForUi(e)}');
     } finally {
       if (mounted) setState(() => _picking = false);
     }
@@ -1194,9 +1264,12 @@ class _ChatPageState extends State<ChatPage>
   /// `'switched'`（已切到支持图像的模型）/`'cancel'`。
   Future<String> _guardImageCapability(String fileName) async {
     if (!_svc.isRunning) return 'ok';
+    final ticket = _sess.captureRead();
+    if (ticket == null) return 'cancel';
     if (_models.isEmpty) {
       try {
-        final r = await _svc.rpc({'type': 'get_available_models'});
+        final r = await _sess.readRpc(ticket, {'type': 'get_available_models'});
+        if (!mounted || !_sess.accepts(ticket)) return 'cancel';
         _models = ((r['data']?['models'] as List?) ?? const [])
             .whereType<Map<dynamic, dynamic>>()
             .map((m) => m.cast<String, dynamic>())
@@ -1257,19 +1330,18 @@ class _ChatPageState extends State<ChatPage>
     );
     if (pick == 'switch' && first != null) {
       try {
-        await _svc.rpc({
-          'type': 'set_model',
-          'provider': first['provider'],
-          'modelId': first['id'],
-        });
-        final st = await _svc.rpc({'type': 'get_state'});
+        await _sess.setModel('${first['provider']}', '${first['id']}');
+        final ticket = _sess.captureRead();
+        if (ticket == null) return 'ok';
+        final st = await _sess.readRpc(ticket, {'type': 'get_state'});
+        if (!mounted || !_sess.accepts(ticket)) return 'ok';
         setState(() {
           _modelProvider = (st['data']?['model']?['provider'] ?? first['provider']) as String;
           _modelId = (st['data']?['model']?['id'] ?? first['id']) as String;
         });
         return 'switched';
       } catch (e) {
-        _toast('切换模型失败：$e');
+        _toast('切换模型失败：${redactForUi(e)}');
         return 'ok';
       }
     }
@@ -1297,7 +1369,7 @@ class _ChatPageState extends State<ChatPage>
   /// steer = 当前工具调用结束后、下一次 LLM 调用前介入；
   /// followUp = 本轮完全结束后排队发送。pi 要求流式中 prompt 必须带 streamingBehavior。
   /// ISSUE-028：images 随消息一起投递（两个命令都接受该字段，ISSUE-026 实测）。
-  Future<void> _sendDuringStream(String text,
+  Future<bool> _sendDuringStream(String text,
       {List<Map<String, String>> images = const []}) async {
     // v2（设计 D.4）：记忆优先（设置「消息队列」可改回每次询问）；
     // 未记忆时弹居中单选卡片，选择后写入记忆。
@@ -1308,11 +1380,11 @@ class _ChatPageState extends State<ChatPage>
       mode = remembered;
     } else {
       mode = await _askStreamingBehavior();
-      if (mode == null) return;
+      if (mode == null) return false;
       await sp.setString('streamingBehavior', mode);
     }
-    if (mode == null) return;
-    await _sendQueued(text, mode, images);
+    if (mode == null) return false;
+    return _sendQueued(text, mode, images);
   }
 
   Future<String?> _askStreamingBehavior() {
@@ -1410,17 +1482,18 @@ class _ChatPageState extends State<ChatPage>
   }
 
   /// 实际投递流式消息（记忆模式或弹窗选择后）。
-  Future<void> _sendQueued(
+  Future<bool> _sendQueued(
       String text, String mode, List<Map<String, String>> images) async {
+    late final Future<Map<String, dynamic>> sending;
+    try {
+      final command = {'type': 'prompt', 'message': text,
+        if (images.isNotEmpty) 'images': images};
+      sending = mode == 'steer' ? _sess.steerPrompt(command) : _sess.followUpPrompt(command);
+    } catch (e) { _toast('发送失败: ${redactForUi(e)}'); return false; }
     _input.clear();
     _reducer.pendingUserEcho.add({'text': text, 'mode': 'absorb'});
     try {
-      await _svc.rpc({
-        'type': 'prompt',
-        'message': text,
-        'streamingBehavior': mode,
-        if (images.isNotEmpty) 'images': images,
-      });
+      await sending;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(mode == 'steer' ? '已排队（steer，尽快介入）' : '已排队（followUp，等本轮完成）')));
@@ -1429,19 +1502,25 @@ class _ChatPageState extends State<ChatPage>
       _reducer.pendingUserEcho.removeWhere((r) => r['text'] == text);
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('发送失败: $e')));
+            .showSnackBar(SnackBar(content: Text('发送失败: ${redactForUi(e)}')));
       }
     }
+    return true;
   }
 
   Future<void> _stop() async {
-    // 本地即刻把运行中的工具卡标记为「已中止」（设计 §3.6.3），
-    // 引擎侧的 abort 结果到达时 reducer 会覆盖为终态。
-    setState(() => _reducer.markRunningToolsAborted());
-    _itemsDirty = true;
+    if (_stoppingRun) return;
     try {
-      await _svc.rpc({'type': 'abort'});
-    } catch (_) {}
+      final stopping = _sess.abortRun();
+      setState(() => _stoppingRun = true);
+      _toast('停止中/请稍候');
+      await stopping;
+    } catch (e) {
+      if (mounted) {
+        setState(() => _stoppingRun = false);
+        _toast('停止失败：${redactForUi(e)}');
+      }
+    }
   }
 
   // ---------- 会话操作（ISSUE-012：聊天页菜单 + 长按分叉） ----------
@@ -1501,14 +1580,14 @@ class _ChatPageState extends State<ChatPage>
           if (mounted) await _refreshState();
           _toast('已重命名');
         } catch (e) {
-          _toast('失败: $e');
+          _toast('失败: ${redactForUi(e)}');
         }
       case 'clone':
         try {
           await _sess.cloneSession();
           _toast('已克隆为新会话');
         } catch (e) {
-          _toast('失败: $e');
+          _toast('失败: ${redactForUi(e)}');
         }
       case 'export':
         try {
@@ -1524,7 +1603,7 @@ class _ChatPageState extends State<ChatPage>
           );
           _toast(saved ? '已保存到你选择的位置' : '已取消保存；文件仍在：$path');
         } catch (e) {
-          _toast('失败: $e');
+          _toast('失败: ${redactForUi(e)}');
         }
       case 'compact':
         final ctrl = TextEditingController();
@@ -1562,7 +1641,7 @@ class _ChatPageState extends State<ChatPage>
           // ISSUE-060 实测（v1.0.5）：~30k tokens 的会话一次 compact 要数分钟，
           // 180s 会在 pi 实际已成功并计费后才超时 —— App 报"压缩失败"、回执永远
           // 看不到（真机：$0.0287→$0.0307 已扣费但 toast 只有超时错误）。
-          final r = await _svc.rpc(cmd, timeout: const Duration(minutes: 10));
+          final r = await _sess.compact(command: cmd);
           // ISSUE-061：compact 失败时 pi 也回一个 response（success=false）——
           // 此前只看 r.data，会把 "Nothing to compact" / provider 报错一律显示成
           // "压缩完成：~X → ~X"（真机小会话实测就是假成功）。先判 success。
@@ -1574,7 +1653,7 @@ class _ChatPageState extends State<ChatPage>
           final afterTokens = await _refreshStats();
           _toast(compactReceipt(before: beforeTokens, after: afterTokens));
         } catch (e) {
-          _toast(compactFailureText('$e'));
+          _toast(compactFailureText(redactForUi(e)));
         } finally {
           // 无论成功/失败/中止，都释放「压缩中」态（停止键随之回屏为发送键）。
           if (mounted) setState(() => _compacting = false);
@@ -1591,7 +1670,7 @@ class _ChatPageState extends State<ChatPage>
     try {
       points = await _sess.forkPoints();
     } catch (e) {
-      _toast('读取分叉点失败: $e');
+      _toast('读取分叉点失败: ${redactForUi(e)}');
       return;
     }
     final matches = points.where((p) => p['text'] == text).toList();
@@ -1623,7 +1702,7 @@ class _ChatPageState extends State<ChatPage>
       await _sess.forkFrom(entryId);
       _toast('已分叉到新会话');
     } catch (e) {
-      _toast('分叉失败: $e');
+      _toast('分叉失败: ${redactForUi(e)}');
     }
   }
 
@@ -1801,20 +1880,25 @@ class _ChatPageState extends State<ChatPage>
                   },
                 ),
               ),
+            RunRecoveryBanner(service: _svc),
             PiComposer(
               controller: _input,
               focusNode: _inputFocus,
               onSend: _send,
               onStop: _stop,
               // A3：压缩期间也算「运行中」——停止键可见且可取消（abort 会中止压缩）。
-              streaming: _streaming || _compacting,
+              streaming: !_sess.isBusy && (_streaming || _compacting || _svc.hasRunBarrier),
+              enabled: !_sess.isBusy && !_svc.isDraining && !_svc.runUnknown,
               stopSemanticLabel: _compacting ? '停止压缩' : '停止生成',
               onAttach: _picking ? () {} : _pickAndAttach,
               dense: metrics.compact,
               canSend: _canSend,
-              hint: _compacting
+              hint: _sess.isBusy ? '正在切换会话/请稍候' : _svc.abortUnconfirmed ? '未确认停止'
+                  : _svc.isDraining ? '正在收尾/请稍候' : _stoppingRun ? '停止中/请稍候' : _compacting
                   ? '压缩中…可点右侧停止取消'
-                  : (_streaming ? '引擎输出中…可直接再发（将询问介入/排队）' : (isPhone ? '输入消息或 / 命令…' : '输入消息，或继续输入命令名…')),
+                  : (_streaming ? '引擎输出中…可直接再发（将询问介入/排队）' : _svc.hasRunBarrier
+                      ? '运行状态待确认，请先停止生成或重启引擎'
+                      : (isPhone ? '输入消息或 / 命令…' : '输入消息，或继续输入命令名…')),
               // 设计稿手机竖屏（`pipoc_phone_portrait_chat.png`）**保留**提示行；只有横屏 compact 才隐藏。
               hintLine: metrics.compact
                   ? null

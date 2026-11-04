@@ -9,6 +9,9 @@
     <!-- 上架合规（2026-10-20）：不再申请 MANAGE_EXTERNAL_STORAGE。
          工作区改用 App 专属外部目录（无需权限）；外部目录经 SAF 一次性导入。 -->
     <application
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="@string/app_name"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"

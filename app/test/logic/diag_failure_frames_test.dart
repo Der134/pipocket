@@ -56,7 +56,7 @@ void main() {
   check(svc.contains("obj['success'] == false"), '按 success:false 判失败响应');
   check(svc.contains('messageEndFailed(obj)'), 'message_end 用纯函数判失败（不是顶层 stopReason）');
   check(svc.contains("obj['type'] == 'error'"), 'pi 的 error 事件帧也落');
-  check(svc.contains("_diagFrame('←', '\${obj['type']}', frame: line)"), '失败帧落盘（带类型）');
+  check(svc.contains("_diagFrame('←', '\${obj['type']}', generation: g, frame: line)"), '失败帧落盘（带类型）');
   check(svc.contains('final failed = _diagFailureFrames && obj[\'success\'] == false;'),
       'failed 门控存在');
   check(svc.contains('final trackedOut = _diagFrameTypes.contains(sentType);'),
@@ -78,9 +78,9 @@ void main() {
   }
 
   print('== 出帧时刻簿（prompt 也要记，否则失败帧没有时间差）==');
-  check(svc.contains('final _diagSentType = <String, String>{};'), '按 id 记命令类型');
-  check(svc.contains("_diagSentType[id] = 'prompt';"), 'prompt 记类型但不落「→」行');
-  check(svc.contains('_diagSentType.clear();'), '引擎退出/重启时清空（与 _diagSentAt 同寿命）');
+  check(readLib('engine_runtime_deps.dart').contains('final diagSentType = <String, String>{};') && svc.contains('final diagSentType = g.diagSentType;'), '按 id 记命令类型');
+  check(svc.contains("diagSentType[id] = 'prompt';"), 'prompt 记类型但不落「→」行');
+  check(svc.contains('g.diagSentType.clear();'), '引擎退出/重启时清空（与 _diagSentAt 同寿命）');
 
   print('== 开关仍由既有设置项控制（B15 的 UI 路径）==');
   check(svc.contains("extra['diagCompactFrames'] == true"), '诊断开关读 engine_args.json 同一键');

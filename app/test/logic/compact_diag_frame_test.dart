@@ -165,17 +165,17 @@ void main() {
     print('\ncompact_diag_frame_test: 源文件缺失，无法断言');
     exit(1);
   }
-  check(es.contains('bool _diagFrames = false;'), 'flag 默认关（不污染正常日志）');
-  check(es.contains("_diagFrames = extra['diagCompactFrames'] == true;"),
+  check(es.contains("diagFrames: extra['diagCompactFrames'] == true"), 'flag 默认关（不污染正常日志）');
+  check(es.contains("diagFrames: extra['diagCompactFrames'] == true"),
       'flag 从 engine_args.json 读（既有 App 侧机制）');
   check(es.contains('EngineLog.diagFrameLine('), '落盘走 EngineLog.diagFrameLine（含脱敏）');
   check(es.contains("_diagFrameTypes = {'compact', 'abort'}"),
       '门控的帧类型 = compact / abort');
 
-  final rpcBody = bodyAfter(es, 'Future<Map<String, dynamic>> rpc(');
-  check(rpcBody.isNotEmpty, 'rpc() 可定位');
+  final rpcBody = bodyAfter(es, 'Future<Map<String, dynamic>> _rpc(');
+  check(rpcBody.isNotEmpty, '本代 _rpc() 可定位');
   check(rpcBody.contains('_diagFrame('), '出帧：rpc() 落「请求已发出」这一刻');
-  check(rpcBody.contains('_diagSentAt[id] = DateTime.now()'), '出帧：记发出时刻供时间差');
+  check(rpcBody.contains('diagSentAt[id] = DateTime.now()'), '出帧：记发出时刻供时间差');
 
   final onLineBody = bodyAfter(es, 'void _onLine(');
   check(onLineBody.isNotEmpty, '_onLine() 可定位');

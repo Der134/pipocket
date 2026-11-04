@@ -230,7 +230,13 @@ class _RailItem extends StatelessWidget {
                       children: [
                         tile,
                         const SizedBox(height: 2),
-                        Text(item.label, style: piText(t, size: 10.5, color: fg)),
+                        SizedBox(
+                          height: 20,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(item.label, maxLines: 1, style: piText(t, size: 10.5, color: fg)),
+                          ),
+                        ),
                       ],
                     ),
             ),
@@ -273,14 +279,19 @@ class PiBottomNav extends StatelessWidget {
                       color: i == index ? t.navSelectedFg : t.text3,
                     ),
                     const SizedBox(height: 3),
-                    Text(
-                      piNavItems[i].label,
-                      style: piText(
-                        t,
-                        size: 10,
-                        color: i == index
-                            ? t.navSelectedFg
-                            : t.text3,
+                    SizedBox(
+                      height: 25,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          piNavItems[i].label,
+                          maxLines: 1,
+                          style: piText(
+                            t,
+                            size: 10,
+                            color: i == index ? t.navSelectedFg : t.text3,
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 3),

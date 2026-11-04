@@ -81,7 +81,7 @@ void main() {
   // ① 引擎侧：键名 + 严格比较
   check(svc.contains("extra['diagCompactFrames'] == true"),
       '引擎侧读顶层键 diagCompactFrames 且要求 == true（严格比较）');
-  check(svc.contains('_diagFrames'), '引擎侧仍存 _diagFrames 开关字段');
+  check(svc.contains('g.diagFrames'), '引擎按当前代读取诊断开关');
 
   // ② SettingsManager：写顶层键、关闭删键、不塞进 args
   final setter = bodyAfter(mgr, 'Future<void> setDiagCompactFrames(');
@@ -90,7 +90,7 @@ void main() {
       '开启时写**顶层键** j[\'diagCompactFrames\']（不是塞进 args）');
   check(setter.contains("j.remove('diagCompactFrames')"), '关闭时删键（文件保持干净）');
   check(!setter.contains("j['args']"), '不碰 args（该键是自定义键，不是 CLI 标志）');
-  check(setter.contains('_writeEngineArgs'), '经 _writeEngineArgs 落盘（与其它启动参数同一入口）');
+  check(setter.contains('_updateEngineArgs'), '经 _updateEngineArgs 串行落盘（与其它启动参数同一入口）');
   check(bodyAfter(mgr, 'Future<bool> diagCompactFrames(').isNotEmpty,
       'SettingsManager 提供 diagCompactFrames 读回');
 

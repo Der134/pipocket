@@ -72,9 +72,9 @@ void main() {
 
   print('== session_manager：两条同步入口 ==');
   check(sm.contains('Future<void> syncSessionFile()'), '公开 syncSessionFile()（拉 get_state）');
-  check(sm.contains('void applyState(Map<String, dynamic>? data)'),
+  check(sm.contains('bool applyState(Map<String, dynamic>? data, SessionReadTicket ticket)'),
       '公开 applyState(data)（用已有回执，省 RPC）');
-  final apply = bodyAfter(sm, 'void applyState(Map<String, dynamic>? data)');
+  final apply = bodyAfter(sm, 'bool applyState(Map<String, dynamic>? data, SessionReadTicket ticket)');
   check(apply.contains("data?['sessionFile']"), 'applyState 读 sessionFile 字段');
   check(apply.contains('f.isNotEmpty') || apply.contains('f != null &&'),
       'applyState 只在非空时写入（不覆盖既有值）');
@@ -82,10 +82,14 @@ void main() {
 
   print('== 聊天页：get_state 回执顺手补齐（零额外 RPC）==');
   final refresh = bodyAfter(chat, 'Future<void> _refreshState()');
-  check(refresh.contains('applyState(data)'), '_refreshState 调 applyState(data)');
+  check(refresh.contains('applyState(data, ticket)'), '_refreshState 调 applyState(data, ticket)');
   final iState = refresh.indexOf("'get_state'");
-  check(iState >= 0 && refresh.indexOf('applyState(data)') > iState,
+  check(iState >= 0 && refresh.indexOf('applyState(data, ticket)') > iState,
       'applyState 在 get_state 之后调用（回执已到手）');
+  check(apply.contains('if (!accepts(ticket)) return false'), '提交前校验统一 revision 和进程代际');
+  check(refresh.contains('serial == _refreshSerial') && refresh.contains('_sess.accepts(ticket)'),
+      '聊天刷新同时校验本页序号和管理器 revision');
+  check(refresh.contains('if (!valid()) return;'), '历史提交前丢弃过期刷新');
 
   print('== 引擎页：refresh 补齐（用户不进聊天页也能导出）==');
   final er = bodyAfter(engine, 'Future<void> refresh()');

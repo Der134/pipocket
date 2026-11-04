@@ -45,6 +45,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Map<String, bool> _tools = {};
   List<Map<String, dynamic>> _models = [];
   bool _loading = true;
+  String? _configError;
 
   /// ISSUE-023：CLI 操作的输出行（stdout+stderr 合并）。
   List<String> _cliLog = [];
@@ -201,6 +202,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _reload() async {
+    try {
     final s = await _settings.readSettings();
     final args = await _settings.engineArgs();
     final tools = await _settings.toolStates();
@@ -230,7 +232,11 @@ class _SettingsPageState extends State<SettingsPage> {
         _configuredCount = configured;
         _streamBehavior = streamBehavior;
         _loading = false;
+        _configError = null;
       });
+    }
+    } on ConfigCorruptException catch (e) {
+      if (mounted) setState(() { _configError = e.toString(); _loading = false; });
     }
   }
 
@@ -860,6 +866,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
+    if (_configError != null) return Center(child: Text(_configError!));
     final t = PiTokens.of(context);
     final size = MediaQuery.sizeOf(context);
     final children = <Widget>[

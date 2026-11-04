@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 
 /**
@@ -30,6 +32,14 @@ import androidx.core.app.NotificationCompat
 class EngineForegroundService : Service() {
 
     companion object {
+        private val handler = Handler(Looper.getMainLooper())
+        val completions = FgsCompletion { delay, action ->
+            val runnable = Runnable(action)
+            handler.postDelayed(runnable, delay)
+            val cancel: () -> Unit = { handler.removeCallbacks(runnable) }; cancel
+        }
+        private var running = false
+
         // 通知渠道 ID（Android 8.0+ 必须）
         private const val CHANNEL_ID = "pipocket_engine_channel"
         // 前台通知的固定 ID
@@ -39,8 +49,8 @@ class EngineForegroundService : Service() {
          * 便捷启动方法：从任意 Context 启动前台 Service。
          * Android 8.0+ 必须用 startForegroundService 而非 startService。
          */
-        fun start(context: Context) {
-            val intent = Intent(context, EngineForegroundService::class.java)
+        fun start(context: Context, request: Long) {
+            val intent = Intent(context, EngineForegroundService::class.java).putExtra("completion", request)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -51,8 +61,10 @@ class EngineForegroundService : Service() {
         /**
          * 便捷停止方法：停止前台 Service。
          */
-        fun stop(context: Context) {
-            context.stopService(Intent(context, EngineForegroundService::class.java))
+        fun stop(context: Context, request: Long) {
+            val requested = context.stopService(Intent(context, EngineForegroundService::class.java))
+            if (!requested) completions.complete(request,
+                if (running || completions.hasStarting()) "UNKNOWN：服务停止状态无法确认" else null)
         }
     }
 
@@ -68,6 +80,8 @@ class EngineForegroundService : Service() {
         // 系统杀进程后不再自动拉起；用户重开 App 由 Dart 的 engine_active 标记自动恢复
         // （EngineService.autoResumeIfNeeded），进入前台时引擎一定存在。
 
+        val request = intent?.getLongExtra("completion", -1L) ?: -1L
+        try {
         // 构建点击通知时回到 App 的 Intent
         val tapIntent = Intent(this, MainActivity::class.java).apply {
             // FLAG_ACTIVITY_SINGLE_TOP：如果 Activity 已在栈顶则不重建
@@ -93,6 +107,12 @@ class EngineForegroundService : Service() {
 
         // 启动前台 Service。Android 14+ 需要在 manifest 声明 foregroundServiceType。
         startForeground(NOTIFICATION_ID, notification)
+        running = true
+        completions.complete(request)
+        } catch (error: Exception) {
+            completions.complete(request, "UNKNOWN：前台服务启动失败（${error.javaClass.simpleName}）")
+            stopSelf(startId)
+        }
 
         // Play FGS 合规：不请求系统重启（否则会出现「无引擎的前台服务」）。
         return START_NOT_STICKY
@@ -103,6 +123,8 @@ class EngineForegroundService : Service() {
     override fun onDestroy() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
+        running = false
+        completions.destroyed()
     }
 
     /**

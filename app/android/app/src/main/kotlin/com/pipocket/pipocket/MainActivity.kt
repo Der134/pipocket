@@ -11,6 +11,13 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
+import android.util.Log
+import android.widget.Toast
+import android.system.Os
+import android.system.OsConstants
+import android.system.ErrnoException
+import java.io.IOException
+import java.io.FileOutputStream
 import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -37,6 +44,7 @@ import io.flutter.plugin.common.MethodChannel
  *    复制后拿到的真实路径 agent 的 read 工具也能直接读。
  */
 class MainActivity : FlutterActivity() {
+    private val fgOwner = Any()
     private val nativeChannel = "pipocket/native"
     private val fgChannel = "pipocket/engine_fg"
     private val storageChannel = "pipocket/storage"
@@ -95,12 +103,10 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "startForeground" -> {
-                        EngineForegroundService.start(this)
-                        result.success(true)
+                        requestForeground(true, result)
                     }
                     "stopForeground" -> {
-                        EngineForegroundService.stop(this)
-                        result.success(true)
+                        requestForeground(false, result)
                     }
                     // Play FGS 合规（v1.4.3）：Android 13+ 的常驻通知需要运行时授权，
                     // 否则通知不可见；Dart 侧据此决定是否弹系统权限框。
@@ -161,6 +167,28 @@ class MainActivity : FlutterActivity() {
         picker
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "listImportRecovery", "resolveImportRecovery", "retryImportRecovery" -> {
+                        Thread {
+                            try {
+                                val importer = recoveryImporter()
+                                val response: Any = when (call.method) {
+                                    "listImportRecovery" -> importer.listRecovery().map {
+                                        mapOf("name" to it.name, "kind" to it.kind, "key" to it.key)
+                                    }
+                                    "retryImportRecovery" -> importer.recover()
+                                    else -> {
+                                        importer.resolveRecovery(requireNotNull(call.argument<String>("name")),
+                                            requireNotNull(call.argument<String>("key")),
+                                            requireNotNull(call.argument<String>("action")), call.argument<String>("target"))
+                                        true
+                                    }
+                                }
+                                runOnUiThread { result.success(response) }
+                            } catch (_: Exception) {
+                                runOnUiThread { result.error("RECOVERY_UNKNOWN", "恢复或清理未完成，现场已保留，请刷新后重试（UNKNOWN）", null) }
+                            }
+                        }.start()
+                    }
                     "pickFile" -> {
                         pendingPickResult = result
                         try {
@@ -226,6 +254,26 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    private fun requestForeground(start: Boolean, result: MethodChannel.Result) {
+        val completion: FgsCompletion = EngineForegroundService.completions
+        val request = completion.begin(fgOwner, start) { error ->
+            try {
+                if (error == null) result.success(true) else result.error("FGS_UNKNOWN", error, null)
+            } catch (_: RuntimeException) { Log.w("PiPocketFGS", "UNKNOWN: result consumer detached") }
+        }
+        try {
+            if (start) EngineForegroundService.start(this, request) else EngineForegroundService.stop(this, request)
+        } catch (error: Exception) {
+            EngineForegroundService.completions.complete(request,
+                "UNKNOWN：服务请求未完成（${error.javaClass.simpleName}）")
+        }
+    }
+
+    override fun onDestroy() {
+        EngineForegroundService.completions.detach(fgOwner)
+        super.onDestroy()
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         // 上架合规：导出文件「另存为」（后台线程拷贝，失败返回 false 由 Dart 提示）
@@ -264,8 +312,17 @@ class MainActivity : FlutterActivity() {
                 return
             }
             Thread {
-                val dest = importTreeToAppDir(uri)
-                runOnUiThread { cb.success(dest) }
+                try {
+                    val dest = importTreeToAppDir(uri)
+                    runOnUiThread { cb.success(dest) }
+                } catch (e: Exception) {
+                    val stats = (e as? ImportFailure)?.stats
+                    runOnUiThread { cb.error("IMPORT_FAILED", (e as? ImportFailure)?.message ?: "导入失败，旧副本状态未确认（UNKNOWN）",
+                        stats?.let { mapOf("copiedFiles" to it.copiedFiles, "copiedBytes" to it.copiedBytes,
+                            "failedFiles" to it.failedFiles, "limitHit" to it.limitHit, "depth" to it.depth,
+                            "oldCopyState" to (e as ImportFailure).oldCopyState,
+                            "cleanupWarnings" to e.cleanupWarnings) }) }
+                }
             }.start()
             return
         }
@@ -278,31 +335,29 @@ class MainActivity : FlutterActivity() {
             cb.success(null) // 用户取消：null 而不是报错
             return
         }
-        try {
-            val name = queryDisplayName(uri) ?: "file"
-            val mime = contentResolver.getType(uri) ?: ""
-            val safe = name.replace(Regex("[/\\\\:]"), "_").ifBlank { "file" }
-            val dir = File(filesDir, "uploads")
-            if (!dir.exists()) dir.mkdirs()
-            val dst = File(dir, "${System.currentTimeMillis()}_$safe")
-            contentResolver.openInputStream(uri)!!.use { input ->
-                dst.outputStream().use { input.copyTo(it) }
+        Thread {
+            try {
+                val name = queryDisplayName(uri) ?: "file"
+                val mime = contentResolver.getType(uri) ?: ""
+                val size = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+                }
+                val picked = SafePickedFile.copy(File(filesDir, "uploads"), name, mime, size) {
+                    contentResolver.openInputStream(uri) ?: throw IOException("无法读取文件")
+                }
+                val response = mutableMapOf<String, Any>("name" to picked.name,
+                    "path" to picked.file.absolutePath, "mime" to picked.mime, "size" to picked.file.length())
+                if (picked.image != null) response["base64"] = Base64.encodeToString(picked.image, Base64.NO_WRAP)
+                runOnUiThread { cb.success(response) }
+            } catch (e: Exception) {
+                val message = when (e) {
+                    is PickedFileLimitException -> e.message
+                    is IllegalArgumentException -> "文件名无效或过长"
+                    else -> "读取文件失败，请重试"
+                }
+                runOnUiThread { cb.error(if (e is PickedFileLimitException) "PICK_TOO_LARGE" else "PICK_FAILED", message, null) }
             }
-            // 图片直接回 base64（视觉输入走 prompt.images），避免 Dart 再读一遍大文件
-            val bytes = dst.readBytes()
-            val isImage = mime.startsWith("image/")
-            cb.success(
-                mapOf(
-                    "name" to safe,
-                    "path" to dst.absolutePath,
-                    "mime" to mime,
-                    "size" to dst.length(),
-                    "base64" to if (isImage) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
-                )
-            )
-        } catch (e: Exception) {
-            cb.error("PICK_FAILED", e.message ?: "读取文件失败", null)
-        }
+        }.start()
     }
 
     private fun queryDisplayName(uri: Uri): String? {
@@ -324,64 +379,66 @@ class MainActivity : FlutterActivity() {
     // 本项目风格是「自写 MethodChannel、不加依赖」。
     // 权限边界：读内容 URI（SAF 授权）+ 写 App 专属外部目录 ⇒ **不需要「所有文件访问」**。
 
-    /** 把 `treeUri` 指向的目录树递归拷贝到 `<appExternal>/imported/<源目录名>/`，返回目标绝对路径；失败返回 null。 */
-    private fun importTreeToAppDir(treeUri: Uri): String? {
-        return try {
-            contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            val rootId = DocumentsContract.getTreeDocumentId(treeUri)
-            val rawName = queryDisplayName(DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId))
-            val name = (rawName ?: "imported").replace(Regex("[/\\\\:]"), "_").ifBlank { "imported" }
-            val base = getExternalFilesDir(null) ?: filesDir
-            val dest = File(File(base, "imported"), name)
-            // 同名重复导入：整目录替换（UI 已声明「一次性拷贝」，不做增量合并，语义更简单）
-            if (dest.exists()) dest.deleteRecursively()
-            if (!dest.mkdirs() && !dest.isDirectory) return null
-            val remaining = intArrayOf(IMPORT_MAX_FILES)
-            copyTree(treeUri, rootId, dest, remaining)
-            dest.absolutePath
-        } catch (e: Exception) {
-            null
-        }
+    private fun importTreeToAppDir(treeUri: Uri): String {
+        contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+        val rootUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
+        val name = queryDisplayName(rootUri) ?: throw IOException("无法读取目录名称")
+        return copyTree(treeUri, rootId, name).directory.absolutePath
     }
 
-    /** 递归拷贝；`remaining[0]` 是剩余文件配额（超出即截断，避免超大目录拖死）。单个文件失败不中断整棵树。 */
-    private fun copyTree(treeUri: Uri, docId: String, dest: File, remaining: IntArray) {
-        if (remaining[0] <= 0) return
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
-        val cols = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE
-        )
-        contentResolver.query(childrenUri, cols, null, null, null)?.use { c ->
-            while (c.moveToNext() && remaining[0] > 0) {
-                val id = c.getString(0) ?: continue
-                val nm = (c.getString(1) ?: "unnamed").replace(Regex("[/\\\\:]"), "_")
-                val mime = c.getString(2)
-                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    val sub = File(dest, nm)
-                    if (sub.mkdirs() || sub.isDirectory) copyTree(treeUri, id, sub, remaining)
-                } else {
-                    try {
-                        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
-                        contentResolver.openInputStream(uri)?.use { input ->
-                            File(dest, nm).outputStream().use { input.copyTo(it) }
-                        }
-                        remaining[0]--
-                        // A8 残余（2026-10-10）：进度回推（在 UI 线程调用，节流 IMPORT_PROGRESS_EVERY）。
-                        val done = IMPORT_MAX_FILES - remaining[0]
-                        if (done % IMPORT_PROGRESS_EVERY == 0) {
-                            runOnUiThread {
-                                pickerChannelRef?.invokeMethod("importProgress", mapOf("copied" to done))
-                            }
-                        }
-                    } catch (_: Exception) {
-                        // 单个文件读失败（权限/损坏）跳过，不中断
+    private fun copyTree(treeUri: Uri, rootId: String, name: String): ImportResult {
+        val source = object : ImportSource {
+            override fun children(id: String, limit: Int): List<ImportEntry> {
+                val uri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, id)
+                val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
+                return contentResolver.query(uri, columns, null, null, null)?.use { c ->
+                    val result = mutableListOf<ImportEntry>()
+                    while (result.size < limit && c.moveToNext()) {
+                        result.add(ImportEntry(c.getString(0) ?: throw IOException("缺少文件标识"),
+                            c.getString(1) ?: throw IOException("缺少文件名称"),
+                            c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR))
                     }
-                }
+                    result
+                } ?: throw IOException("无法枚举目录")
             }
+            override fun open(id: String) = contentResolver.openInputStream(
+                DocumentsContract.buildDocumentUriUsingTree(treeUri, id)) ?: throw IOException("无法读取文件")
         }
+        val ops = importFileOps()
+        val base = (getExternalFilesDir(null) ?: filesDir).canonicalFile
+        val importer = SafeImporter(base, source, ops,
+            maxFiles = IMPORT_MAX_FILES, warning = { Log.w("PiPocketImport", it) }, progress = { done ->
+                if (done % IMPORT_PROGRESS_EVERY == 0) runOnUiThread {
+                    pickerChannelRef?.invokeMethod("importProgress", mapOf("copied" to done))
+                }
+            })
+        val result = importer.importTree(rootId, name)
+        check(result.directory.parentFile == File(base, "imported").canonicalFile)
+        if (result.cleanupWarnings.isNotEmpty()) runOnUiThread {
+            Toast.makeText(this, "导入已完成，旧备份或临时文件清理未完成（UNKNOWN）", Toast.LENGTH_LONG).show()
+        }
+        return result
     }
+
+    private fun importFileOps() = object : ImportFileOps({ file ->
+            try {
+                val stat = Os.lstat(file.path)
+                ImportNode("${stat.st_dev}:${stat.st_ino}", OsConstants.S_ISDIR(stat.st_mode),
+                    OsConstants.S_ISLNK(stat.st_mode))
+            } catch (e: ErrnoException) {
+                if (e.errno == OsConstants.ENOENT) null else throw e
+            }
+        }) {
+            override fun openNew(file: File) = FileOutputStream(Os.open(file.path,
+                OsConstants.O_WRONLY or OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_NOFOLLOW, 0x180))
+        }
+    private fun recoveryImporter(): SafeImporter = SafeImporter(getExternalFilesDir(null) ?: filesDir,
+        object : ImportSource {
+            override fun children(id: String, limit: Int) = emptyList<ImportEntry>()
+            override fun open(id: String): java.io.InputStream = throw IOException("恢复流程不读取 SAF")
+        }, importFileOps(), warning = { Log.w("PiPocketImport", it) })
 
     /** ISSUE-080：MCP OAuth「打开浏览器」——系统 ACTION_VIEW；拉不起返回 false（Dart 侧降级为复制链接）。 */
     private fun openInBrowser(url: String): Boolean {

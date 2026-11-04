@@ -39,6 +39,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        testInstrumentationRunner = "com.pipocket.pipocket.FgsProbe"
     }
 
     signingConfigs {
@@ -52,8 +53,9 @@ android {
 
     buildTypes {
         debug {
-            // 用发布证书签名：debug 包可覆盖安装到已装 release 的设备，保留数据且仍可调试。
-            signingConfig = signingConfigs.getByName("release")
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("debug")
         }
         release {
             signingConfig = signingConfigs.getByName("release")
@@ -81,4 +83,10 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
+    }
 }

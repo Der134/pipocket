@@ -86,7 +86,9 @@ void main() {
   check(guard.isNotEmpty, '_guardImageCapability 可定位');
   check(guard.contains('modelSupportsImages(cur)'), '用纯函数判据');
   check(guard.contains('visionModels(_models'), '候选来自目录（同 provider 优先）');
-  check(guard.contains("'set_model'"), '一键切换走 set_model RPC');
+  final sm = readLib('session_manager.dart');
+  check(guard.contains('_sess.setModel(') && sm.contains("_operationRpc({'type': 'set_model'"),
+      '一键切换经会话队列走 set_model RPC');
   check(guard.contains("pop('switch')") && guard.contains("pop('keep')") && guard.contains("pop('cancel')"),
       '三选项：切换 / 仍然添加 / 取消');
   check(guard.contains('当前模型不支持图像输入'), '标题明确');

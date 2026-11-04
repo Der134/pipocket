@@ -103,6 +103,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    EngineService.instance.setAppForeground(
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
     EngineService.instance.autoResumeIfNeeded();
     shellRequest.addListener(_onShellRequest);
   }
@@ -128,6 +130,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    EngineService.instance.setAppForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
       EngineService.instance.reconcile();
     }

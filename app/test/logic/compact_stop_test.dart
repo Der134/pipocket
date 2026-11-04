@@ -71,15 +71,17 @@ void main() {
   check(page.contains('bool _compacting = false;'), '新增 _compacting 状态位');
   check(page.contains('setState(() => _compacting = true);'), '压缩开始置 _compacting=true');
   check(page.contains('setState(() => _compacting = false);'), '压缩结束复位（finally）');
-  check(page.contains('streaming: _streaming || _compacting'),
+  check(page.contains('streaming: !_sess.isBusy && (_streaming || _compacting || _svc.hasRunBarrier)'),
       '压缩期间 composer 视为运行中 ⇒ 停止键可见');
   check(page.contains("stopSemanticLabel: _compacting ? '停止压缩' : '停止生成'"),
       '停止键语义标签随场景切换（A7 无障碍）');
   check(page.contains('压缩中…可点右侧停止取消'), '压缩中的输入提示给出停止路径');
   check(page.contains('_toast(compactFailureText(err));') &&
-          page.contains("_toast(compactFailureText('\$e'));"),
+          page.contains("_toast(compactFailureText(redactForUi(e)));"),
       '失败/异常两路都走 compactFailureText');
-  check(page.contains("await _svc.rpc({'type': 'abort'});"), '_stop() 仍走 abort RPC（未换命令）');
+  final sessions = readLib('session_manager.dart');
+  check(page.contains('_sess.abortRun()') && sessions.contains("_svc.rpc({'type': 'abort'}, expected: ticket.engine)"),
+      '_stop() 经会话守卫发送带归属的 abort RPC');
 
   final ui = readLib('ui/chat.dart');
   print('== ui/chat.dart 契约 ==');

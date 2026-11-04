@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../engine_service.dart';
+import '../engine_log.dart';
 import '../key_parse.dart';
 import '../providers.dart';
 import '../settings_manager.dart';
@@ -26,6 +27,7 @@ class _ProviderCatalogPageState extends State<ProviderCatalogPage> {
   final _settings = SettingsManager.instance;
   Map<String, String?> _configured = {};
   String _query = '';
+  String? _configError;
 
   @override
   void initState() {
@@ -34,8 +36,12 @@ class _ProviderCatalogPageState extends State<ProviderCatalogPage> {
   }
 
   Future<void> _reload() async {
-    final c = await _settings.configuredProviders();
-    if (mounted) setState(() => _configured = c);
+    try {
+      final c = await _settings.configuredProviders();
+      if (mounted) setState(() { _configured = c; _configError = null; });
+    } catch (e) {
+      if (mounted) setState(() => _configError = redactForUi(e));
+    }
   }
 
   @override
@@ -67,6 +73,7 @@ class _ProviderCatalogPageState extends State<ProviderCatalogPage> {
                 MediaQuery.sizeOf(context).width < 400 ? 14 : 24, 8,
                 MediaQuery.sizeOf(context).width < 400 ? 14 : 24, 32),
             children: [
+              if (_configError != null) Text(_configError!),
               Text(
                 'Key 只落 App 私有目录 pihome/auth.json，永不外传、界面永不回显；'
                 '支持剪贴板导入 export K=… 格式。',
@@ -238,8 +245,13 @@ class _ProviderCatalogPageState extends State<ProviderCatalogPage> {
       danger: true,
     );
     if (!ok) return;
-    await _settings.deleteProviderCredential(id);
-    await _reload();
+    try {
+      await _settings.deleteProviderCredential(id);
+      await _reload();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(redactForUi(e))));
+      return;
+    }
     if (mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('已删除 $name 的凭证与 Base URL 覆盖')));
@@ -287,7 +299,11 @@ class _ProviderCatalogPageState extends State<ProviderCatalogPage> {
                 duration: Duration(seconds: needRestart ? 6 : 4),
               ));
             }
-          } finally {
+            } catch (e) {
+              if (mounted && ctx.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(redactForUi(e))));
+              }
+            } finally {
             if (ctx.mounted) setSt(() => saving = false);
           }
         }

@@ -11,6 +11,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+String redactForUi(Object? value) => EngineLog.redactLine('$value');
+
 /// `message_end` 帧是否表示**对话级失败**（B16，2026-10-10）。
 ///
 /// 判据与 `chat_reducer.dart` 的 UI 口径**逐字一致**（那边也是这么读的，见其 `message_end` 分支）：
@@ -135,6 +137,20 @@ class EngineLog {
 
   /// 单行脱敏。宁可误伤不可漏。
   static String redactLine(String s) {
+    s = s.replaceAll(r'\"', '"').replaceAll(r'\/', '/');
+    try {
+      final decoded = jsonDecode(s);
+      if (decoded is Map || decoded is List) return jsonEncode(_redactJson(decoded));
+    } on FormatException { /* Not a JSON document: redact as text. */ }
+    s = s.replaceAll(RegExp(r'\bAIza[A-Za-z0-9_-]{20,}'), '***');
+    s = s.replaceAll(RegExp(r'\bgh[pousr]_[A-Za-z0-9_]{16,}'), '***');
+    s = s.replaceAllMapped(RegExp(r'''https?://[^\s"'<>\\]+'''), (m) {
+      final uri = Uri.tryParse(m[0]!);
+      return uri == null ? '[已隐藏地址]' : uri.replace(userInfo: '', query: '', fragment: '').toString();
+    });
+    s = s.replaceAllMapped(
+        RegExp(r'''\b(api[_-]?key|access[_-]?token|token|password|client_secret)\s*=\s*[^\s&"'<>]+''', caseSensitive: false),
+        (m) => '${m[1]}=***');
     var r = s.replaceAllMapped(_jsonSecretRe, (m) => '${m.group(1)}***${m.group(3)}');
     r = r.replaceAllMapped(_tokenRe, (m) => '${m.group(1)}***');
     // 平台标识符：只留前缀（org-/wrk_…），其余打码。
@@ -187,7 +203,7 @@ class EngineLog {
     final buf = StringBuffer();
     buf.writeln('PiPocket 诊断包');
     for (final e in info.entries) {
-      buf.writeln('${e.key}: ${e.value ?? '（无）'}');
+      buf.writeln('${redactLine(e.key)}: ${redactLine(e.value ?? '（无）')}');
     }
     buf.writeln('导出时间: ${DateTime.now().toIso8601String()}');
     buf.writeln();
@@ -231,13 +247,13 @@ class EngineLog {
         if (v is String &&
             (key == 'key' || key == 'apikey' || key == 'api_key' ||
                 key == 'token' || key == 'password')) {
-          return MapEntry(k, '***（长度 ${v.length}）');
+          return MapEntry(k, '***');
         }
         return MapEntry(k, _redactJson(v));
       });
     }
     if (o is List) return o.map(_redactJson).toList();
-    return o;
+    return o is String ? redactLine(o) : o;
   }
 
   static String _providerIds(String path) {
@@ -260,7 +276,7 @@ class EngineLog {
       final provs = obj is Map ? obj['providers'] : null;
       if (provs is! Map || provs.isEmpty) return '（无自定义路由）';
       return provs.entries
-          .map((e) => '${e.key}: ${e.value is Map ? (e.value['baseUrl'] ?? '（默认）') : '（格式异常）'}')
+          .map((e) => redactLine('${e.key}: ${e.value is Map ? (e.value['baseUrl'] ?? '（默认）') : '（格式异常）'}'))
           .join('\n');
     } catch (_) {
       return '（读取失败）';

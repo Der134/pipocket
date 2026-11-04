@@ -27,6 +27,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'engine_setup.dart';
+import 'safe_paths.dart';
+import 'dart:math';
 import 'workspace_paths.dart' as wp;
 
 class Workspace {
@@ -43,8 +45,8 @@ class Workspace {
 }
 
 class WorkspaceManager {
-  WorkspaceManager._();
-  static final WorkspaceManager instance = WorkspaceManager._();
+  WorkspaceManager();
+  static final WorkspaceManager instance = WorkspaceManager();
 
   static const _kCurrent = 'workspace.current';
   static const _kRecent = 'workspace.recent';
@@ -81,16 +83,30 @@ class WorkspaceManager {
   ///
   /// 语义（必须向用户明示）：**一次性拷贝、不与源目录同步**；重复导入同一目录名＝整目录替换。
   /// 好处：**不需要「所有文件访问」**（只读 SAF 授权的内容 URI + 只写 App 专属外部目录）。
-  /// 用户取消 / ROM 不支持 / 拷贝失败 ⇒ 返回 null（调用方按取消处理，不报错）。
+  /// 用户取消返回 null；导入失败向调用方报告，旧副本保留。
   Future<String?> importDirectoryViaSaf() async {
     try {
       _ensureProgressHook();
       final p = await _picker.invokeMethod<String>('pickDirectoryAndImport');
       if (p == null || p.isEmpty) return null;
       return p;
-    } catch (_) {
-      return null;
+    } on PlatformException {
+      rethrow;
     }
+  }
+
+  Future<List<Map<String, dynamic>>> listImportRecovery() async {
+    final rows = await _picker.invokeListMethod<dynamic>('listImportRecovery') ?? const <dynamic>[];
+    return rows.map((row) => Map<String, dynamic>.from(row as Map)).toList();
+  }
+
+  Future<List<String>> retryImportRecovery() async =>
+      await _picker.invokeListMethod<String>('retryImportRecovery') ?? const <String>[];
+
+  Future<void> resolveImportRecovery(Map<String, dynamic> item, String action, {String? target}) async {
+    await _picker.invokeMethod<bool>('resolveImportRecovery', {
+      'name': item['name'], 'key': item['key'], 'action': action, 'target': target,
+    });
   }
 
   /// App 专属外部目录（`/sdcard/Android/data/<pkg>/files`）。
@@ -132,9 +148,12 @@ class WorkspaceManager {
   static String sessionSlug(String cwd) => wp.sessionSlug(cwd);
 
   /// 某个 cwd 对应的 sessions 子目录（绝对路径）。
+  Future<Directory> sessionsRoot() async =>
+      Directory('${(await EngineSetup.piHome()).path}/sessions');
+
   Future<Directory> sessionDirFor(String cwd) async {
-    final home = await EngineSetup.piHome();
-    return Directory('${home.path}/sessions/${sessionSlug(cwd)}');
+    final root = await sessionsRoot();
+    return Directory(requireWithin(root.path, '${root.path}/${sessionSlug(cwd)}'));
   }
 
   /// 校验一个目录能否当工作区：存在 + 是目录 + **能读且能写**。
@@ -157,13 +176,18 @@ class WorkspaceManager {
           '；请用「导入系统目录」把该目录复制进 App 工作区';
     }
     // 试写：agent 要在工作目录里建文件/改文件，只读目录等于不可用
-    final probe = File('$p/.pipocket-write-probe');
+    final probe = File('$p/.pipocket-write-probe-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}');
+    var created = false;
     try {
+      probe.createSync(exclusive: true);
+      created = true;
       probe.writeAsStringSync('probe', flush: true);
       probe.deleteSync();
     } on FileSystemException catch (e) {
       return '目录不可写（${e.osError?.message ?? e.message}）；'
           '工作区需要可写，请换一个目录';
+    } finally {
+      if (created && probe.existsSync()) probe.deleteSync();
     }
     return null; // null = 通过
   }
@@ -175,9 +199,13 @@ class WorkspaceManager {
   /// 在目标 cwd 对应的 sessions 目录里写一个空 session，返回其绝对路径。
   Future<String> seedSession(String cwd) async {
     final dir = await sessionDirFor(cwd);
+    final root = await sessionsRoot();
+    requireWithin(root.path, dir.path);
     if (!dir.existsSync()) dir.createSync(recursive: true);
     final crafted = craftSession(cwd: cwd);
-    final f = File('${dir.path}/${crafted.name}');
+    requireFileName(crafted.name);
+    final f = File(requireWithin(root.path, '${dir.path}/${crafted.name}'));
+    f.createSync(exclusive: true);
     f.writeAsStringSync(crafted.body, flush: true);
     return f.path;
   }
@@ -206,12 +234,22 @@ class WorkspaceManager {
 
   Future<void> setCurrentPath(String path) async {
     final sp = await SharedPreferences.getInstance();
-    await sp.setString(_kCurrent, path);
     final list = (sp.getStringList(_kRecent) ?? const <String>[])
         .where((e) => e != path)
         .toList()
       ..insert(0, path);
-    await sp.setStringList(_kRecent, list.take(_recentMax).toList());
+    try {
+      if (!await sp.setStringList(_kRecent, list.take(_recentMax).toList())) {
+        throw const FileSystemException('最近工作区保存失败');
+      }
+      if (!await sp.setString(_kCurrent, path)) {
+        throw const FileSystemException('当前工作区保存失败');
+      }
+    } catch (_) {
+      // The plugin updates its memory cache before the native write completes.
+      await sp.reload();
+      rethrow;
+    }
   }
 
   Future<List<String>> recentPaths() async {

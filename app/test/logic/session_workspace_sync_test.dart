@@ -92,21 +92,28 @@ void main() {
   }
 
   print('== 接线 ①：switchSession 内部按目标会话同步工作区 ==');
-  final sw = bodyAfter(sm, 'Future<void> switchSession(String path)');
+  final sw = bodyAfter(sm, 'Future<void> _switchSession(String path)');
   check(sw.isNotEmpty, 'switchSession 可定位');
   check(sw.contains('_syncWorkspaceForSession(path)'), 'switchSession 调用了 _syncWorkspaceForSession');
   final idxOk = sw.indexOf('_ensureRpcOk');
   final idxSync = sw.indexOf('_syncWorkspaceForSession');
-  final idxNotify = sw.indexOf('sessionChanged.value++');
+  final wrapper = bodyAfter(sm, 'Future<void> switchSession(String path)');
   check(idxOk >= 0 && idxSync > idxOk, '同步在校验成功位**之后**（失败不写工作区）');
-  check(idxNotify > idxSync, '同步在 sessionChanged++ **之前**（刷新时读到新值）');
+  check(wrapper.contains('_mutate(() => _switchSession(path))') &&
+      sm.contains('return await action();') &&
+      RegExp(r'finally\s*\{[^}]*sessionChanged.value\+\+').hasMatch(sm),
+      '队列等待完整同步后在 finally 发 sessionChanged（刷新时读到新值）');
 
   final sync = bodyAfter(sm, 'Future<bool> _syncWorkspaceForSession(String sessionPath)');
   check(sync.isNotEmpty, '_syncWorkspaceForSession 可定位');
   check(sync.contains('workspaceToSync('), '用纯函数 workspaceToSync 判据');
   check(sync.contains('parseSessionHeader('), '读目标会话头行 cwd（与 pi 同源）');
-  check(sync.contains('_ws.setCurrentPath(target)'), '写 WorkspaceManager.currentPath');
-  check(sync.contains('_svc.cwdOverride = target'), '写 EngineService.cwdOverride');
+  final save = bodyAfter(sm, 'Future<void> _saveWorkspace(String path)');
+  check(sync.contains('_saveWorkspace(target)') && save.contains('_ws.setCurrentPath(path)'),
+      '写 WorkspaceManager.currentPath');
+  final es = readLib('engine_service.dart');
+  check(save.contains('_svc.saveWorkspace(path,') && es.contains('cwdOverride = path;'),
+      '保存完成后写 EngineService.cwdOverride');
   check(sync.contains('_enteredPath = target'), '写 SessionManager._enteredPath');
 
   print('== 接线 ②：会话列表入口无需各自改（单点覆盖）==');
@@ -117,9 +124,9 @@ void main() {
 
   print('== 接线 ③：/import 回执判据用**切换前**的值 ==');
   check(sm.contains('curBefore'), 'importSessionFile 记录切换前工作区');
-  final imp = bodyAfter(sm, 'Future<ImportResult> importSessionFile(String srcPath)');
+  final imp = bodyAfter(sm, 'Future<ImportResult> _importSessionFile(String srcPath)');
   check(imp.indexOf('curBefore = await _ws.currentPath()') <
-          imp.indexOf('await switchSession(target)'),
+          imp.indexOf('await _switchSession(target)'),
       'curBefore 在 switchSession 之前读取');
   check(imp.contains('（已同步）'), '回执仍带「（已同步）」标记');
 

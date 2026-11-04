@@ -15,6 +15,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'session_manager.dart';
 import 'widgets.dart';
@@ -47,6 +48,7 @@ class _DirPickerPageState extends State<_DirPickerPage> {
   List<String> _recent = const [];
   bool _loading = true;
   String? _error;
+  bool _recoveryBusy = false;
 
   /// 当前目录下的会话数（面包屑右侧 / 底部说明用）。
   int? _sessionCount;
@@ -187,12 +189,20 @@ class _DirPickerPageState extends State<_DirPickerPage> {
         );
       }),
     );
-    final path = await _ws.importDirectoryViaSaf();
+    String? path;
+    String? failureMessage;
+    try { path = await _ws.importDirectoryViaSaf(); }
+    on PlatformException catch (e) { failureMessage = e.message ?? '导入失败，旧副本状态未确认（UNKNOWN）'; }
+    catch (_) { failureMessage = '导入失败，旧副本状态未确认（UNKNOWN）'; }
     WorkspaceManager.onImportProgress = null;
     ticker?.cancel();
     if (mounted) Navigator.of(context, rootNavigator: true).pop(); // 关进度弹窗
     await progress;
     if (!mounted) return;
+    if (failureMessage != null) {
+      messenger.showSnackBar(SnackBar(content: Text(failureMessage)));
+      return;
+    }
     if (path == null) {
       messenger.showSnackBar(const SnackBar(
           content: Text('已取消导入（或该 ROM 不支持系统目录选择器）')));
@@ -200,6 +210,84 @@ class _DirPickerPageState extends State<_DirPickerPage> {
     }
     // 与「在浏览器里选中目录」同一个出口：调用方接手 enterWorkspace
     Navigator.pop(context, path);
+  }
+
+  /// 在当前目录新建文件夹（设计 D.6：工作区浏览器携带的轻量文件操作）。
+  Future<void> _manageImportRecovery() async {
+    if (_recoveryBusy) return;
+    setState(() => _recoveryBusy = true);
+    try {
+      while (mounted) {
+        final items = await _ws.listImportRecovery();
+        if (!mounted) return;
+        final choice = await showDialog<({Map<String, dynamic>? item, String action})>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('未完成导入'),
+            content: SizedBox(width: 560, child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * .55),
+              child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (items.isEmpty) const Text('没有未完成导入。'),
+                for (final item in items) ListTile(
+                  title: Text('${item['name']}'),
+                  subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(item['kind'] == 'journal' ? '恢复记录：可重试；失败会保留现场（UNKNOWN）'
+                        : item['kind'] == 'old' ? '旧备份：不会自动删除或猜测目标' : '暂存目录：需要确认后清理'),
+                    Wrap(children: [
+                      if (item['kind'] == 'old') TextButton(onPressed: () => Navigator.pop(ctx,
+                        (item: item, action: 'restore')), child: const Text('恢复到指定目录')),
+                      TextButton(onPressed: () => Navigator.pop(ctx, (item: item, action: 'delete')),
+                        child: Text(item['kind'] == 'journal' ? '放弃此导入' : '删除')),
+                    ]),
+                  ]),
+                ),
+              ])),
+            )),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, (item: null, action: 'retry')),
+                child: const Text('重试自动恢复')),
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('关闭')),
+            ],
+          ),
+        );
+        if (choice == null || !mounted) return;
+        if (choice.action == 'retry') {
+          final warnings = await _ws.retryImportRecovery();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:
+            Text(warnings.isEmpty ? '恢复检查完成' : warnings.join('\n'), maxLines: 4, overflow: TextOverflow.ellipsis)));
+          continue;
+        }
+        final item = choice.item!;
+        final target = TextEditingController();
+        final restoring = choice.action == 'restore';
+        final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+          title: Text(restoring ? '恢复旧备份' : '确认删除'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(restoring ? '请填写恢复目标名称；已有目录不会被覆盖。'
+                : item['kind'] == 'journal' ? '将删除此恢复记录及关联的暂存目录、旧备份，不可撤销。'
+                : item['kind'] == 'old' ? '将删除此旧备份，删除后不可恢复。'
+                : '将删除此暂存目录。'),
+            if (restoring) TextField(controller: target, autofocus: true,
+              decoration: const InputDecoration(labelText: '目标目录名称')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(restoring ? '恢复' : '确认删除')),
+          ],
+        ));
+        final name = target.text; target.dispose();
+        if (confirmed != true || !mounted) continue;
+        await _ws.resolveImportRecovery(item, choice.action, target: restoring ? name : null);
+      }
+    } on PlatformException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:
+          Text(error.message ?? '恢复未完成，现场已保留（UNKNOWN）')));
+      }
+    } finally {
+      if (mounted) setState(() => _recoveryBusy = false);
+    }
   }
 
   /// 在当前目录新建文件夹（设计 D.6：工作区浏览器携带的轻量文件操作）。
@@ -378,6 +466,8 @@ class _DirPickerPageState extends State<_DirPickerPage> {
           Text('手机里其他目录需先**一次性拷贝**进来（Android/data/…/files/imported/），'
               '**不与源目录同步**；大目录可能耗时。',
               style: TextStyle(fontSize: 11, color: p.onSurfaceDim, height: 1.5)),
+          TextButton(onPressed: _recoveryBusy ? null : _manageImportRecovery,
+            child: const Text('查看/清理未完成导入')),
         ]),
       );
 

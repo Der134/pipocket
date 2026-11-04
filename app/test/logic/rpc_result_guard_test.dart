@@ -109,13 +109,18 @@ void main() {
   check(guardFn.contains('throw'), '_ensureRpcOk 判定失败时抛异常（可被页面 catch）');
 
   // ── ② switchSession / newSession 必须过成功位校验 ────────────────────
-  final sw = bodyAfter(sm, 'Future<void> switchSession(');
+  final sw = bodyAfter(sm, 'Future<void> _switchSession(');
   check(sw.contains('_ensureRpcOk(r,'), 'switchSession 校验 RPC 回执成功位');
   check(sw.indexOf('_ensureRpcOk(r,') < sw.indexOf('_syncSessionFile()'),
       'switchSession 在同步会话文件**之前**校验（失败不留半截状态）');
 
-  final nw = bodyAfter(sm, 'Future<void> newSession(');
+  final nw = bodyAfter(sm, 'Future<void> _newSession(');
   check(nw.contains('_ensureRpcOk(r,'), 'newSession 同口径校验 RPC 回执成功位');
+  for (final name in ['switchSession', 'newSession', 'forkFrom', 'cloneSession', 'renameCurrent']) {
+    final entry = bodyAfter(sm, 'Future<void> $name(');
+    check(entry.contains('_mutate(') && entry.contains('_$name('),
+        '$name 通过 S 队列调用内部实现，保留成功位校验');
+  }
 
   // ── ③ _continue 的提前返回不能静默 ─────────────────────────────────
   final cont = bodyAfter(sp, 'Future<void> _continue(');
@@ -148,17 +153,17 @@ void main() {
   check(fp.contains("_ensureRpcOk(r, 'get_fork_messages')"),
       'forkPoints 校验成功位（否则失败被显示成「没有可分叉的用户消息」）');
 
-  final ff = bodyAfter(sm, 'Future<void> forkFrom(');
+  final ff = bodyAfter(sm, 'Future<void> _forkFrom(');
   check(ff.contains("_ensureRpcOk(r, 'fork')"), 'forkFrom 校验 fork 成功位');
   check(ff.indexOf("_ensureRpcOk(r, 'fork')") < ff.indexOf('_syncSessionFile()'),
       'forkFrom 在校验通过后才同步会话文件');
 
-  final cl = bodyAfter(sm, 'Future<void> cloneSession(');
+  final cl = bodyAfter(sm, 'Future<void> _cloneSession(');
   check(cl.contains("_ensureRpcOk(r, 'clone')"), 'cloneSession 校验 clone 成功位');
   check(cl.indexOf("_ensureRpcOk(r, 'clone')") < cl.indexOf('_syncSessionFile()'),
       'cloneSession 在校验通过后才同步会话文件');
 
-  final rn = bodyAfter(sm, 'Future<void> renameCurrent(');
+  final rn = bodyAfter(sm, 'Future<void> _renameCurrent(');
   check(rn.contains("_ensureRpcOk(r, 'set_session_name')"),
       'renameCurrent 校验 set_session_name 成功位（空名 pi 回 success:false）');
 

@@ -16,6 +16,8 @@ library;
 
 import 'dart:convert';
 
+import 'safe_paths.dart' show requireFileName;
+
 import 'workspace_paths.dart' show sessionSlug;
 
 /// pi 会话文件的头行（JSONL 第一行）。
@@ -77,6 +79,7 @@ String importTargetPath({
 }) {
   final slug = sessionSlug(cwd);
   final base = sourceName.trim().isEmpty ? 'imported.jsonl' : sourceName.trim();
+  requireFileName(base);
   final lower = base.toLowerCase();
   final stem = lower.endsWith('.jsonl') ? base.substring(0, base.length - 6) : base;
   final ext = lower.endsWith('.jsonl') ? base.substring(base.length - 6) : '.jsonl';

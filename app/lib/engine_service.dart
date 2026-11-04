@@ -20,11 +20,46 @@ import 'context_stats.dart';
 import 'engine_log.dart';
 import 'engine_setup.dart';
 import 'extension_ui.dart';
-import 'notification_permission.dart';
+import 'engine_runtime_deps.dart';
 import 'restart_policy.dart';
 import 'workspace_manager.dart';
 
-enum EngineStatus { stopped, starting, running, crashed }
+enum EngineStatus { stopped, starting, running, stopping, crashed }
+
+class _RunGate {
+  bool active = false, unknown = false, compacting = false;
+  bool queued = false, abortUnconfirmed = false;
+  int eventSeq = 0, activity = 0;
+  final Set<Object> intents = {};
+  final Set<Object> queuedIntents = {}, confirmedIntents = {};
+  final Set<Object> ackedQueuedIntents = {};
+  String? recoveryReason;
+  final Map<int, SettledRecord> settled = {};
+  _AbortWatch? abortWatch;
+}
+
+typedef EngineEventStamp = ({int seq, int generationId, int stopIntent});
+
+class SettledRecord {
+  SettledRecord(this.seq, this.generationId, this.stopIntent, this.activity,
+      Set<Object> candidates, Set<Object> consumers, Set<Object> confirmed, this.queued)
+      : candidates = Set.unmodifiable(candidates), waitingConsumers = {...consumers},
+        confirmed = Set.unmodifiable(confirmed);
+  final int seq, generationId, stopIntent, activity;
+  final Set<Object> candidates, waitingConsumers;
+  final Set<Object> confirmed;
+  final bool queued;
+  Timer? ackTimer;
+}
+
+class _AbortWatch {
+  _AbortWatch(this.generation, this.activity, this.awaitingStart);
+  final EngineGeneration generation;
+  int activity;
+  bool awaitingStart;
+  Timer? total, afterResponse;
+  void cancel() { total?.cancel(); afterResponse?.cancel(); }
+}
 
 class RpcException implements Exception {
   const RpcException(this.message);
@@ -33,11 +68,284 @@ class RpcException implements Exception {
   String toString() => message;
 }
 
-class EngineService {
-  EngineService._();
-  static final EngineService instance = EngineService._();
+/// The frame was rejected before stdin accepted any bytes. Other errors do not
+/// prove that the engine did not execute the request.
+class RpcNotWrittenException extends RpcException {
+  const RpcNotWrittenException(super.message);
+}
 
-  Process? _proc;
+class EngineService {
+  EngineService({this.launcher = const EngineProcessLauncher(),
+    this.startupIo = const EngineStartupIo(), this.platform = const EnginePlatform(),
+    this.marker = const EngineActiveMarker(), this.scheduler = const EngineScheduler()});
+  static final EngineService instance = EngineService();
+  final EngineProcessLauncher launcher;
+  final EngineStartupIo startupIo;
+  final EnginePlatform platform;
+  final EngineActiveMarker marker;
+  final EngineScheduler scheduler;
+
+  EngineGeneration? _current;
+  Process? get _proc => _current?.process;
+  Future<void> _lane = Future<void>.value();
+  Future<void> _effects = Future<void>.value();
+  Future<void> _markerEffects = Future<void>.value();
+  Future<void>? _stopping;
+  final _preparations = <Future<void>>{};
+  final _spawns = <Future<void>>{};
+  final _orphans = <EngineGeneration>{};
+  _StartAttempt? _attempt;
+  Future<Directory>? _resumeSupport;
+  int _stopIntent = 0, _generationSequence = 0;
+  Timer? _restartTimer;
+  final availabilityVersion = ValueNotifier<int>(0);
+  final runBarrierVersion = ValueNotifier<int>(0);
+  final Expando<_RunGate> _runGates = Expando<_RunGate>();
+  final Set<Object> _consumers = {};
+  bool _explicitNoConsumers = true;
+  String? _recoveryFailure;
+  _RunGate _gate(EngineGeneration g) => _runGates[g] ??= _RunGate();
+  bool get hasRunBarrier {
+    if (_recoveryFailure != null) return true;
+    final g = _current;
+    if (g == null) return false;
+    final state = _gate(g);
+    return state.active || state.intents.isNotEmpty || state.unknown || state.compacting ||
+        state.settled.isNotEmpty || state.queued || state.abortWatch != null || state.abortUnconfirmed;
+  }
+  bool get isDraining => _current != null && _gate(_current!).settled.isNotEmpty;
+  bool get abortUnconfirmed => _current != null && _gate(_current!).abortUnconfirmed;
+  bool get runUnknown => _recoveryFailure != null ||
+      (_current != null && (_gate(_current!).unknown || abortUnconfirmed));
+  String? get recoveryReason => _recoveryFailure ??
+      (_current == null ? null : _gate(_current!).recoveryReason);
+  void recordRecoveryFailure(String message) {
+    _recoveryFailure = redactForUi(message);
+    runBarrierVersion.value++;
+  }
+  void failRunConsumer(EngineEventStamp stamp, Object error) {
+    final g = _current;
+    if (g == null || stamp.generationId != g.generationId || stamp.stopIntent != _stopIntent) return;
+    final gate = _gate(g);
+    for (final record in gate.settled.values) { record.ackTimer?.cancel(); }
+    gate.settled.clear();
+    EngineLog.append(g.spec.supportPath, '[consumer failure] ${redactForUi(error)}');
+    _markRunUnknown(g, '事件处理失败：${redactForUi(error)}');
+  }
+  void _markRunUnknown(EngineGeneration g, String reason) {
+    final gate = _gate(g);
+    gate.unknown = true; gate.recoveryReason = reason;
+    _runChanged(g);
+  }
+  void _checkAckedQueue(EngineGeneration g) {
+    final gate = _gate(g);
+    gate.ackedQueuedIntents.removeWhere((id) => !gate.intents.contains(id));
+    if (!gate.queued && gate.ackedQueuedIntents.isNotEmpty) {
+      _markRunUnknown(g, '队列已空，但消息完成状态无法确认，请停止引擎');
+    }
+  }
+  bool get activeRun => _current != null && _gate(_current!).active;
+  bool get compactInFlight => _current != null && _gate(_current!).compacting;
+  void _runChanged(EngineGeneration g) { if (_owns(g)) runBarrierVersion.value++; }
+  ({int? generationId, int stopIntent, Object intent}) beginRunIntent({bool queued = false}) {
+    final g = _current;
+    if (g == null || !isRunning || !_publishes(g)) throw const RpcException('引擎未运行');
+    final id = Object(); _gate(g).intents.add(id);
+    if (queued) _gate(g).queuedIntents.add(id);
+    _runChanged(g);
+    return (generationId: g.generationId, stopIntent: _stopIntent, intent: id);
+  }
+  void finishRunIntent(({int? generationId, int stopIntent, Object intent}) token, {bool unknown = false}) {
+    final g = _current;
+    if (g == null || g.generationId != token.generationId || token.stopIntent != _stopIntent) return;
+    final state = _gate(g);
+    state.intents.remove(token.intent);
+    state.queuedIntents.remove(token.intent); state.confirmedIntents.remove(token.intent);
+    state.ackedQueuedIntents.remove(token.intent);
+    if (unknown) state.unknown = true;
+    _runChanged(g);
+  }
+  void confirmRunIntent(({int? generationId, int stopIntent, Object intent}) token,
+      Object? disposition) {
+    final g = _current;
+    if (g == null || g.generationId != token.generationId || token.stopIntent != _stopIntent) return;
+    if (disposition == 'queued') _gate(g).confirmedIntents.add(token.intent);
+  }
+
+  Object attachConsumer() {
+    final consumer = Object(); _consumers.add(consumer); _explicitNoConsumers = false;
+    return consumer;
+  }
+  void detachConsumer(Object consumer) {
+    if (!_consumers.remove(consumer)) return;
+    _explicitNoConsumers = _consumers.isEmpty;
+    final g = _current;
+    if (g == null) return;
+    for (final record in _gate(g).settled.values.toList()) {
+      record.waitingConsumers.remove(consumer);
+      if (record.waitingConsumers.isEmpty) _completeSettled(g, record);
+    }
+    _runChanged(g);
+  }
+  void ackSettled(int seq, int generationId, int stopIntent, {required Object consumer}) {
+    final g = _current;
+    if (g == null || g.generationId != generationId || stopIntent != _stopIntent) return;
+    final record = _gate(g).settled[seq];
+    if (record == null || !record.waitingConsumers.remove(consumer)) return;
+    if (record.waitingConsumers.isEmpty) _completeSettled(g, record);
+    _runChanged(g);
+  }
+  void _completeSettled(EngineGeneration g, SettledRecord record) {
+    final gate = _gate(g);
+    if (!identical(gate.settled.remove(record.seq), record)) return;
+    record.ackTimer?.cancel();
+    for (final id in record.candidates) {
+      if (gate.queuedIntents.contains(id) &&
+          (gate.queued || record.queued || !record.confirmed.contains(id))) {
+        gate.ackedQueuedIntents.add(id);
+        continue;
+      }
+      gate.intents.remove(id); gate.queuedIntents.remove(id); gate.confirmedIntents.remove(id);
+      gate.ackedQueuedIntents.remove(id);
+    }
+    final watch = gate.abortWatch;
+    if (watch != null && watch.activity == record.activity) {
+      watch.cancel(); gate.abortWatch = null; gate.abortUnconfirmed = false;
+    }
+    _checkAckedQueue(g);
+  }
+  Object beginAbortWatchdog() {
+    final g = _current!;
+    final gate = _gate(g);
+    gate.abortWatch?.cancel();
+    final watch = _AbortWatch(g, gate.activity,
+        !gate.active && gate.settled.isEmpty && gate.intents.isNotEmpty);
+    gate.abortWatch = watch;
+    watch.total = scheduler.timer(const Duration(seconds: 10), () => _abortTimedOut(watch));
+    return watch;
+  }
+  void finishAbortRequest(Object token, {required bool success, bool unknown = false}) {
+    final watch = token as _AbortWatch;
+    final g = watch.generation;
+    final gate = _gate(g);
+    if (!_publishes(g) || !identical(gate.abortWatch, watch)) return;
+    if (success) {
+      watch.afterResponse = scheduler.timer(const Duration(seconds: 3), () => _abortTimedOut(watch));
+    } else {
+      watch.cancel(); gate.abortWatch = null;
+      if (unknown) gate.unknown = true;
+      _runChanged(g);
+    }
+  }
+  void _abortTimedOut(_AbortWatch watch) {
+    final g = watch.generation;
+    if (!_publishes(g) || !identical(_gate(g).abortWatch, watch)) return;
+    watch.cancel(); _gate(g).abortUnconfirmed = true; _gate(g).unknown = true; _runChanged(g);
+  }
+  void _clearRunState(EngineGeneration g) {
+    final gate = _gate(g);
+    gate.abortWatch?.cancel(); gate.abortWatch = null;
+    gate.active = false; gate.unknown = false; gate.compacting = false;
+    gate.queued = false; gate.abortUnconfirmed = false;
+    for (final record in gate.settled.values) { record.ackTimer?.cancel(); }
+    gate.ackedQueuedIntents.clear(); gate.recoveryReason = null;
+    gate.intents.clear(); gate.queuedIntents.clear(); gate.confirmedIntents.clear(); gate.settled.clear();
+    _runChanged(g);
+  }
+  ({int? generationId, int stopIntent}) beginCompact() {
+    final g = _current;
+    if (g == null || !isRunning || hasRunBarrier) throw const RpcException('请先停止生成');
+    _gate(g).compacting = true; _runChanged(g); return sessionToken;
+  }
+  void finishCompact(({int? generationId, int stopIntent}) token, {bool unknown = false}) {
+    final g = _current;
+    if (g == null || g.generationId != token.generationId || token.stopIntent != _stopIntent) return;
+    if (unknown) {
+      _gate(g).unknown = true;
+    } else {
+      _gate(g).compacting = false;
+    }
+    _runChanged(g);
+  }
+  final cleanupError = ValueNotifier<String?>(null);
+  final foregroundError = ValueNotifier<String?>(null);
+  final markerError = ValueNotifier<String?>(null);
+  bool get isBusy => status.value == EngineStatus.starting ||
+      status.value == EngineStatus.stopping || _stopping != null;
+  bool get canStart => !isBusy && !isRunning && _preparations.isEmpty &&
+      _spawns.isEmpty && _orphans.isEmpty;
+  LaunchSpec? get currentLaunchSpec => _current?.spec;
+  int _sessionCancellationEpoch = 0;
+  int get sessionCancellationEpoch => _sessionCancellationEpoch;
+  ({int? generationId, int stopIntent}) get sessionToken =>
+      (generationId: _current?.generationId, stopIntent: _stopIntent);
+
+  // S may await L; L never calls back into the session lane.
+  Future<void> waitForLifecycle(int stopIntent) => _enqueue(() async {
+    if (stopIntent != _stopIntent || status.value == EngineStatus.stopping) {
+      throw const RpcException('会话操作已被停止或重启取消');
+    }
+  });
+
+  Future<void>? _workspaceSave;
+  Future<void> saveWorkspace(String path, Future<void> Function() persist) {
+    if (_workspaceSave != null) {
+      return Future.error(const RpcException('工作区保存尚未完成'));
+    }
+    final work = Future<void>.sync(persist).then((_) { cwdOverride = path; });
+    _workspaceSave = work;
+    work.then<void>((_) { if (identical(_workspaceSave, work)) _workspaceSave = null; },
+        onError: (Object _, StackTrace _) {
+          if (identical(_workspaceSave, work)) _workspaceSave = null;
+        });
+    return _bounded(work, const Duration(seconds: 1));
+  }
+
+  Future<T> _enqueue<T>(Future<T> Function() action) {
+    final result = _lane.then((_) => action());
+    _lane = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
+  }
+
+  bool _owns(EngineGeneration g) => identical(_current, g);
+  bool _publishes(EngineGeneration g) => _owns(g) && g.spec.stopIntent == _stopIntent;
+
+  Future<T> _bounded<T>(Future<T> work, Duration duration) {
+    final result = Completer<T>();
+    final timer = scheduler.timer(duration.isNegative ? Duration.zero : duration, () {
+      if (!result.isCompleted) result.completeError(const RpcException('清理未完成：等待超时'));
+    });
+    work.then((value) {
+      if (!result.isCompleted) result.complete(value);
+      timer.cancel();
+    }, onError: (Object error, StackTrace stack) {
+      if (!result.isCompleted) result.completeError(error, stack);
+      timer.cancel();
+    });
+    return result.future;
+  }
+
+  Duration _remaining(DateTime deadline) => deadline.difference(scheduler.now());
+
+  Future<T> _prepare<T>(_StartAttempt attempt, Future<T> work) async {
+    attempt.check(_stopIntent);
+    late final Future<void> tracked;
+    tracked = work.then<void>((_) {}, onError: (Object _, StackTrace _) {})
+        .whenComplete(() { _preparations.remove(tracked); availabilityVersion.value++; });
+    _preparations.add(tracked);
+    final value = await Future.any<T>([work,
+      attempt.cancelled.future.then<T>((_) => throw const RpcException('启动已取消'))]);
+    attempt.check(_stopIntent);
+    return value;
+  }
+
+  Future<void> _effect(Future<void> Function() action, {bool markerOnly = false}) {
+    final result = (markerOnly ? _markerEffects : _effects).then((_) => action());
+    final settled = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    if (markerOnly) { _markerEffects = settled; } else { _effects = settled; }
+    return result;
+  }
+
   String? _nodeBin, _cliPath, _home, _libs, _cwd, _supportPath;
   // ISSUE-031：崩溃自愈状态。
   // _userStopped：用户主动停止 → 退出回调不再自动重启；
@@ -45,6 +353,28 @@ class EngineService {
   // 注意 _restartAttempts 只在用户显式 start()/stop() 时归零——
   // 如果在自动重启成功时归零，"启动成功→立刻又崩"会无限循环烧电。
   bool _userStopped = false;
+  bool appForeground = true;
+  bool pendingForegroundResume = false;
+  String? _foregroundResumeCwd;
+
+  void _deferForegroundResume(String? cwd) {
+    _restartTimer?.cancel();
+    pendingForegroundResume = true;
+    _foregroundResumeCwd = cwd;
+    status.value = EngineStatus.crashed;
+    lastError.value = '后台中断，回到应用后恢复';
+  }
+
+  Future<void> setAppForeground(bool foreground) async {
+    appForeground = foreground;
+    if (!foreground) {
+      if (!_userStopped && status.value == EngineStatus.crashed) {
+        _deferForegroundResume(_foregroundResumeCwd ?? _cwd);
+      }
+      return;
+    }
+    if (pendingForegroundResume && !_userStopped) await autoResumeIfNeeded();
+  }
   int _restartAttempts = 0;
 
   /// 工作目录覆盖（ISSUE-029）：由 WorkspaceManager 在启动前写入。
@@ -54,7 +384,6 @@ class EngineService {
   /// 让本类只暴露一个可写字段，依赖方向保持单向。
   String? cwdOverride;
   int _seq = 0;
-  final _pending = <String, Completer<dynamic>>{};
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   final stdoutBuf = StringBuffer(); // 非 JSON 行保底（报错可见）
 
@@ -73,17 +402,18 @@ class EngineService {
   /// 拉取并缓存 pi 侧命令表（extension/prompt/skill 三类来源）。失败静默：
   /// 引擎未跑/超时不该把 UI 打挂，保持旧缓存即可。
   Future<void> refreshCommands() async {
+    final g = _current;
+    if (g == null || !_publishes(g) || !g.acceptingRpc) return;
     try {
-      final r = await rpc({'type': 'get_commands'}, timeout: const Duration(seconds: 10));
+      final r = await _rpc(g, {'type': 'get_commands'}, const Duration(seconds: 10));
+      if (!_publishes(g) || !g.acceptingRpc) return;
       piCommands = ((r['data'] as Map?)?['commands'] as List?)
-              ?.map((e) => Map<String, dynamic>.from(e as Map))
-              .toList() ??
-          const [];
+          ?.map((e) => Map<String, dynamic>.from(e as Map)).toList() ?? const [];
       commandsVersion.value++;
     } catch (_) {}
   }
 
-  bool get isRunning => status.value == EngineStatus.running;
+  bool get isRunning => status.value == EngineStatus.running && (_current?.acceptingRpc ?? false);
   Stream<Map<String, dynamic>> get events => _events.stream;
 
   /// ISSUE-022：资产是否已安装（引擎页据此决定「启动引擎」是否可点）。
@@ -142,32 +472,36 @@ class EngineService {
   /// （2026-09-23 O3 实测切后台 26 秒），Dart 侧任何内存状态都不复存在。
   static const _activeMarker = 'engine_active';
 
-  /// 写/删恢复标记。失败静默——标记只是恢复优化，不能反过来阻塞引擎启停。
-  Future<void> _setActiveMarker(bool active) async {
-    try {
-      final sp = _supportPath ?? (await EngineSetup.supportDir()).path;
-      final f = File('$sp/$_activeMarker');
-      if (active) {
-        await f.writeAsString('${DateTime.now().toIso8601String()}\n', flush: true);
-      } else if (f.existsSync()) {
-        await f.delete();
-      }
-    } catch (_) {}
-  }
-
   /// ISSUE-050：App 启动时调用——上次引擎在运行中被系统杀进程 → 自动恢复。
   /// 返回是否真的发起了恢复；资产未装/无标记/已在运行都返回 false。
   Future<bool> autoResumeIfNeeded() async {
+    final intent = _stopIntent;
+    Future<Directory>? lookup;
+    var supportKnown = false;
     try {
-      final support = await EngineSetup.supportDir();
+      lookup = startupIo.supportDir();
+      _resumeSupport = lookup;
+      final support = await lookup;
+      supportKnown = true;
+      if (intent != _stopIntent || _userStopped) return false;
       final marker = File('${support.path}/$_activeMarker');
       if (!marker.existsSync()) return false;
-      if (isRunning || status.value == EngineStatus.starting) return false;
+      if (!canStart) return false;
+      if (!appForeground) {
+        _deferForegroundResume(_foregroundResumeCwd ?? _cwd);
+        return false;
+      }
       await start(userInitiated: false);
       return true;
-    } catch (_) {
-      // 自动恢复失败不弹错：引擎页会显示 lastError，用户可手动启动。
+    } catch (error) {
+      if (intent == _stopIntent) {
+        pendingForegroundResume = false;
+        if (!supportKnown) markerError.value = '恢复标记路径未知：support 查询失败';
+        lastError.value = '自动恢复失败，请手动启动：$error';
+      }
       return false;
+    } finally {
+      if (identical(_resumeSupport, lookup)) _resumeSupport = null;
     }
   }
 
@@ -266,162 +600,246 @@ fi
   ///
   /// [userInitiated]：用户点按钮 → true（重置崩溃重启计数）；
   /// 崩溃自愈调用 → false（保留计数，防止 crash loop 无限烧电）。
-  Future<void> start({bool userInitiated = true}) async {
-    if (isRunning || status.value == EngineStatus.starting) return;
+  Future<void> start({bool userInitiated = true}) {
+    final intent = _stopIntent;
+    final cwd = !userInitiated && pendingForegroundResume
+        ? _foregroundResumeCwd : cwdOverride;
+    final saving = _workspaceSave;
+    return _enqueue(() async {
+      if (saving != null) await _bounded(saving, const Duration(seconds: 1));
+      await _startInternal(intent, saving == null ? cwd : cwdOverride, userInitiated);
+    });
+  }
+
+  Future<void> _startInternal(int intent, String? cwd, bool userInitiated) async {
+    final saving = _workspaceSave;
+    if (saving != null) {
+      await _bounded(saving, const Duration(seconds: 1));
+    }
+    if (intent != _stopIntent) throw const RpcException('启动已取消');
+    if (isRunning) return;
+    if (!userInitiated && !appForeground) {
+      _deferForegroundResume(cwd);
+      return;
+    }
+    if (status.value == EngineStatus.stopping || _preparations.isNotEmpty ||
+        _spawns.isNotEmpty || _orphans.isNotEmpty) {
+      throw const RpcException('清理未完成，请等待或显式强制复位');
+    }
+    final attempt = _StartAttempt(intent);
+    _attempt = attempt;
     if (userInitiated) {
       _userStopped = false;
       _restartAttempts = 0;
       autoRestartCount.value = 0;
+      _restartTimer?.cancel();
     }
     status.value = EngineStatus.starting;
     lastError.value = null;
+    cleanupError.value = null;
     try {
-      final support = await EngineSetup.supportDir();
-      _home = '${support.path}/pihome';
-      _libs = '${support.path}/node_libs';
-      // ISSUE-029：工作目录优先用用户选的工作区；没设过就退回私有目录。
-      // pi 在哪个目录启动，哪个目录就是「项目」—— 会话按 cwd 分组存储、
-      // 工具的相对路径基准也是它。
-      _cwd = cwdOverride ?? support.path;
-      _supportPath = support.path;
-      // ISSUE-034：引擎日志落盘（私有目录 logs/，按天滚动）。
-      // 排查"某供应商不能用"不再必须连 adb。
-      EngineLog.startSection(support.path, cwd: _cwd);
-      // 工作目录必须存在：不存在就直接给可读错误。
-      // 不这么做的话 `Process.start(workingDirectory: 不存在)` 抛出来的
-      // FileSystemException 文案跟"目录不存在"毫无关系（ISSUE-023 踩过一次）。
-      if (!Directory(_cwd!).existsSync()) {
-        throw RpcException('工作目录不存在：$_cwd（请到「引擎」页重新选择）');
+      attempt.check(_stopIntent);
+      final support = await _prepare(attempt, startupIo.supportDir());
+      attempt.supportPath = support.path;
+      final home = '${support.path}/pihome';
+      final libs = '${support.path}/node_libs';
+      final spawnCwd = cwd ?? support.path;
+      if (!Directory(spawnCwd).existsSync()) {
+        throw RpcException('工作目录不存在：$spawnCwd（请到「引擎」页重新选择）');
       }
-      final nativeDir = await _nativeLibDir();
+      final nativeDir = await _prepare(attempt, _nativeLibDir());
       final nodeBin = File('$nativeDir/libnode.so');
-      _cliPath = (await EngineSetup.piCli()).path;
-      if (!nodeBin.existsSync() || !File(_cliPath!).existsSync()) {
-        // ISSUE-022：这句文案要能被用户直接执行，不能只说"请先安装"。
+      final cliPath = (await _prepare(attempt, startupIo.piCli())).path;
+      if (!nodeBin.existsSync() || !File(cliPath).existsSync()) {
         throw const RpcException('引擎资产尚未安装：请先点下方「安装引擎资产」，完成后本按钮即可启动');
       }
-      _nodeBin = nodeBin.path;
-      Directory(_home!).createSync(recursive: true);
-      await EngineSetup.ensureLibs(); // bash 链新增库也在此补齐（幂等）
-      await _ensureShellPath(nativeDir);
-      // 后台/异步子代理：PATH 里要有名为 node 的可执行体（符号链接 → nativeLibraryDir/libnode.so）。
+      Directory(home).createSync(recursive: true);
+      await _prepare(attempt, startupIo.ensureLibs());
+      await _prepare(attempt, _ensureShellPath(nativeDir, home));
       final nodeShimDir = _ensureNodeShim(support.path, nativeDir);
-      // ISSUE-097（2026-10-10 B14 取证发现）：`npm` 目录**丢失不会自愈** ——
-      // `extractNpm()` 只在「安装引擎资产」时被调，而 `extractPi()` 只由用户点按钮触发
-      // ⇒ 已 marker 命中的机子上，被清掉/丢掉的 `<support>/npm` 永远不回来：
-      // 引擎照常启动、`npm:` 装包能力静默消失、UI 也无提示。
-      // 这里在启动前补一次**幂等**调用：入口存在时它只做一次 existsSync（廉价），缺失才解压。
-      try {
-        await EngineSetup.extractNpm();
-      } catch (_) {}
-      await _injectNpmCommand(nativeDir); // O8：与 shellPath 同一时机（引擎启动前）
+      try { await _prepare(attempt, startupIo.extractNpm()); }
+      catch (_) { attempt.check(_stopIntent); }
+      await _prepare(attempt, _injectNpmCommand(nativeDir, home));
       final bashEnv = _writeBashEnv(support.path);
-      // ISSUE-013：App 侧引擎启动参数（设置页「启动参数」类，重启引擎生效）
-      final extra = await _readEngineArgs(support.path);
-      // ISSUE-061 Phase-4：诊断帧开关（默认关）。读不到/写错 → 关，行为与改动前一致。
-      _diagFrames = extra['diagCompactFrames'] == true;
-      _diagSentAt.clear();
-      _diagSentType.clear();
+      final extra = await _prepare(attempt, _readEngineArgs(support.path));
       final extraArgs = <String>[
         ...?((extra['args'] as List?)?.map((e) => e.toString())),
         for (final e in ((extra['namedArgs'] as Map?) ?? const {}).entries)
           ...[e.key.toString(), e.value.toString()],
-        // ISSUE-056（D12）：设置页登记的显式扩展文件（与 namedArgs 同理原样拼接）。
         for (final e in ((extra['extensions'] as List?) ?? const [])
             .map((e) => e.toString()))
           if (e.trim().isNotEmpty) ...['--extension', e.trim()],
       ];
-      // ISSUE-056 根因修复：引擎页「信任该项目」此前是纯 UI 摆设（phase-57 实测：
-      // 无 --approve 时项目级 .pi/extensions 根本不加载，本地对照实验证实）。
-      // 语义：args 显式带 --no-approve = 用户关掉；没表态 = 默认信任（与 UI 承诺一致）。
       if (!extraArgs.contains('--no-approve') && !extraArgs.contains('--approve')) {
         extraArgs.insert(0, '--approve');
       }
-      final extraEnv = {
-        for (final e in ((extra['env'] as Map?) ?? const {}).entries)
-          e.key.toString(): e.value.toString(),
-      };
-      _proc = await Process.start(
-        _nodeBin!,
-        [_cliPath!, ...extraArgs, '--mode', 'rpc'],
-        workingDirectory: _cwd,
-        environment: {
-          ...Platform.environment,
-          'LD_LIBRARY_PATH': _libs!,
-          'OPENSSL_CONF': '/dev/null',
-          'HOME': support.path,
-          'PI_CODING_AGENT_DIR': _home!,
-          // ISSUE-049 / D5：bash 工具里 `node: command not found` → 依赖 node 的
-          // skill 工具链只能走 LLM fallback。见 _writeBashEnv 的说明。
-          'BASH_ENV': bashEnv,
-          'PIPOCKET_NODE_BIN': _nodeBin!,
-          // 后台/异步子代理（pi-subagents async）：spawn('node') 走 PATH ⇒ 必须把垫片目录放最前。
+      final spec = LaunchSpec(spawnCwd: spawnCwd, supportPath: support.path,
+        home: home, libs: libs, nodeBin: nodeBin.path, cliPath: cliPath,
+        engineArgs: [...extraArgs, '--mode', 'rpc'], stopIntent: intent,
+        generationId: ++_generationSequence, env: {
+          ...Platform.environment, 'LD_LIBRARY_PATH': libs, 'OPENSSL_CONF': '/dev/null',
+          'HOME': support.path, 'PI_CODING_AGENT_DIR': home, 'BASH_ENV': bashEnv,
+          'PIPOCKET_NODE_BIN': nodeBin.path,
           'PATH': '$nodeShimDir:${Platform.environment['PATH'] ?? ''}',
-          ...extraEnv,
-        },
-      );
-      status.value = EngineStatus.running;
-      // ISSUE-056（D14）：加载可见性 —— 启动成功即拉一次 pi 命令表，
-      // 静默失败不再是黑盒（扩展没加载在引擎页直接可见）。
-      unawaited(refreshCommands());
-      // ISSUE-050：引擎已真实运行 → 写恢复标记（进程被杀后重开 App 自动恢复）
-      await _setActiveMarker(true);
-
-      // 拉起前台 Service（HyperOS 保活）
-      try {
-        await _fgChannel.invokeMethod<bool>('startForeground');
-      } catch (e) {
-        // 前台 Service 启动失败不阻塞引擎（降级为无保活模式）
-        debugPrint('⚠ 前台 Service 启动失败（降级）: $e');
+          for (final e in ((extra['env'] as Map?) ?? const {}).entries)
+            e.key.toString(): e.value.toString(),
+        });
+      attempt.check(_stopIntent);
+      if (!userInitiated && !appForeground) {
+        _deferForegroundResume(cwd);
+        return;
       }
-      // Play FGS 合规：Android 13+ 请求通知权限，让常驻通知真实可见。
-      unawaited(ensureNotificationPermission());
-
-      _proc!.stdout
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .transform(const LineSplitter())
-          .listen(_onLine, onDone: () {}, cancelOnError: false);
-      _proc!.stderr
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .transform(const LineSplitter())
-          .listen((l) {
-        stdoutBuf.writeln('[stderr] $l');
-        final sp = _supportPath;
-        if (sp != null) EngineLog.append(sp, '[stderr] $l');
+      final spawn = launcher.start(spec.nodeBin, [spec.cliPath, ...spec.engineArgs],
+          workingDirectory: spec.spawnCwd, environment: spec.env).then((process) {
+        final g = EngineGeneration(spec, process, diagFrames: extra['diagCompactFrames'] == true);
+        _bind(g);
+        if (intent != _stopIntent || attempt.cancelled.isCompleted) {
+          _orphans.add(g);
+          g.process.kill(ProcessSignal.sigkill);
+          // Keep ownership until confirmed cleanup, even if the caller stopped waiting.
+          unawaited(_cleanup(g, scheduler.now().add(const Duration(seconds: 3)), force: true)
+              .then<void>((_) { _orphans.remove(g); availabilityVersion.value++; }, onError: (Object _) {}));
+          throw const RpcException('启动已取消');
+        }
+        return g;
       });
-      _proc!.exitCode.then((code) {
-        final wasRunning = status.value == EngineStatus.running;
-        if (wasRunning) {
+      late final Future<void> tracked;
+      tracked = spawn.then<void>((_) {}, onError: (Object _, StackTrace _) {})
+          .whenComplete(() { _spawns.remove(tracked); availabilityVersion.value++; });
+      _spawns.add(tracked);
+      final g = await Future.any<EngineGeneration>([spawn,
+        attempt.cancelled.future.then<EngineGeneration>((_) => throw const RpcException('启动已取消'))]);
+      attempt.check(_stopIntent);
+      if (g.exitSeen) {
+        _orphans.add(g);
+        await _cleanup(g, scheduler.now().add(const Duration(seconds: 3)));
+        _orphans.remove(g);
+        throw RpcException('引擎在发布前已退出（code=${g.exitCode}）');
+      }
+      if (!userInitiated && !appForeground) {
+        _orphans.add(g);
+        await _cleanup(g, scheduler.now().add(const Duration(seconds: 3)));
+        _orphans.remove(g);
+        if (intent == _stopIntent) _deferForegroundResume(spec.spawnCwd);
+        return;
+      }
+      final previous = _current;
+      if (previous != null) _failPending(previous, const RpcException('引擎代际已切换'));
+      _current = g;
+      _home = spec.home; _libs = spec.libs; _cwd = spec.spawnCwd;
+      _supportPath = spec.supportPath; _nodeBin = spec.nodeBin; _cliPath = spec.cliPath;
+      EngineLog.startSection(_supportPath!, cwd: _cwd);
+      stdoutBuf.writeln('[generation ${g.generationId}]');
+      piCommands = const []; commandsVersion.value++;
+      foregroundError.value = null; markerError.value = null;
+      attempt.check(_stopIntent);
+      g.acceptingRpc = true;
+      status.value = EngineStatus.running;
+      await _observeStartEffect(attempt, g, () async {
+        if (!userInitiated && !appForeground) throw const RpcException('应用已退后台');
+        await platform.startForeground();
+      }, foregroundError, '保活不可用');
+      if (!_publishes(g)) return;
+      if (!userInitiated && foregroundError.value != null) {
+        final reason = foregroundError.value!;
+        pendingForegroundResume = false;
+        _userStopped = true;
+        _restartTimer?.cancel();
+        await _stopInternal(intent, spec.supportPath, scheduler.now().add(const Duration(seconds: 3)));
+        if (intent == _stopIntent) {
           status.value = EngineStatus.crashed;
-          lastError.value = 'pi 进程退出（code=$code）';
+          lastError.value = '自动恢复失败，请手动启动：$reason';
         }
-        final sp = _supportPath;
-        if (sp != null) {
-          EngineLog.endSection(sp, wasRunning ? '异常退出 code=$code' : '已停止 code=$code');
-        }
-        for (final c in _pending.values) {
-          if (!c.isCompleted) {
-            c.completeError(const RpcException('引擎已退出'));
-          }
-        }
-        _pending.clear();
-        _diagSentAt.clear();
-      _diagSentType.clear();
-        // ISSUE-030：引擎已不在，通知必须同步消失——前台 Service 与引擎之间
-        // 没有天然耦合（Service 侧从不校验引擎死活），Dart 是唯一知情人。
-        // 不做的话就是"引擎死了、通知栏还在说运行中"的幻觉状态（ISSUE-027）。
-        _fgChannel.invokeMethod<bool>('stopForeground').catchError((_) => false);
-        // ISSUE-031：非用户主动停止 → 指数退避自动重启（1s/2s/4s，上限 3 次）。
-        // 流式中崩溃不保护现场（进程已死无从保护），重启后聊天页经既有
-        // status 监听自行全量刷新。
-        if (wasRunning && !_userStopped) {
-          _scheduleAutoRestart();
-        }
-      });
+        throw RpcException(reason);
+      }
+      pendingForegroundResume = false;
+      if (g.exitSeen) { await _finishExit(g); return; }
+      await _observeStartEffect(attempt, g, () => marker.set(spec.supportPath, true), markerError, '标记保存失败', markerOnly: true);
+      if (!_publishes(g)) return;
+      if (g.exitSeen) { await _finishExit(g); return; }
+      unawaited(platform.notificationPermission().catchError((Object _) {}));
+      unawaited(refreshCommands());
     } catch (e) {
-      status.value = EngineStatus.crashed;
-      lastError.value = e.toString();
+      if (intent == _stopIntent && !attempt.cancelled.isCompleted && status.value == EngineStatus.starting) {
+        status.value = EngineStatus.crashed;
+        lastError.value = e.toString();
+      }
       rethrow;
+    } finally {
+      if (identical(_attempt, attempt)) _attempt = null;
+    }
+  }
+
+  Future<void> _observeStartEffect(_StartAttempt attempt, EngineGeneration g,
+      Future<void> Function() action, ValueNotifier<String?> warning, String label, {bool markerOnly = false}) async {
+    if (!_publishes(g) || g.exitSeen) return;
+    final work = _effect(() async {
+      if (_publishes(g) && !g.exitSeen) await action();
+    }, markerOnly: markerOnly);
+    try {
+      await Future.any<void>([_bounded(work, const Duration(seconds: 1)),
+        attempt.cancelled.future.then<void>((_) => throw const RpcException('启动已取消'))]);
+    } catch (e) {
+      if (_publishes(g)) warning.value = '$label：$e';
+    }
+  }
+
+  void _bind(EngineGeneration g) {
+    // Observe asynchronous write failures immediately; close still reports them
+    // to generation cleanup, where the confirmed exit determines their meaning.
+    unawaited(g.process.stdin.done.then<void>((_) {}, onError: (Object _, StackTrace _) {
+      if (_owns(g) && !g.exitSeen) {
+        _gate(g).unknown = true; _runChanged(g);
+      }
+    }));
+    g.stdoutSubscription = g.process.stdout
+        .transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter())
+        .listen((line) => _onLine(g, line), onDone: () {
+          if (!g.stdoutDone.isCompleted) g.stdoutDone.complete();
+        }, onError: (Object e) {
+          if (_publishes(g)) lastError.value = 'stdout: $e';
+        });
+    g.stderrSubscription = g.process.stderr
+        .transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter())
+        .listen((line) {
+          if (!_publishes(g)) return;
+          stdoutBuf.writeln('[stderr] $line');
+          EngineLog.append(g.spec.supportPath, '[stderr] $line');
+        }, onDone: () {
+          if (!g.stderrDone.isCompleted) g.stderrDone.complete();
+        }, onError: (Object e) {
+          if (_publishes(g)) lastError.value = 'stderr: $e';
+        });
+    g.process.exitCode.then((code) {
+      g.exitSeen = true; g.exitCode = code; g.acceptingRpc = false;
+      _clearRunState(g);
+      if (!g.exited.isCompleted) g.exited.complete();
+      if (!_publishes(g)) return;
+      status.value = EngineStatus.stopping;
+      scheduleMicrotask(() {
+        unawaited(_enqueue(() => _finishExit(g)).catchError((Object _) {}));
+      });
+    }, onError: (Object e) {
+      if (_publishes(g)) { cleanupError.value = '无法确认退出：$e'; status.value = EngineStatus.stopping; }
+    });
+  }
+
+  Future<void> _finishExit(EngineGeneration g) async {
+    if (!_publishes(g)) return;
+    try {
+      await _cleanup(g, scheduler.now().add(const Duration(seconds: 3)));
+      await _bounded(_effect(() => platform.stopForeground()), const Duration(seconds: 1));
+      if (!_publishes(g)) return;
+      EngineLog.endSection(g.spec.supportPath, '异常退出 code=${g.exitCode}');
+      lastError.value = 'pi 进程退出（code=${g.exitCode}）';
+      _current = null;
+      status.value = EngineStatus.crashed;
+      if (!_userStopped) _scheduleAutoRestart(g);
+    } catch (e) {
+      if (_publishes(g)) {
+        _failPending(g, const RpcException('引擎清理未完成'));
+        cleanupError.value = '$e'; status.value = EngineStatus.stopping;
+      }
     }
   }
 
@@ -429,30 +847,35 @@ fi
   /// 计数不因重启成功而归零（否则"启动成功→立刻又崩"会无限循环），
   /// 只在用户显式 start/stop 时归零。
   /// 决策逻辑抽在 RestartPolicy（ISSUE-041，可被纯 dart 测试断言）。
-  void _scheduleAutoRestart() {
-    // ISSUE-056：进程已死，未答请求写不出去了——清表防止宿主给死进程弹对话框。
+  bool _restartEligible(EngineGeneration g) => g.spec.stopIntent == _stopIntent &&
+      g.generationId == _generationSequence && (_current == null || _owns(g));
+
+  void _scheduleAutoRestart(EngineGeneration g) {
+    if (!_restartEligible(g) || _userStopped) return;
+    if (!appForeground) { _deferForegroundResume(g.spec.spawnCwd); return; }
     extUi.cancelAll();
     _restartAttempts++;
     autoRestartCount.value = _restartAttempts;
     final delay = RestartPolicy.nextRestartDelay(
         wasRunning: true, userStopped: _userStopped, attemptsSoFar: _restartAttempts);
     if (delay == null) {
-      lastError.value =
-          'pi 连续崩溃，已自动重试 3 次仍未恢复。请到「引擎」页查看错误详情，或手动再启动一次。';
-      // ISSUE-050：自愈放弃 → 清恢复标记，避免下次打开 App 又自动拉起一个必崩的引擎。
-      _setActiveMarker(false);
+      lastError.value = 'pi 连续崩溃，已自动重试 3 次仍未恢复。请手动启动。';
+      unawaited(_effect(() async {
+        if (_restartEligible(g)) await marker.set(g.spec.supportPath, false);
+      }, markerOnly: true).catchError((Object e) { if (_restartEligible(g)) markerError.value = '$e'; }));
       return;
     }
-    Future<void>.delayed(delay, () {
-      // 等待期间用户可能已手动停止——尊重用户意愿，不再拉起。
-      if (_userStopped) return;
-      start(userInitiated: false).catchError((Object e) {
-        // 重启失败也计入次数，下一轮退避更久；start 内部已置 crashed + lastError。
-        final d = RestartPolicy.nextRestartDelay(
-            wasRunning: true, userStopped: _userStopped, attemptsSoFar: _restartAttempts);
-        if (d != null) {
-          _scheduleAutoRestart();
-        }
+    _restartTimer?.cancel();
+    _restartTimer = scheduler.timer(delay, () {
+      scheduleMicrotask(() {
+        if (!_restartEligible(g) || _userStopped) return;
+        if (!appForeground) { _deferForegroundResume(g.spec.spawnCwd); return; }
+        unawaited(_enqueue(() async {
+          if (!_restartEligible(g) || _userStopped) return;
+          await _startInternal(g.spec.stopIntent, g.spec.spawnCwd, false);
+        }).catchError((Object _) {
+          if (_restartEligible(g) && !_userStopped) _scheduleAutoRestart(g);
+        }));
       });
     });
   }
@@ -480,8 +903,7 @@ fi
   }
 
   Future<String> _nativeLibDir() async {
-    const channel = MethodChannel('pipocket/native');
-    return await channel.invokeMethod<String>('nativeLibraryDir') ?? '';
+    return platform.nativeLibraryDir();
   }
 
   /// 读 App 侧引擎启动参数（SettingsManager 写入的 engine_args.json）。
@@ -505,7 +927,6 @@ fi
   // 完全退化成改动前的行为。
 
   /// 诊断开关（start() 时从 engine_args.json 读，重启引擎生效）。
-  bool _diagFrames = false;
 
   /// 落哪些**出**帧：compact 是主角；abort 一起落是因为 phase-84 的
   /// 「3 次 compact 在 3–5s 内被客户端中止」同样只剩日志空白、无法区分
@@ -514,7 +935,7 @@ fi
 
   /// B16（2026-10-10，方案 A，用户「把平板继续做完」）：把诊断面扩到**对话级失败**。
   ///
-  /// 原状：只有 compact/abort 两类请求会进 `_diagSentAt` ⇒ 对话级失败（`prompt` 失败、
+  /// 原状：只有 compact/abort 两类请求会进 `diagSentAt` ⇒ 对话级失败（`prompt` 失败、
   /// `message_end(stopReason=error)`）在诊断包里**没有任何帧**，事后无法区分
   /// 「请求没发出 / 发出没答 / 答了是失败」。
   ///
@@ -527,15 +948,13 @@ fi
 
   /// 诊断开启时：请求 id → 发出时刻（响应帧据此算 elapsedMs，即"时间差"）。
   /// 只在诊断开启时写入；引擎退出时随 _pending 一起清空。
-  final _diagSentAt = <String, DateTime>{};
 
   /// B16：请求 id → 命令类型（判断成功响应要不要落行：compact/abort 落，prompt 只在失败时落）。
-  final _diagSentType = <String, String>{};
 
   /// 诊断帧落盘（走既有引擎日志 + 既有脱敏）。永不抛异常。
-  void _diagFrame(String dir, String type, {String? frame, int? elapsedMs}) {
-    final sp = _supportPath;
-    if (sp == null) return;
+  void _diagFrame(String dir, String type, {required EngineGeneration generation, String? frame, int? elapsedMs}) {
+    if (!_publishes(generation)) return;
+    final sp = generation.spec.supportPath;
     EngineLog.append(
         sp,
         EngineLog.diagFrameLine(
@@ -549,8 +968,8 @@ fi
   /// ISSUE-021：把内置 bash（jniLibs 的 libbash.so）写进 settings.json 的 shellPath。
   /// 安装路径含随构建变化的哈希段（~~hash==），因此**每次启动都刷新**为当前路径；
   /// 若用户显式配置了非 libbash 的自定义 shell 则尊重之。
-  Future<void> _ensureShellPath(String nativeDir) async {
-    final f = File('$_home/settings.json');
+  Future<void> _ensureShellPath(String nativeDir, String home) async {
+    final f = File('$home/settings.json');
     Map<String, dynamic> conf = {};
     if (f.existsSync()) {
       try {
@@ -574,9 +993,9 @@ fi
   /// 刷新策略与 [_ensureShellPath] 一致：用户显式配过别的 npmCommand 就尊重之；
   /// npm 资产没装（入口不存在）时**不注入**——不能把 pi 引到一个不存在的路径上，
   /// 那只会把 ENOENT 从 "npm" 换成另一个更难读的 ENOENT。
-  Future<void> _injectNpmCommand(String nativeDir) async {
-    final cli = (await EngineSetup.npmCli()).path;
-    final f = File('$_home/settings.json');
+  Future<void> _injectNpmCommand(String nativeDir, String home) async {
+    final cli = (await startupIo.npmCli()).path;
+    final f = File('$home/settings.json');
     Map<String, dynamic> conf = {};
     if (f.existsSync()) {
       try {
@@ -605,7 +1024,11 @@ fi
   }
 
   /// 严格按 \n 切帧、剥行尾 \r（rpc.md framing 要求）
-  void _onLine(String raw) {
+  void _onLine(EngineGeneration g, String raw) {
+    if (!_owns(g)) return;
+    final diagFrames = g.diagFrames && _publishes(g);
+    final diagSentAt = g.diagSentAt;
+    final diagSentType = g.diagSentType;
     var line = raw;
     if (line.endsWith('\r')) line = line.substring(0, line.length - 1);
     if (line.isEmpty) return;
@@ -613,6 +1036,7 @@ fi
     try {
       obj = jsonDecode(line) as Map<String, dynamic>;
     } catch (_) {
+      if (!_publishes(g)) return;
       stdoutBuf.writeln(line);
       // ISSUE-034：非 JSON 行落盘 —— 引擎的报错/警告都在这里。
       // JSON 帧不落盘：体积大且内容已在会话文件里，落了只是噪音。
@@ -620,28 +1044,65 @@ fi
       if (sp != null) EngineLog.append(sp, line);
       return;
     }
+    if (_publishes(g) && g.acceptingRpc) {
+      final gate = _gate(g);
+      gate.eventSeq++;
+      if (obj['type'] == 'agent_start') {
+        gate.active = true; gate.activity++;
+        final watch = gate.abortWatch;
+        if (watch != null && watch.awaitingStart) {
+          watch.activity = gate.activity; watch.awaitingStart = false;
+        }
+        _runChanged(g);
+      }
+      if (obj['type'] == 'queue_update') {
+        if (obj['steering'] is! List || obj['followUp'] is! List) {
+          _markRunUnknown(g, '队列事件格式无法确认，请停止引擎');
+        }
+        gate.queued = (obj['steering'] is List && (obj['steering'] as List).isNotEmpty) ||
+            (obj['followUp'] is List && (obj['followUp'] as List).isNotEmpty);
+        _checkAckedQueue(g);
+        _runChanged(g);
+      }
+      if (obj['type'] == 'agent_settled') {
+        gate.active = false;
+        final record = SettledRecord(gate.eventSeq, g.generationId, _stopIntent,
+            gate.activity, gate.intents, _consumers, gate.confirmedIntents, gate.queued);
+        gate.settled[record.seq] = record;
+        record.ackTimer = scheduler.timer(const Duration(seconds: 2), () {
+          if (!_publishes(g) || !identical(gate.settled[record.seq], record)) return;
+          gate.settled.remove(record.seq);
+          _markRunUnknown(g, '事件消费确认超时，请停止引擎');
+        });
+        if (_explicitNoConsumers) _completeSettled(g, record);
+        _runChanged(g);
+      }
+    }
     if (obj['type'] == 'response' && obj['id'] != null) {
       final rid = obj['id'] as String;
-      final c = _pending.remove(rid);
-      if (c != null && !c.isCompleted) c.complete(obj);
+      final pending = g.pending.remove(rid);
+      pending?.timer?.cancel();
+      if (pending != null && !pending.completer.isCompleted) pending.completer.complete(obj);
       // ISSUE-061 Phase-4：诊断开启时，compact/abort 的**响应帧**与时间差落盘。
       // 「有出帧行、没有对应的入帧行」= 请求发出去了但对端没答（provider stall /
       // 客户端中止都落在这一格，再用 elapsedMs 与 abort 行区分）。
-      final sentAt = _diagSentAt.remove(rid);
-      final sentType = _diagSentType.remove(rid) ?? '';
-      if (_diagFrames) {
+      final sentAt = diagSentAt.remove(rid);
+      final sentType = diagSentType.remove(rid) ?? '';
+      if (diagFrames) {
         final failed = _diagFailureFrames && obj['success'] == false;
         // compact/abort：成功/失败都落（沿用既有口径）；prompt：**只落失败**（降噪）。
         final trackedOut = _diagFrameTypes.contains(sentType);
         if (failed || (sentAt != null && trackedOut)) {
-          _diagFrame('←', 'response',
+          _diagFrame('←', 'response', generation: g,
               frame: line,
               elapsedMs: sentAt == null
                   ? null
                   : DateTime.now().difference(sentAt).inMilliseconds);
         }
       }
-    } else if (_diagFrames &&
+    } else if (!_publishes(g) || !g.acceptingRpc) {
+      return;
+    } else if (diagFrames &&
         _diagFailureFrames &&
         ((obj['type'] == 'message_end' && messageEndFailed(obj)) ||
             obj['type'] == 'error')) {
@@ -650,7 +1111,7 @@ fi
       //    （判据由纯函数 `messageEndFailed` 固化，与 chat_reducer 的 UI 口径逐字一致；
       //     首轮误读顶层 `stopReason` ⇒ 一条没落，见证据包 §15）；
       // ② pi 直接发的 `error` 事件帧。
-      _diagFrame('←', '${obj['type']}', frame: line);
+      _diagFrame('←', '${obj['type']}', generation: g, frame: line);
     } else if (obj['type'] == 'extension_ui_request') {
       // ISSUE-056：扩展 UI 子协议不进 _events 广播 —— 对话框是引擎侧阻塞等待的，
       // 页面级订阅漏处理就会死锁；统一由 ExtensionUiBridge + 全局宿主应答。
@@ -663,10 +1124,11 @@ fi
     } else {
       // ISSUE-061 Phase-4：pi 侧的 compaction 事件帧（如 compaction_start）也落，
       // 它是「pi 已经开始压缩」的独立事实，与"请求已发出"不是同一格。
-      if (_diagFrames && '${obj['type']}'.contains('compact')) {
-        _diagFrame('←', '${obj['type']}', frame: line);
+      if (diagFrames && '${obj['type']}'.contains('compact')) {
+        _diagFrame('←', '${obj['type']}', generation: g, frame: line);
       }
-      _events.add(obj);
+      _events.add({...obj, '_pipocket': (seq: _gate(g).eventSeq,
+          generationId: g.generationId, stopIntent: g.spec.stopIntent)});
     }
   }
 
@@ -677,6 +1139,8 @@ fi
   /// 回一帧 extension_ui_response。走独立 stdin 写入，**不能**套 rpc()：
   /// 我们回的是被请求的应答帧，pi 侧不会按我们的 id 回响应，套上只会等超时。
   Future<void> replyExtensionUi(String id, Map<String, dynamic> payload) async {
+    final g = _current;
+    if (g == null || !_publishes(g) || !g.acceptingRpc) return;
     final frame = extUi.reply(id, payload);
     if (frame == null) return; // 已被取消/重复应答：幂等丢弃
     final sp = _supportPath;
@@ -692,29 +1156,62 @@ fi
 
   /// 发送 RPC 命令并等待其 response（prompt/steer 等命令响应快，事件走 events 流）。
   Future<Map<String, dynamic>> rpc(Map<String, dynamic> cmd,
-      {Duration timeout = const Duration(seconds: 30)}) async {
-    if (!isRunning) throw const RpcException('引擎未运行');
-    final id = 'r${++_seq}';
-    final c = Completer<dynamic>();
-    _pending[id] = c;
-    final frame = jsonEncode({...cmd, 'id': id});
-    // ISSUE-061 Phase-4：诊断开启时落「已发出」这一刻（此后 pi 是否答、答什么，
-    // 由 _onLine 的响应帧行给出；两行的 ISO 时间戳之差 = 端到端时间差）。
-    if (_diagFrames && _diagFrameTypes.contains('${cmd['type']}')) {
-      _diagSentAt[id] = DateTime.now();
-      _diagSentType[id] = '${cmd['type']}';
-      _diagFrame('→', '${cmd['type']}', frame: frame);
-    } else if (_diagFrames && _diagTrackPrompt && cmd['type'] == 'prompt') {
-      // B16：只记时刻（不落「→」行）⇒ 失败时能给出 elapsedMs，正常对话不留噪音。
-      _diagSentAt[id] = DateTime.now();
-      _diagSentType[id] = 'prompt';
+      {Duration? timeout = const Duration(seconds: 30),
+      ({int? generationId, int stopIntent})? expected}) async {
+    if (expected != null && expected != sessionToken) {
+      throw const RpcNotWrittenException('会话操作已被停止或重启取消');
     }
-    _proc!.stdin.writeln(frame);
-    final r = await c.future.timeout(timeout, onTimeout: () {
-      _pending.remove(id);
-      throw RpcException('命令超时: ${cmd['type']}');
-    });
-    return r as Map<String, dynamic>;
+    final g = _current;
+    if (g == null || !isRunning || !_publishes(g)) throw const RpcNotWrittenException('引擎未运行');
+    return _rpc(g, cmd, timeout);
+  }
+
+  Future<Map<String, dynamic>> _rpc(EngineGeneration g, Map<String, dynamic> cmd, Duration? timeout) {
+    if (!_publishes(g) || !g.acceptingRpc || g.exitSeen) {
+      return Future.error(const RpcNotWrittenException('引擎未运行'));
+    }
+    final id = 'r${++_seq}';
+    late final String frame;
+    try { frame = jsonEncode({...cmd, 'id': id}); }
+    catch (e, stack) { return Future.error(RpcNotWrittenException('$e'), stack); }
+    final pending = EnginePending();
+    g.pending[id] = pending;
+    final diagFrames = g.diagFrames;
+    final diagSentAt = g.diagSentAt;
+    final diagSentType = g.diagSentType;
+    if (diagFrames && _diagFrameTypes.contains('${cmd['type']}')) {
+      diagSentAt[id] = DateTime.now();
+      diagSentType[id] = '${cmd['type']}';
+      _diagFrame('→', '${cmd['type']}', generation: g, frame: frame);
+    } else if (diagFrames && _diagTrackPrompt && cmd['type'] == 'prompt') {
+      diagSentAt[id] = DateTime.now();
+      diagSentType[id] = 'prompt';
+    }
+    if (timeout != null) {
+      pending.timer = scheduler.timer(timeout, () {
+      if (identical(g.pending.remove(id), pending)) {
+        g.diagSentAt.remove(id); g.diagSentType.remove(id);
+        pending.completer.completeError(RpcException('命令超时: ${cmd['type']}'));
+      }
+      });
+    }
+    // One add avoids a partial frame if writeln's separate newline write fails.
+    try { g.process.stdin.add(utf8.encode('$frame\n')); }
+    catch (e, stack) {
+      g.pending.remove(id); pending.timer?.cancel();
+      g.diagSentAt.remove(id); g.diagSentType.remove(id);
+      pending.completer.completeError(
+          e is StateError ? RpcNotWrittenException('$e') : e, stack);
+    }
+    return pending.completer.future;
+  }
+
+  void _failPending(EngineGeneration g, RpcException error) {
+    for (final pending in g.pending.values) {
+      pending.timer?.cancel();
+      if (!pending.completer.isCompleted) pending.completer.completeError(error);
+    }
+    g.pending.clear(); g.diagSentAt.clear(); g.diagSentType.clear();
   }
 
   /// `get_session_stats` 的上下文百分比（0~100）。
@@ -722,12 +1219,13 @@ fi
   /// pi 1.3.0 重新返回 `contextUsage`：键存在即权威（压缩后可能 `{tokens:null, percent:null}`
   /// ⇒ 返回 null，**不**回落累计 `tokens.total`）；仅旧引擎（无该键）才用
   /// `tokens.total / get_state.model.contextWindow` 折算。两者都取不到 ⇒ null。
-  Future<double?> percentFromStats(Map<String, dynamic> stats) async {
+  Future<double?> percentFromStats(Map<String, dynamic> stats,
+      {({int? generationId, int stopIntent})? expected}) async {
     try {
       final cs = parseContextStats(stats);
       if (cs.present) return cs.percent;
       if (cs.tokens == null) return null;
-      final st = await rpc({'type': 'get_state'});
+      final st = await rpc({'type': 'get_state'}, expected: expected);
       final data = st['data'] as Map<String, dynamic>?;
       final model = data?['model'] as Map<String, dynamic>?;
       final cw = (model?['contextWindow'] as num?)?.toInt() ?? 0;
@@ -741,45 +1239,221 @@ fi
   /// 要等所有对话框被用户答完才回来，同步 await 必然"超时"误报（OPPO 真机实测）。
   /// 响应到达后经 [onDone] 异步交付（含失败帧），调用方自行决定如何提示。
   void rpcNoWait(Map<String, dynamic> cmd, {void Function(Map<String, dynamic>)? onDone}) {
-    if (!isRunning) throw const RpcException('引擎未运行');
-    final id = 'r${++_seq}';
-    final c = Completer<dynamic>();
-    _pending[id] = c;
-    _proc!.stdin.writeln(jsonEncode({...cmd, 'id': id}));
-    if (onDone != null) {
-      c.future.then((r) => onDone(r as Map<String, dynamic>)).catchError((Object _) {});
+    final g = _current;
+    // Interactive extension commands may legitimately await a user dialog longer
+    // than 30s. Their response, write failure or generation cleanup completes once.
+    final response = g == null ? Future<Map<String, dynamic>>.error(const RpcException('引擎未运行'))
+        : _rpc(g, cmd, null);
+    unawaited(response.then<void>((value) { onDone?.call(value); },
+      onError: (Object error) {
+        onDone?.call({'type': 'response', 'command': cmd['type'],
+          'success': false, 'error': error.toString()});
+      }));
+  }
+
+  Future<void> stop() {
+    pendingForegroundResume = false;
+    _foregroundResumeCwd = null;
+    _sessionCancellationEpoch++;
+    if (_stopping != null) return _stopping!;
+    final deadline = scheduler.now().add(const Duration(seconds: 3));
+    final support = _attempt?.supportPath ?? _current?.spec.supportPath ?? _supportPath;
+    final supportLookup = _resumeSupport;
+    final intent = ++_stopIntent;
+    _attempt?.cancel();
+    _restartTimer?.cancel();
+    _userStopped = true;
+    _restartAttempts = 0; autoRestartCount.value = 0;
+    _current?.acceptingRpc = false;
+    if (_current != null) _clearRunState(_current!);
+    status.value = EngineStatus.stopping;
+    final result = _enqueue(() => _stopInternal(intent, support, deadline, supportLookup: supportLookup));
+    _stopping = result;
+    result.then<void>((_) { if (identical(_stopping, result)) { _stopping = null; availabilityVersion.value++; } },
+      onError: (Object _, StackTrace _) { if (identical(_stopping, result)) { _stopping = null; availabilityVersion.value++; } });
+    return result;
+  }
+
+  Future<void> restart({({int? generationId, int stopIntent})? expected,
+      String? spawnCwd}) async {
+    if (expected != null && expected != sessionToken) {
+      throw const RpcException('会话操作已被停止或重启取消');
+    }
+    if (expected == null) _sessionCancellationEpoch++;
+    // Reserve a single lane operation; another stop still revokes this intent.
+    if (status.value == EngineStatus.stopping) {
+      throw const RpcException('清理未完成，请等待或显式强制复位');
+    }
+    final deadline = scheduler.now().add(const Duration(seconds: 3));
+    final support = _attempt?.supportPath ?? _current?.spec.supportPath ?? _supportPath;
+    final supportLookup = _resumeSupport;
+    final intent = ++_stopIntent;
+    final cwd = spawnCwd ?? cwdOverride;
+    final saving = _workspaceSave;
+    _attempt?.cancel(); _restartTimer?.cancel();
+    _userStopped = true; _current?.acceptingRpc = false;
+    if (_current != null) _clearRunState(_current!);
+    status.value = EngineStatus.stopping;
+    return _enqueue(() async {
+      await _stopInternal(intent, support, deadline, supportLookup: supportLookup);
+      if (saving != null) await _bounded(saving, const Duration(seconds: 1));
+      await _startInternal(intent,
+          spawnCwd == null && saving != null ? cwdOverride : cwd, true);
+    });
+  }
+
+  /// Explicit recovery retries owned cleanup; never forget a live or unknown process.
+  Future<void> forceReset() {
+    _sessionCancellationEpoch++;
+    if (_stopping != null) return _stopping!;
+    if (status.value != EngineStatus.stopping || cleanupError.value == null) {
+      return Future.error(const RpcException('仅清理超时后可强制复位'));
+    }
+    final deadline = scheduler.now().add(const Duration(seconds: 3));
+    final intent = ++_stopIntent;
+    if (_current != null) _clearRunState(_current!);
+    _attempt?.cancel(); _restartTimer?.cancel(); _userStopped = true;
+    final support = _current?.spec.supportPath ?? _supportPath;
+    final supportLookup = _resumeSupport;
+    cleanupError.value = null;
+    final result = _enqueue(() async {
+      for (final g in [?_current, ..._orphans]) {
+        if (g.cleanupRunning) {
+          await _bounded(g.cleanupFuture!.then<void>((_) {},
+              onError: (Object _, StackTrace _) {}), _remaining(deadline));
+        }
+        if (!g.cleanupRunning && g.cleanupFailed) g.cleanupFuture = null;
+      }
+      await _stopInternal(intent, support, deadline, force: true, supportLookup: supportLookup);
+    });
+    _stopping = result;
+    result.then<void>((_) {
+      if (identical(_stopping, result)) { _stopping = null; availabilityVersion.value++; }
+    }, onError: (Object _, StackTrace _) {
+      if (identical(_stopping, result)) { _stopping = null; availabilityVersion.value++; }
+    });
+    return result;
+  }
+
+  Future<void> _stopInternal(int intent, String? support, DateTime deadline,
+      {bool force = false, Future<Directory>? supportLookup}) async {
+    try {
+      if (intent != _stopIntent) throw const RpcException('停止操作已过期');
+      if (_spawns.isNotEmpty) await _bounded(Future.wait(_spawns.toList()), _remaining(deadline));
+      for (final orphan in _orphans.toList()) {
+        await _bounded(_cleanup(orphan, deadline, force: true), _remaining(deadline));
+        _orphans.remove(orphan);
+      }
+      final g = _current;
+      if (g != null) {
+        g.acceptingRpc = false;
+        if (!g.exitSeen) {
+          try {
+            for (final frame in extUi.cancelAll()) { g.process.stdin.writeln(jsonEncode(frame)); }
+          } catch (_) {}
+        }
+        await _bounded(_cleanup(g, deadline, force: force), _remaining(deadline));
+      }
+      // Await prior side effects before compensating them; a timed-out channel call
+      // can still finish later and must never run after a newer generation's start.
+      // A pre-existing auto-resume lookup may be the only owner of the old marker
+      // path. Observe it within the same deadline; never start a new lookup here.
+      if (support == null && supportLookup != null) {
+        try {
+          support = (await _bounded(supportLookup, _remaining(deadline))).path;
+        } on RpcException { rethrow; }
+        catch (_) { markerError.value = '恢复标记路径未知：support 查询失败'; }
+      }
+      if (support != null) {
+        final markerPath = support;
+        await _bounded(_effect(() => marker.set(markerPath, false), markerOnly: true), _minBudget(deadline));
+        markerError.value = null;
+      }
+      try {
+        await _bounded(_effect(() => platform.stopForeground()), _minBudget(deadline));
+      } catch (e) {
+        throw RpcException('UNKNOWN：保活停止尚未确认，原 FGS 调用可能仍在执行；请等待后复位或重启 App。$e');
+      }
+      if (_preparations.isNotEmpty) {
+        throw const RpcException('准备未完成：底层准备操作仍在执行；可显式复位重查，仍挂起时需重启 App');
+      }
+      if (intent != _stopIntent) throw const RpcException('停止操作已过期');
+      if (g != null && _owns(g)) {
+        EngineLog.endSection(g.spec.supportPath, '已停止 code=${g.exitCode}');
+        _current = null;
+      }
+      cleanupError.value = null;
+      lastError.value = null;
+      foregroundError.value = null;
+      _recoveryFailure = null;
+      runBarrierVersion.value++;
+      status.value = EngineStatus.stopped;
+    } catch (e) {
+      if (intent == _stopIntent) {
+        final g = _current;
+        if (g != null) _failPending(g, const RpcException('引擎清理未完成'));
+        cleanupError.value = '清理超时或失败：$e';
+        lastError.value = cleanupError.value;
+        status.value = EngineStatus.stopping;
+      }
+      throw RpcException('清理未完成：$e');
     }
   }
 
-  /// 停止引擎：先发 abort 命令让 pi 优雅退出，然后 kill 进程，最后关闭前台 Service。
-  Future<void> stop() async {
-    _userStopped = true; // ISSUE-031：用户主动停止 → 不触发崩溃自愈
-    _restartAttempts = 0;
-    autoRestartCount.value = 0;
-    // ISSUE-050：用户显式停止 → 清恢复标记。必须在 _proc 判空之前做：
-    // 进程被系统杀掉后 _proc 为 null，但用户点「停止」的意愿仍要尊重，
-    // 否则下次打开 App 会违背用户意愿自动拉起引擎。
-    await _setActiveMarker(false);
-    if (_proc == null) return;
-    status.value = EngineStatus.stopped; // 先置位，exit 回调不再标记崩溃
-    // ISSUE-056：用户停止前把所有未答对话框回 cancelled —— 否则扩展侧 await 永久挂起，
-    // 且新会话里同 id 语义已失效。趁 stdin 还活着写出去。
-    try {
-      for (final f in extUi.cancelAll()) {
-        _proc?.stdin.writeln(jsonEncode(f));
-      }
-    } catch (_) {}
-    try {
-      _proc!.stdin.writeln(jsonEncode({'type': 'abort'}));
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      _proc!.kill();
-    } catch (_) {}
-    _proc = null;
+  Duration _minBudget(DateTime deadline) {
+    final left = _remaining(deadline);
+    return left < const Duration(seconds: 1) ? left : const Duration(seconds: 1);
+  }
 
-    // 关闭前台 Service（通知消失，恢复正常后台策略）
+  Future<void> _cleanup(EngineGeneration g, DateTime deadline, {bool force = false}) {
+    if (g.cleanupFuture != null) return g.cleanupFuture!;
+    g.cleanupRunning = true;
+    g.cleanupFailed = false;
+    return g.cleanupFuture = _cleanupProcess(g, deadline, force: force).then<void>((_) {
+      g.cleanupRunning = false;
+    }, onError: (Object error, StackTrace stack) {
+      g.cleanupRunning = false; g.cleanupFailed = true;
+      Error.throwWithStackTrace(error, stack);
+    });
+  }
+
+  Future<void> _cleanupProcess(EngineGeneration g, DateTime deadline, {required bool force}) async {
+    _clearRunState(g);
+    g.acceptingRpc = false;
+    if (!g.exitSeen) {
+      if (!force) {
+        try { g.process.stdin.writeln(jsonEncode({'type': 'abort'})); } catch (_) {}
+        await _bounded(Future.any<void>([g.exited.future,
+          scheduler.delay(const Duration(milliseconds: 300))]), _remaining(deadline));
+      }
+      if (!g.exitSeen) g.process.kill(force ? ProcessSignal.sigkill : ProcessSignal.sigterm);
+      if (!force && !g.exitSeen) {
+        try { await _bounded(g.exited.future, const Duration(milliseconds: 700)); }
+        on RpcException { if (!g.exitSeen) g.process.kill(ProcessSignal.sigkill); }
+      }
+      await _bounded(g.exited.future, _remaining(deadline));
+    }
     try {
-      await _fgChannel.invokeMethod<bool>('stopForeground');
-    } catch (_) {}
+      await _bounded(Future.wait([g.stdoutDone.future, g.stderrDone.future]), _minBudget(deadline));
+    } on RpcException {
+      // A descendant may hold a pipe open. Cancel only this generation's streams.
+      await _bounded(g.cancelStreamsFuture ??= Future.wait<void>([
+        if (g.stdoutSubscription != null) g.stdoutSubscription!.cancel(),
+        if (g.stderrSubscription != null) g.stderrSubscription!.cancel(),
+      ]).then<void>((_) {}), _remaining(deadline));
+    }
+    _failPending(g, const RpcException('引擎已退出'));
+    await _bounded(g.stdinCloseFuture ??= _closeInput(g), _remaining(deadline));
+  }
+
+  Future<void> _closeInput(EngineGeneration g) async {
+    try {
+      await g.process.stdin.close();
+    } on SocketException catch (e) {
+      final code = e.osError?.errorCode;
+      final brokenPipe = Platform.isWindows ? code == 109 || code == 232 : code == 32;
+      if (!g.exitSeen || !brokenPipe) rethrow;
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────
@@ -841,13 +1515,13 @@ fi
       if (!nodeBin.existsSync()) {
         throw RpcException('找不到 node 二进制：$nativeDir/libnode.so');
       }
-      final cli = await EngineSetup.piCli();
+      final cli = _supportPath == supportPath && _cliPath != null ? File(_cliPath!) : await EngineSetup.piCli();
       trace.add('cli="$cli"');
       if (!cli.existsSync()) {
         throw const RpcException('引擎资产尚未安装：请先到「引擎」页安装引擎资产');
       }
 
-      final home = '$supportPath/pihome';
+      final home = _supportPath == supportPath ? (_home ?? '$supportPath/pihome') : '$supportPath/pihome';
       trace.add('home="$home"');
       Directory(home).createSync(recursive: true);
       // 一次性 CLI 通道也带上同一个 node 垫片（pi install 等可能 spawn node）。
@@ -859,7 +1533,7 @@ fi
         cli: cli.path,
         env: {
           ...Platform.environment,
-          'LD_LIBRARY_PATH': '$supportPath/node_libs',
+          'LD_LIBRARY_PATH': _supportPath == supportPath ? (_libs ?? '$supportPath/node_libs') : '$supportPath/node_libs',
           'OPENSSL_CONF': '/dev/null',
           'HOME': supportPath,
           'PI_CODING_AGENT_DIR': home,
@@ -991,5 +1665,16 @@ fi
         '系统': Platform.operatingSystemVersion,
       },
     );
+  }
+}
+
+class _StartAttempt {
+  _StartAttempt(this.intent);
+  final int intent;
+  final cancelled = Completer<void>();
+  String? supportPath;
+  void cancel() { if (!cancelled.isCompleted) cancelled.complete(); }
+  void check(int currentIntent) {
+    if (cancelled.isCompleted || intent != currentIntent) throw const RpcException('启动已取消');
   }
 }

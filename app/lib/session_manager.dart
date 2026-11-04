@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'engine_service.dart';
 import 'engine_setup.dart';
 import 'session_files.dart';
+import 'safe_paths.dart';
 import 'workspace_manager.dart';
 
 /// ISSUE-075：RPC 回执的「成功位」判定。
@@ -36,17 +37,233 @@ void _ensureRpcOk(Map<String, dynamic> r, String type) {
   }
 }
 
-class SessionManager {
-  SessionManager._();
-  static final SessionManager instance = SessionManager._();
+typedef SessionReadTicket = ({
+  ({int? generationId, int stopIntent}) engine,
+  int revision,
+});
 
-  final _svc = EngineService.instance;
+class SessionOperationCancelled extends RpcException {
+  const SessionOperationCancelled() : super('会话操作已被停止或重启取消');
+}
+
+class SessionManager {
+  SessionManager({EngineService? service, WorkspaceManager? workspace})
+      : _svc = service ?? EngineService.instance,
+        _ws = workspace ?? WorkspaceManager.instance;
+  static final SessionManager instance = SessionManager();
+
+  final EngineService _svc;
+
+  Future<void> _lane = Future<void>.value();
+  int _revision = 0;
+  bool _mutating = false;
+  int _pendingMutations = 0;
+  bool get isBusy => _mutating || _pendingMutations > 0;
+  SessionReadTicket? _operation;
+  String? pendingWorkspace;
+  String? workspaceError;
+  int? _effectiveGeneration;
+  String? _effectivePath;
+
+  String? get effectiveWorkspace {
+    if (!_svc.isRunning) return null;
+    return _effectiveGeneration == _svc.sessionToken.generationId
+        ? _effectivePath : _svc.currentLaunchSpec?.spawnCwd;
+  }
+
+  SessionReadTicket? captureRead() => isBusy || !_svc.isRunning ? null
+      : (engine: _svc.sessionToken, revision: _revision);
+  bool accepts(SessionReadTicket ticket) => !isBusy && _valid(ticket);
+  bool _valid(SessionReadTicket ticket) => ticket.revision == _revision &&
+      ticket.engine == _svc.sessionToken;
+  Object attachConsumer() => _svc.attachConsumer();
+  void detachConsumer(Object consumer) => _svc.detachConsumer(consumer);
+  void ackRunSettled(int seq, SessionReadTicket ticket, {required Object consumer}) {
+    if (!accepts(ticket) || ticket.engine.generationId == null) return;
+    _svc.ackSettled(seq, ticket.engine.generationId!, ticket.engine.stopIntent, consumer: consumer);
+  }
+  T? consumeRunEvent<T>(Map<String, dynamic> event, Object consumer, T Function() reduce) {
+    final ticket = captureRead();
+    final stamp = event['_pipocket'];
+    // Local process ownership only; this does not identify protocol sessions or runs.
+    if (stamp is EngineEventStamp && (stamp.generationId != _svc.sessionToken.generationId ||
+        stamp.stopIntent != _svc.sessionToken.stopIntent)) {
+      return null;
+    }
+    final T result;
+    try { result = reduce(); }
+    catch (error) {
+      if (stamp is EngineEventStamp) _svc.failRunConsumer(stamp, error);
+      rethrow;
+    }
+    if (event['type'] == 'agent_settled' && ticket != null && stamp is EngineEventStamp &&
+        stamp.generationId == ticket.engine.generationId && stamp.stopIntent == ticket.engine.stopIntent) {
+      ackRunSettled(stamp.seq, ticket, consumer: consumer);
+    }
+    return result;
+  }
+  void _checkOperation() {
+    if (_operation == null || !_valid(_operation!)) {
+      throw const SessionOperationCancelled();
+    }
+  }
+
+  Future<T> _mutate<T>(Future<T> Function() action, {String? workspace, bool recover = false}) {
+    if (recover && isBusy) return Future.error(const RpcException('正在切换会话，请稍候'));
+    if (!recover && _svc.hasRunBarrier) return Future.error(const RpcException('请先停止生成'));
+    _pendingMutations++;
+    sessionChanged.value++;
+    final cancellation = _svc.sessionCancellationEpoch;
+    final result = _lane.then((_) async {
+      if (!recover && _svc.hasRunBarrier) throw const RpcException('请先停止生成');
+      if (cancellation != _svc.sessionCancellationEpoch) throw const SessionOperationCancelled();
+      _mutating = true;
+      _revision++;
+      pendingWorkspace = workspace;
+      sessionChanged.value++;
+      try {
+        await _svc.waitForLifecycle(_svc.sessionToken.stopIntent);
+        if (cancellation != _svc.sessionCancellationEpoch) throw const SessionOperationCancelled();
+        _operation = (engine: _svc.sessionToken, revision: _revision);
+        return await action();
+      } catch (error) {
+        if (recover && (_svc.sessionCancellationEpoch == cancellation ||
+            _svc.sessionCancellationEpoch == cancellation + 1)) {
+          _svc.recordRecoveryFailure('停止引擎并切换未完成：$error');
+        }
+        rethrow;
+      } finally {
+        _operation = null;
+        _mutating = false;
+        pendingWorkspace = null;
+        sessionChanged.value++;
+      }
+    });
+    final finished = result.whenComplete(() { _pendingMutations--; sessionChanged.value++; });
+    _lane = finished.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return finished;
+  }
+
+  Future<Map<String, dynamic>> runPrompt(Map<String, dynamic> command,
+      {Duration? timeout = const Duration(seconds: 30)}) {
+    if (isBusy) throw const RpcException('正在切换会话，请稍候');
+    if (_svc.hasRunBarrier) throw const RpcException('请先停止生成');
+    return _sendPrompt(command, timeout: timeout);
+  }
+
+  Future<Map<String, dynamic>> steerPrompt(Map<String, dynamic> command) =>
+      _streamPrompt(command, 'steer');
+
+  Future<Map<String, dynamic>> followUpPrompt(Map<String, dynamic> command) =>
+      _streamPrompt(command, 'followUp');
+
+  Future<Map<String, dynamic>> _streamPrompt(Map<String, dynamic> command, String mode) {
+    if (isBusy) throw const RpcException('正在切换会话，请稍候');
+    if (_svc.runUnknown) throw const RpcException('运行状态未确认，请停止引擎');
+    if (_svc.isDraining) throw const RpcException('正在收尾，请稍候');
+    if (!_svc.activeRun) throw const RpcException('当前没有正在生成的任务');
+    return _sendPrompt({...command, 'type': 'prompt', 'streamingBehavior': mode}, queued: true);
+  }
+
+  Future<Map<String, dynamic>> _sendPrompt(Map<String, dynamic> command,
+      {Duration? timeout = const Duration(seconds: 30), bool queued = false}) {
+    final ticket = captureRead();
+    if (ticket == null) throw const RpcException('引擎未运行');
+    final intent = _svc.beginRunIntent(queued: queued);
+    return _svc.rpc(command, timeout: timeout, expected: ticket.engine).then((r) {
+      if (r['success'] != true || (r['data'] is Map && r['data']['disposition'] == 'handled')) {
+        _svc.finishRunIntent(intent);
+      } else {
+        _svc.confirmRunIntent(intent, r['data'] is Map ? r['data']['disposition'] : null);
+      }
+      if (!_valid(ticket)) throw const SessionOperationCancelled();
+      return r;
+    }, onError: (Object error, StackTrace stack) {
+      _svc.finishRunIntent(intent, unknown: error is! RpcNotWrittenException);
+      Error.throwWithStackTrace(error, stack);
+    });
+  }
+
+  Future<Map<String, dynamic>> abortRun() {
+    if (isBusy) throw const RpcException('正在切换会话，请稍候');
+    if (!_svc.hasRunBarrier) throw const RpcException('当前没有正在生成的任务');
+    final ticket = captureRead();
+    if (ticket == null) throw const RpcException('引擎未运行');
+    final watch = _svc.beginAbortWatchdog();
+    return _svc.rpc({'type': 'abort'}, expected: ticket.engine).then((r) {
+      final success = r['success'] == true;
+      _svc.finishAbortRequest(watch, success: success);
+      if (!_valid(ticket)) throw const SessionOperationCancelled();
+      _ensureRpcOk(r, 'abort');
+      return r;
+    }, onError: (Object error, StackTrace stack) {
+      _svc.finishAbortRequest(watch, success: false, unknown: error is! RpcNotWrittenException);
+      Error.throwWithStackTrace(error, stack);
+    });
+  }
+
+  Future<Map<String, dynamic>> compact({Map<String, dynamic>? command}) {
+    if (isBusy) throw const RpcException('正在切换会话，请稍候');
+    final ticket = captureRead();
+    if (ticket == null) throw const RpcException('引擎未运行');
+    final token = _svc.beginCompact();
+    return _svc.rpc(command ?? {'type': 'compact'}, timeout: const Duration(minutes: 10), expected: ticket.engine)
+        .then((r) {
+          _svc.finishCompact(token);
+          if (!_valid(ticket)) throw const SessionOperationCancelled();
+          return r;
+        }, onError: (Object error, StackTrace stack) {
+          _svc.finishCompact(token, unknown: error is! RpcNotWrittenException);
+          Error.throwWithStackTrace(error, stack);
+        });
+  }
+
+  Future<Map<String, dynamic>> readRpc(SessionReadTicket ticket,
+      Map<String, dynamic> command, {Duration timeout = const Duration(seconds: 30)}) async {
+    if (!accepts(ticket)) throw const SessionOperationCancelled();
+    final result = await _svc.rpc(command, timeout: timeout, expected: ticket.engine);
+    if (!accepts(ticket)) throw const SessionOperationCancelled();
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _operationRpc(Map<String, dynamic> command,
+      {Duration timeout = const Duration(seconds: 30)}) async {
+    _checkOperation();
+    try {
+      final result = await _svc.rpc(command, timeout: timeout, expected: _operation!.engine);
+      _checkOperation();
+      return result;
+    } catch (_) {
+      _checkOperation();
+      rethrow;
+    }
+  }
+
+  Future<void> _saveWorkspace(String path) async {
+    _checkOperation();
+    try {
+      await _svc.saveWorkspace(path, () => _ws.setCurrentPath(path));
+    } catch (e) {
+      workspaceError = '工作区保存失败或尚未完成：$e';
+      rethrow;
+    }
+    _checkOperation();
+    await _ws.clearLegacyPath();
+    _checkOperation();
+  }
 
   /// 会话切换/新建信号（会话列表 → 聊天页刷新历史）
   final ValueNotifier<int> sessionChanged = ValueNotifier(0);
 
   /// 当前会话文件路径（switch/new/fork 后经 get_state 更新）
-  String? currentSessionFile;
+  String? _currentSessionFile;
+  ({int? generationId, int stopIntent})? _sessionFileToken;
+  String? get currentSessionFile => _svc.isRunning && _sessionFileToken == _svc.sessionToken
+      ? _currentSessionFile : null;
+  set currentSessionFile(String? value) {
+    _currentSessionFile = value;
+    _sessionFileToken = _svc.sessionToken;
+  }
 
   /// 列出会话文件（递归扫 pihome/sessions，兼容默认目录的项目子目录结构）。
   /// 头行格式（ISSUE-006 实测）：{"type":"session","id","timestamp","cwd"}；
@@ -177,13 +394,69 @@ class SessionManager {
   /// （`WorkspaceManager.currentPath()` + `EngineService.cwdOverride` + `_enteredPath`），
   /// 否则页头/引擎栏显示的工作区与引擎实际 cwd 漂移（AGENTS §5.1）。
   /// 会话列表点选、克隆/分叉前的切换、`renameSession` 都走本方法 ⇒ 单点覆盖。
-  Future<void> switchSession(String path) async {
-    final r = await _svc.rpc({'type': 'switch_session', 'sessionPath': path},
-        timeout: const Duration(seconds: 20));
+  Future<void> switchSession(String path) =>
+      _mutate(() => _switchSession(path));
+
+  /// Explicit user confirmation only: retire the old process before switching.
+  Future<void> stopAndSwitchSession(String path) =>
+      _mutate(() => _isolateAndSwitch(path), recover: true);
+
+  Future<void> _isolateAndSwitch(String path) async {
+    _checkOperation();
+    final before = _svc.sessionToken;
+    final cancellation = _svc.sessionCancellationEpoch;
+    try {
+      await _svc.stop();
+      if (_svc.sessionCancellationEpoch != cancellation + 1 ||
+          _svc.sessionToken.stopIntent != before.stopIntent + 1) {
+        throw const SessionOperationCancelled();
+      }
+      await _svc.start();
+      final next = _svc.sessionToken;
+      if (!_svc.isRunning || next.generationId == before.generationId ||
+          next.stopIntent != before.stopIntent + 1 ||
+          _svc.sessionCancellationEpoch != cancellation + 1) {
+        throw const SessionOperationCancelled();
+      }
+      _operation = (engine: next, revision: _revision);
+      if (_svc.hasRunBarrier) throw const RpcException('新引擎存在未完成活动，切换未执行');
+      await _switchSession(path);
+    } catch (error) {
+      currentSessionFile = null;
+      rethrow;
+    }
+  }
+
+  Future<WorkspaceEnterResult> stopAndEnterWorkspace(String path) => _mutate(() async {
+    final bad = await _ws.validate(path);
+    _checkOperation();
+    if (bad != null) return WorkspaceEnterResult(ok: false, message: bad);
+    final latest = await _ws.latestSessionFile(path);
+    _checkOperation();
+    final target = latest ?? await _ws.seedSession(path);
+    _checkOperation();
+    await _isolateAndSwitch(target);
+    return const WorkspaceEnterResult(ok: true, message: '已停止旧引擎并切换工作区', restarted: true);
+  }, workspace: path, recover: true);
+
+  Future<void> _switchSession(String path) async {
+    Map<String, dynamic> r;
+    try {
+      r = await _operationRpc({'type': 'switch_session', 'sessionPath': path},
+          timeout: const Duration(seconds: 20));
+    } catch (_) {
+      if (_operation != null && _valid(_operation!)) {
+        _effectiveGeneration = _svc.sessionToken.generationId;
+        _effectivePath = null;
+        currentSessionFile = null;
+      }
+      rethrow;
+    }
     _ensureRpcOk(r, 'switch_session');
-    await _syncSessionFile();
+    currentSessionFile = path;
     await _syncWorkspaceForSession(path);
-    sessionChanged.value++;
+    await _syncSessionFile();
+    _checkOperation();
   }
 
   /// 切换会话后按**目标会话头行 cwd** 同步工作区（ISSUE-092）。
@@ -191,94 +464,113 @@ class SessionManager {
   /// 判据是纯函数 [workspaceToSync]（目标缺失/为空/与当前一致 ⇒ 不动）；
   /// 与 `/import`（`importSessionFile`）、`enterWorkspace` 同一口径：三处都写
   /// `setCurrentPath` + `cwdOverride`，保证「GUI 按钮 / `/cd` / 切会话」共用同一条链路。
-  /// 失败不抛（切换本身已成功，工作区同步是尽力而为）。
+  /// 保存失败保留已确认的运行目录，并向调用方报告失败。
   Future<bool> _syncWorkspaceForSession(String sessionPath) async {
-    try {
-      final f = File(sessionPath);
-      if (!f.existsSync()) return false;
-      final first = await f
-          .openRead()
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .transform(const LineSplitter())
-          .first;
-      final target =
-          workspaceToSync(parseSessionHeader(first)?.cwd, await _ws.currentPath());
-      if (target == null) return false;
-      await _ws.setCurrentPath(target);
-      _svc.cwdOverride = target;
-      _enteredPath = target;
-      return true;
-    } catch (_) {
-      return false;
-    }
+    _checkOperation();
+    _effectiveGeneration = _svc.sessionToken.generationId;
+    _effectivePath = null;
+    final f = File(sessionPath);
+    if (!f.existsSync()) return false;
+    final first = await f.openRead()
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .transform(const LineSplitter()).first;
+    _checkOperation();
+    final target = workspaceToSync(parseSessionHeader(first)?.cwd, null);
+    _effectivePath = target;
+    if (target == null) return false;
+    await _saveWorkspace(target);
+    _enteredPath = target;
+    return true;
   }
 
   /// 新建会话（ISSUE-075：与 [switchSession] 同口径校验成功位）
-  Future<void> newSession() async {
-    final r = await _svc.rpc({'type': 'new_session'},
+  Future<void> newSession() =>
+      _mutate(() => _newSession());
+
+  Future<void> _newSession() async {
+    final r = await _operationRpc({'type': 'new_session'},
         timeout: const Duration(seconds: 20));
     _ensureRpcOk(r, 'new_session');
     await _syncSessionFile();
-    sessionChanged.value++;
+    _checkOperation();
   }
 
   /// 从 get_state 同步当前会话文件路径（内部方法）
   Future<void> _syncSessionFile() async {
-    try {
-      final st = await _svc.rpc({'type': 'get_state'},
-          timeout: const Duration(seconds: 8));
-      currentSessionFile = st['data']?['sessionFile'] as String?;
-    } catch (_) {}
+    final st = await _operationRpc({'type': 'get_state'},
+        timeout: const Duration(seconds: 8));
+    _ensureRpcOk(st, 'get_state');
+    currentSessionFile = st['data']?['sessionFile'] as String?;
   }
 
-  /// 主动同步一次当前会话文件路径（ISSUE-094）。
-  ///
-  /// 冷启动后**没有任何人写 `currentSessionFile`**（只有 switch/new/fork 会写）⇒
-  /// 引擎栏「导出 HTML」抛 `Bad state: 当前没有会话文件`、会话列表也失去「当前会话」高亮。
-  /// 供不自己读 `get_state` 的页面（引擎页）在刷新时补齐。
-  Future<void> syncSessionFile() => _syncSessionFile();
+  Future<void> syncSessionFile() async {
+    final ticket = captureRead();
+    if (ticket == null) return;
+    try {
+      final st = await readRpc(ticket, {'type': 'get_state'},
+          timeout: const Duration(seconds: 8));
+      _ensureRpcOk(st, 'get_state');
+      applyState(st['data'] as Map<String, dynamic>?, ticket);
+    } on SessionOperationCancelled {
+      // A refresh superseded by a mutation has nothing left to publish.
+    }
+  }
 
-  /// 用**已有**的 `get_state` 回执同步当前会话文件路径（ISSUE-094，省一次 RPC）。
-  ///
-  /// 只在不为空时写入：`sessionFile` 缺失时不覆盖既有值（真正的「无会话」清空由
-  /// [switchSession] / [newSession] 里的 `_syncSessionFile()` 负责，语义不变）。
-  void applyState(Map<String, dynamic>? data) {
+  bool applyState(Map<String, dynamic>? data, SessionReadTicket ticket) {
+    if (!accepts(ticket)) return false;
     final f = data?['sessionFile'] as String?;
     if (f != null && f.isNotEmpty) currentSessionFile = f;
+    return true;
   }
 
   /// 重命名会话：切换过去 + set_session_name，随后切回原会话。
   Future<void> renameSession(String path, String name,
+      {String? backTo}) =>
+      _mutate(() => _renameSession(path, name, backTo: backTo));
+
+  Future<void> _renameSession(String path, String name,
       {String? backTo}) async {
-    await switchSession(path);
-    final r = await _svc.rpc({'type': 'set_session_name', 'name': name},
-        timeout: const Duration(seconds: 10));
+    await _switchSession(path);
     // v1.4.4：批量重命名要按成功/失败计数，不能把引擎拒绝当成改名成功（与 ISSUE-075 同口径）。
     try {
+      final r = await _operationRpc({'type': 'set_session_name', 'name': name},
+          timeout: const Duration(seconds: 10));
       _ensureRpcOk(r, 'set_session_name');
     } finally {
-      if (backTo != null) await switchSession(backTo);
+      if (backTo != null && _operation != null && _valid(_operation!)) {
+        await _switchSession(backTo);
+      }
     }
   }
 
   /// 删除会话文件（仅允许 pihome/sessions 内，防误删）。
-  Future<void> deleteSession(String path) async {
+  Future<void> deleteSession(String path) =>
+      _mutate(() => _deleteSession(path));
+
+  Future<void> _deleteSession(String path) async {
     final home = await EngineSetup.piHome();
-    final root =
-        Directory('${home.path}/sessions').resolveSymbolicLinksSync();
-    final f = File(path);
-    if (!f.existsSync() || !f.resolveSymbolicLinksSync().startsWith(root)) {
-      throw const RpcException('仅允许删除会话目录内的文件');
-    }
+    final root = '${home.path}/sessions';
+    final checked = requireWithin(root, path);
+    final f = File(checked);
+    if (!f.existsSync()) throw const RpcException('会话文件不存在');
+    _checkOperation();
+    // Recheck immediately before deletion; native no-follow handles are still needed
+    // to eliminate a malicious concurrent filesystem replacement (TOCTOU).
+    requireWithin(root, path);
     await f.delete();
   }
 
   /// 导出当前会话为 HTML → pihome/exports/`id`.html，返回绝对路径。
   Future<String> exportHtml(String sessionId) async {
+    requireFileName(sessionId);
+    if (!RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(sessionId)) {
+      throw ArgumentError('会话 id 含非法字符');
+    }
     final home = await EngineSetup.piHome();
     final dir = Directory('${home.path}/exports');
+    canonicalNoLinks(dir.path);
     if (!dir.existsSync()) dir.createSync(recursive: true);
-    final out = '${dir.path}/$sessionId.html';
+    final out = requireWithin(dir.path, '${dir.path}/$sessionId.html');
     final r = await _svc.rpc({'type': 'export_html', 'outputPath': out},
         timeout: const Duration(seconds: 30));
     // ISSUE-075 同族（A5）：`EngineService.rpc()` 对任何 response 帧都正常返回 ⇒ 必须自己看 success，
@@ -300,20 +592,26 @@ class SessionManager {
   }
 
   /// 从指定用户消息分叉（实测：fork 落盘为新会话文件并切换，见 ISSUE-006 #7）。
-  Future<void> forkFrom(String entryId) async {
-    final r = await _svc.rpc({'type': 'fork', 'entryId': entryId},
+  Future<void> forkFrom(String entryId) =>
+      _mutate(() => _forkFrom(entryId));
+
+  Future<void> _forkFrom(String entryId) async {
+    final r = await _operationRpc({'type': 'fork', 'entryId': entryId},
         timeout: const Duration(seconds: 20));
     _ensureRpcOk(r, 'fork');
     await _syncSessionFile();
-    sessionChanged.value++;
+    _checkOperation();
   }
 
   /// 克隆当前分支到新会话（RPC clone 无参；ISSUE-012）。
-  Future<void> cloneSession() async {
-    final r = await _svc.rpc({'type': 'clone'}, timeout: const Duration(seconds: 20));
+  Future<void> cloneSession() =>
+      _mutate(() => _cloneSession());
+
+  Future<void> _cloneSession() async {
+    final r = await _operationRpc({'type': 'clone'}, timeout: const Duration(seconds: 20));
     _ensureRpcOk(r, 'clone');
     await _syncSessionFile();
-    sessionChanged.value++;
+    _checkOperation();
   }
 
   // ── ISSUE-083（F3）：/import 与 /tree ─────────────────────────────
@@ -325,8 +623,11 @@ class SessionManager {
   /// ② 不在 pihome/sessions 里就**复制**到 `<pihome>/sessions/<slug(cwd)>/`（落位规则必须与 pi 一致）；
   /// ③ `switch_session` —— pi 会采用目标文件头行的 `cwd` 重建 runtime（既有「机制 1」）；
   /// ④ 目标 cwd ≠ 当前工作区时同步 `WorkspaceManager` 与 `cwdOverride`（[AGENTS.md](AGENTS.md) §5.1 不许漂移）。
-  Future<ImportResult> importSessionFile(String srcPath) async {
-    final f = File(srcPath);
+  Future<ImportResult> importSessionFile(String srcPath) =>
+      _mutate(() => _importSessionFile(srcPath));
+
+  Future<ImportResult> _importSessionFile(String srcPath) async {
+    final f = File(canonicalNoLinks(srcPath));
     if (!f.existsSync()) {
       return ImportResult(ok: false, message: '文件不存在：$srcPath');
     }
@@ -351,11 +652,14 @@ class SessionManager {
     }
 
     final home = await EngineSetup.piHome();
-    final root = '${home.path}/sessions';
+    final rootDir = Directory(canonicalNoLinks('${home.path}/sessions'));
+    rootDir.createSync(recursive: true);
+    final root = rootDir.resolveSymbolicLinksSync();
     String target;
     var copied = false;
-    final abs = f.absolute.path;
-    if (abs.startsWith('$root/')) {
+    final abs = canonicalNoLinks(f.path);
+    final prefix = '$root${Platform.pathSeparator}';
+    if (Platform.isWindows ? abs.toLowerCase().startsWith(prefix.toLowerCase()) : abs.startsWith(prefix)) {
       target = abs; // 已经在会话目录里，原地使用
     } else {
       target = importTargetPath(
@@ -364,9 +668,14 @@ class SessionManager {
         sourceName: f.uri.pathSegments.isEmpty ? '' : f.uri.pathSegments.last,
         exists: (p) => File(p).existsSync(),
       );
+      target = requireWithin(root, target);
       try {
         await Directory(File(target).parent.path).create(recursive: true);
+        _checkOperation();
+        requireWithin(root, target);
+        canonicalNoLinks(f.path);
         await f.copy(target);
+        _checkOperation();
         copied = true;
       } catch (e) {
         return ImportResult(ok: false, message: '复制到会话目录失败：$e');
@@ -380,22 +689,13 @@ class SessionManager {
       curBefore = await _ws.currentPath();
     } catch (_) {}
     try {
-      await switchSession(target);
+      await _switchSession(target);
     } catch (e) {
       return ImportResult(
           ok: false, message: '已落位但切换失败：$e${copied ? '\n文件：$target' : ''}');
     }
-    // 工作区链路同步（§5.1）：已由 `switchSession` 完成（ISSUE-092）；
-    // 这里只据此生成回执文案，并做一次幂等兜底（若同步未生效则补写）。
-    var wsChanged = header.cwd != (curBefore ?? header.cwd);
-    try {
-      if (await _ws.currentPath() != header.cwd) {
-        await _ws.setCurrentPath(header.cwd);
-        _svc.cwdOverride = header.cwd;
-        _enteredPath = header.cwd;
-        wsChanged = true;
-      }
-    } catch (_) {}
+    final wsChanged = header.cwd != (curBefore ?? header.cwd);
+    _checkOperation();
     return ImportResult(
       ok: true,
       message: '已导入并切换：${header.id.isEmpty ? target : header.id}\n'
@@ -418,14 +718,27 @@ class SessionManager {
   }
 
   /// 重命名当前会话（聊天页入口；set_session_name 作用于引擎当前会话）。
-  Future<void> renameCurrent(String name) async {
-    final r = await _svc.rpc({'type': 'set_session_name', 'name': name},
+  Future<void> renameCurrent(String name) =>
+      _mutate(() => _renameCurrent(name));
+
+  Future<void> _renameCurrent(String name) async {
+    final r = await _operationRpc({'type': 'set_session_name', 'name': name},
         timeout: const Duration(seconds: 10));
     // ISSUE-075 同族（A5）：pi 对空名回 success:false（"Session name cannot be empty"），
     // 不校验就会显示「已重命名」而名字没变。
     _ensureRpcOk(r, 'set_session_name');
-    sessionChanged.value++;
+    _checkOperation();
   }
+
+  Future<void> setModel(String provider, String modelId) => _mutate(() async {
+    final r = await _operationRpc({'type': 'set_model', 'provider': provider, 'modelId': modelId});
+    _ensureRpcOk(r, 'set_model');
+  });
+
+  Future<void> setThinking(String level) => _mutate(() async {
+    final r = await _operationRpc({'type': 'set_thinking_level', 'level': level});
+    _ensureRpcOk(r, 'set_thinking_level');
+  });
 
   // ── ISSUE-029：工作区（cwd）切换 ────────────────────────────────────
 
@@ -442,48 +755,76 @@ class SessionManager {
   ///
   /// 为什么不放在 WorkspaceManager：切换需要 RPC 与进程控制；
   /// WorkspaceManager 只做持久化与路径计算，避免与 EngineService 循环依赖。
-  Future<WorkspaceEnterResult> enterWorkspace(String path) async {
+  Future<WorkspaceEnterResult> enterWorkspace(String path) =>
+      _mutate(() => _enterWorkspace(path), workspace: path);
+
+  Future<WorkspaceEnterResult> _enterWorkspace(String path) async {
+    pendingWorkspace = path;
+    workspaceError = null;
     final bad = await _ws.validate(path);
+    final before = _operation!.engine;
+    await _svc.waitForLifecycle(before.stopIntent);
+    if (before.generationId == null && before.stopIntent == _svc.sessionToken.stopIntent) {
+      _operation = (engine: _svc.sessionToken, revision: _revision);
+    }
+    _checkOperation();
     if (bad != null) return WorkspaceEnterResult(ok: false, message: bad);
-
-    await _ws.setCurrentPath(path);
-    await _ws.clearLegacyPath();
-    _svc.cwdOverride = path;
-
     if (!_svc.isRunning) {
-      return const WorkspaceEnterResult(
-          ok: true, message: '已设为工作区（引擎下次启动生效）');
+      await _saveWorkspace(path);
+      return const WorkspaceEnterResult(ok: true, message: '已保存工作区（引擎未运行）');
     }
 
+    final latest = await _ws.latestSessionFile(path);
+    _checkOperation();
+    final target = latest ?? await _ws.seedSession(path);
+    _checkOperation();
     try {
-      final latest = await _ws.latestSessionFile(path);
-      final target = latest ?? await _ws.seedSession(path);
-      await switchSession(target); // 内部已同步 sessionFile 并发 sessionChanged
-      _enteredPath = path;
-      return WorkspaceEnterResult(
-        ok: true,
-        message: latest == null
-            ? '已进入工作区（新会话，未重启引擎）'
-            : '已进入工作区，并接回该目录最近的会话（未重启引擎）',
-        reusedSession: latest != null,
-      );
+      final r = await _operationRpc({'type': 'switch_session', 'sessionPath': target},
+          timeout: const Duration(seconds: 20));
+      _ensureRpcOk(r, 'switch_session');
     } catch (e) {
-      // 机制 1 失败：回退重启引擎。仍然零模型调用。
+      if (e is SessionOperationCancelled || !_valid(_operation!)) {
+        return WorkspaceEnterResult(ok: false, message: '切换已取消：$e');
+      }
+      _effectiveGeneration = _svc.sessionToken.generationId;
+      _effectivePath = null;
+      // Save independently of L, then hand off this operation to its own restart.
+      await _saveWorkspace(path);
+      final old = _operation!.engine;
       try {
-        await _svc.stop();
-        await _svc.start();
-        sessionChanged.value++;
+        await _svc.restart(expected: old, spawnCwd: path);
+        final next = _svc.sessionToken;
+        if (next.stopIntent != old.stopIntent + 1 || !_svc.isRunning) {
+          throw const SessionOperationCancelled();
+        }
+        _operation = (engine: next, revision: _revision);
+        _effectiveGeneration = next.generationId;
+        _effectivePath = path;
+        await _syncSessionFile();
         _enteredPath = path;
-        return WorkspaceEnterResult(
-            ok: true, message: '已进入工作区（重启引擎生效）', restarted: true);
+        return const WorkspaceEnterResult(ok: true,
+            message: '已进入工作区（重启引擎生效）', restarted: true);
       } catch (e2) {
-        return WorkspaceEnterResult(
-            ok: false, message: '切换失败：$e\n重启引擎也失败：$e2');
+        workspaceError = '工作区已保存，重启未完成：$e2';
+        return WorkspaceEnterResult(ok: false, message: workspaceError!);
       }
     }
+    _effectiveGeneration = _svc.sessionToken.generationId;
+    _effectivePath = path;
+    try {
+      currentSessionFile = target;
+      await _saveWorkspace(path);
+    } catch (e) {
+      workspaceError = '运行目录已切换，保存失败：$e';
+      rethrow;
+    }
+    await _syncSessionFile();
+    _enteredPath = path;
+    return WorkspaceEnterResult(ok: true, message: '已进入工作区（未重启引擎）',
+        reusedSession: latest != null);
   }
 
-  final _ws = WorkspaceManager.instance;
+  final WorkspaceManager _ws;
 
   /// 上一次通过 [enterWorkspace] 成功进入的目录（UI 提示用）。
   String? _enteredPath;

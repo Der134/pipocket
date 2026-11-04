@@ -102,8 +102,7 @@ class McpManager {
   static Future<void> restartEngine() async {
     final svc = EngineService.instance;
     try {
-      if (svc.isRunning) await svc.stop();
-      await svc.start();
+      await svc.restart();
     } catch (_) {}
   }
 

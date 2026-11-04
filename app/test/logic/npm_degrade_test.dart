@@ -65,7 +65,7 @@ void main() {
     print('\nnpm_degrade_test: 源文件缺失');
     exit(1);
   }
-  final fn = bodyAfter(svc, 'Future<void> _injectNpmCommand(String nativeDir)');
+  final fn = bodyAfter(svc, 'Future<void> _injectNpmCommand(String nativeDir, String home)');
   check(fn.isNotEmpty, '_injectNpmCommand 可定位');
 
   print('== 入口缺失分支：清理陈旧值（ISSUE-096）==');
@@ -83,14 +83,16 @@ void main() {
   check(fn.contains("conf['npmCommand'] = ['\$nativeDir/libnode.so', cli];"), '注入形态不变');
   check(fn.contains("endsWith('npm-cli.js')"), '用户自定义 npmCommand 仍被尊重（判据存在）');
 
-  print('== ISSUE-097：npm 目录丢失要能自愈（启动前幂等补一次）==');
-  final iStart = svc.indexOf("await EngineSetup.extractNpm();");
+  print('== 3B.3：npm 缺失时拒绝混合资产，提示整组重装 ==');
+  final iStart = svc.indexOf("await _prepare(attempt, startupIo.extractNpm());");
   check(iStart > 0, '启动路径调用 extractNpm()');
-  check(iStart < svc.indexOf("await _injectNpmCommand(nativeDir);"),
+  check(iStart < svc.indexOf("await _prepare(attempt, _injectNpmCommand(nativeDir, home));"),
       'extractNpm 在 _injectNpmCommand **之前**（先补目录再决定注入）');
   final setup = readLib('engine_setup.dart');
-  check(setup.contains('if (entry.existsSync() && !force) return;'),
-      'extractNpm 自带幂等短路（健康时只做一次 existsSync，不重复解压）');
+  check(setup.contains('_installer.isBundleInstalled(support, want, piVersion, _piRequired, _npmRequired)'),
+      '启动前核验 pi/npm 组合标记与关键入口');
+  check(setup.contains('pi/npm 资产组不完整，请在引擎页重新安装资产'),
+      '混合状态明确要求整组重装');
 
   if (failures > 0) {
     print('\nnpm_degrade_test: $failures 项失败');

@@ -15,6 +15,9 @@ import 'engine_service.dart';
 import 'engine_setup.dart';
 import 'mcp_config.dart';
 import 'settings_merge.dart';
+import 'config_store.dart';
+
+export 'config_store.dart' show ConfigCorruptException;
 
 class SettingsManager {
   SettingsManager._();
@@ -24,26 +27,22 @@ class SettingsManager {
 
   // ---------- pihome/settings.json 读写 ----------
 
-  /// 读取 settings.json 全文（解析失败返回空 Map）
-  Future<Map<String, dynamic>> readSettings() async {
-    final home = await EngineSetup.piHome();
-    final f = File('${home.path}/settings.json');
-    if (!f.existsSync()) return {};
-    try {
-      return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-    } catch (_) {
-      return {};
-    }
+  /// 读取 settings.json；损坏时保留原文并拒绝继续。
+  Future<Map<String, dynamic>> readSettings() async =>
+      ConfigStore.read(File('${(await EngineSetup.piHome()).path}/settings.json'));
+
+  Future<void> _updateSettings(void Function(Map<String, dynamic>) change) async {
+    final f = File('${(await EngineSetup.piHome()).path}/settings.json');
+    await ConfigStore.update(f, (text) {
+      final cur = ConfigStore.decode(f, text);
+      change(cur);
+      return jsonEncode(cur);
+    });
   }
 
   /// 合并写回 settings.json（浅层合并顶层键；嵌套对象整体替换）。
-  Future<void> writeSettings(Map<String, dynamic> patch) async {
-    final home = await EngineSetup.piHome();
-    final f = File('${home.path}/settings.json');
-    final cur = await readSettings();
-    cur.addAll(patch);
-    await f.writeAsString(jsonEncode(cur), flush: true);
-  }
+  Future<void> writeSettings(Map<String, dynamic> patch) =>
+      _updateSettings((cur) => cur.addAll(patch));
 
   // ---------- 通用键值读写（ISSUE-013 设置页） ----------
 
@@ -51,26 +50,16 @@ class SettingsManager {
   Future<dynamic> getValue(String key) async => (await readSettings())[key];
 
   /// 写顶层键；value 为 null 时删除该键（恢复 pi 默认）。
-  Future<void> setValue(String key, dynamic value) async {
-    final cur = await readSettings();
-    if (value == null) {
-      cur.remove(key);
-    } else {
-      cur[key] = value;
-    }
-    final home = await EngineSetup.piHome();
-    final f = File('${home.path}/settings.json');
-    await f.writeAsString(jsonEncode(cur), flush: true);
-  }
+  Future<void> setValue(String key, dynamic value) => _updateSettings((cur) {
+    if (value == null) { cur.remove(key); } else { cur[key] = value; }
+  });
 
   /// 写嵌套键（如 compaction.reserveTokens）；value 为 null 时删除该子键。
   /// 合并逻辑抽到 `settings_merge.dart`（纯函数，ISSUE-062 离线单测覆盖）。
-  Future<void> setNested(String parent, String key, dynamic value) async {
-    final cur = applyNested(await readSettings(), parent, key, value);
-    final home = await EngineSetup.piHome();
-    final f = File('${home.path}/settings.json');
-    await f.writeAsString(jsonEncode(cur), flush: true);
-  }
+  Future<void> setNested(String parent, String key, dynamic value) =>
+      _updateSettings((cur) {
+        applyNested(cur, parent, key, value);
+      });
 
   // ---------- 引擎启动参数（ISSUE-013：PRD §5 的〔启动参数〕类） ----------
   //
@@ -85,19 +74,14 @@ class SettingsManager {
     return File('${support.path}/engine_args.json');
   }
 
-  Future<Map<String, dynamic>> engineArgs() async {
-    try {
-      final f = await _engineArgsFile();
-      if (!f.existsSync()) return {};
-      return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-    } catch (_) {
-      return {};
-    }
-  }
+  Future<Map<String, dynamic>> engineArgs() async =>
+      ConfigStore.read(await _engineArgsFile());
 
-  Future<void> _writeEngineArgs(Map<String, dynamic> j) async {
+  Future<void> _updateEngineArgs(void Function(Map<String, dynamic>) change) async {
     final f = await _engineArgsFile();
-    await f.writeAsString(jsonEncode(j), flush: true);
+    await ConfigStore.update(f, (text) {
+      final j = ConfigStore.decode(f, text); change(j); return jsonEncode(j);
+    });
   }
 
   /// ISSUE-061 / B15：**compact 诊断帧**开关（`engine_args.json` 的**自定义键** `diagCompactFrames`）。
@@ -108,13 +92,13 @@ class SettingsManager {
   /// 此前只能手改 App 私有目录里的 `engine_args.json` ⇒ 普通用户在 App 里**无法开启** ⇒ 卡住 A3（ISSUE-061）。
   /// **重启引擎生效**（与其它启动参数一致）。
   Future<void> setDiagCompactFrames(bool on) async {
-    final j = await engineArgs();
-    if (on) {
-      j['diagCompactFrames'] = true;
-    } else {
-      j.remove('diagCompactFrames');
-    }
-    await _writeEngineArgs(j);
+    return _updateEngineArgs((j) {
+      if (on) {
+        j['diagCompactFrames'] = true;
+      } else {
+        j.remove('diagCompactFrames');
+      }
+    });
   }
 
   Future<bool> diagCompactFrames() async {
@@ -124,17 +108,17 @@ class SettingsManager {
 
   /// 开关型启动参数（--offline / --no-context-files 等），重启引擎生效。
   Future<void> setEngineFlag(String flag, bool on) async {
-    final j = await engineArgs();
-    final args = ((j['args'] as List?) ?? const [])
-        .map((e) => e.toString())
-        .toSet();
-    if (on) {
-      args.add(flag);
-    } else {
-      args.remove(flag);
-    }
-    j['args'] = args.toList();
-    await _writeEngineArgs(j);
+    return _updateEngineArgs((j) {
+      final args = ((j['args'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toSet();
+      if (on) {
+        args.add(flag);
+      } else {
+        args.remove(flag);
+      }
+      j['args'] = args.toList();
+    });
   }
 
   Future<bool> engineFlag(String flag) async {
@@ -144,16 +128,16 @@ class SettingsManager {
 
   /// 带值启动参数（如 --name 会话名初始）；value 为空时移除。
   Future<void> setEngineNamedArg(String name, String? value) async {
-    final j = await engineArgs();
-    final named =
-        (j['namedArgs'] as Map<String, dynamic>?) ?? <String, dynamic>{};
-    if (value == null || value.trim().isEmpty) {
-      named.remove(name);
-    } else {
-      named[name] = value.trim();
-    }
-    j['namedArgs'] = named;
-    await _writeEngineArgs(j);
+    return _updateEngineArgs((j) {
+      final named =
+          (j['namedArgs'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+      if (value == null || value.trim().isEmpty) {
+        named.remove(name);
+      } else {
+        named[name] = value.trim();
+      }
+      j['namedArgs'] = named;
+    });
   }
 
   Future<String?> engineNamedArg(String name) async {
@@ -172,27 +156,27 @@ class SettingsManager {
   }
 
   Future<void> setEngineExtensions(List<String> paths) async {
-    final j = await engineArgs();
-    final cleaned = paths.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-    if (cleaned.isEmpty) {
-      j.remove('extensions');
-    } else {
-      j['extensions'] = cleaned;
-    }
-    await _writeEngineArgs(j);
+    return _updateEngineArgs((j) {
+      final cleaned = paths.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+      if (cleaned.isEmpty) {
+        j.remove('extensions');
+      } else {
+        j['extensions'] = cleaned;
+      }
+    });
   }
 
   /// 启动环境变量（PI_SKIP_VERSION_CHECK 等）；value 为空时移除。
   Future<void> setEngineEnv(String key, String? value) async {
-    final j = await engineArgs();
-    final env = (j['env'] as Map<String, dynamic>?) ?? <String, dynamic>{};
-    if (value == null || value.isEmpty) {
-      env.remove(key);
-    } else {
-      env[key] = value;
-    }
-    j['env'] = env;
-    await _writeEngineArgs(j);
+    return _updateEngineArgs((j) {
+      final env = (j['env'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+      if (value == null || value.isEmpty) {
+        env.remove(key);
+      } else {
+        env[key] = value;
+      }
+      j['env'] = env;
+    });
   }
 
   Future<String?> engineEnv(String key) async {
@@ -211,11 +195,10 @@ class SettingsManager {
   }
 
   /// 切换单个工具的启用/禁用（写入 settings.json，重启引擎后生效）
-  Future<void> setToolEnabled(String tool, bool on) async {
-    final s = await readSettings();
+  Future<void> setToolEnabled(String tool, bool on) => _updateSettings((s) {
     final current = (s['defaultTools'] as List?)?.map((e) => e.toString()).toList();
-    await writeSettings({'defaultTools': toggleTool(current, tool, on)});
-  }
+    s['defaultTools'] = toggleTool(current, tool, on);
+  });
 
   // ---------- 压缩与重试 ----------
 
@@ -224,10 +207,7 @@ class SettingsManager {
     if (_svc.isRunning) {
       await _svc.rpc({'type': 'set_auto_compaction', 'enabled': on});
     }
-    final cur = await readSettings();
-    final comp = (cur['compaction'] as Map<String, dynamic>?) ?? {};
-    comp['enabled'] = on;
-    await writeSettings({'compaction': comp});
+    await setNested('compaction', 'enabled', on);
   }
 
   /// 自动重试开关（RPC 实时生效 + settings.json 持久化）
@@ -235,10 +215,7 @@ class SettingsManager {
     if (_svc.isRunning) {
       await _svc.rpc({'type': 'set_auto_retry', 'enabled': on});
     }
-    final cur = await readSettings();
-    final retry = (cur['retry'] as Map<String, dynamic>?) ?? {};
-    retry['enabled'] = on;
-    await writeSettings({'retry': retry});
+    await setNested('retry', 'enabled', on);
   }
 
   // ---------- steering / followUp 模式 ----------
@@ -271,48 +248,36 @@ class SettingsManager {
     return File('${home.path}/mcp.json');
   }
 
-  /// 读全局 mcp.json 原文（不存在 / 读失败 ⇒ `{}`，调用方按空配置处理）。
+  /// 读全局 mcp.json 原文；不存在为空，损坏时拒绝继续。
   Future<String> readMcpText() async {
-    try {
-      final f = await _mcpFile();
-      if (!f.existsSync()) return '{}';
-      return await f.readAsString();
-    } catch (_) {
-      return '{}';
-    }
+    final f = await _mcpFile();
+    final text = await ConfigStore.readText(f);
+    ConfigStore.decode(f, text);
+    return text ?? '{}';
   }
 
   /// 全局 mcp.json 的服务器配置视图（`服务器名 → 暴露配置`）。
   Future<Map<String, McpFileEntry>> mcpEntries() async => mcpFileEntries(await readMcpText());
 
-  Future<void> _writeMcpText(String text) async {
-    final home = await EngineSetup.piHome();
-    await home.create(recursive: true);
-    await (await _mcpFile()).writeAsString(text, flush: true);
+  Future<void> _updateMcpText(String Function(String) change) async {
+    final f = await _mcpFile();
+    await ConfigStore.update(f, (text) => change(text ?? '{}'));
   }
 
   /// 设置某服务器的 exposure（`null` = 回到 pi 默认）。非法值 / 服务器不存在 ⇒ 抛错且**不落盘**。
   Future<void> setMcpExposure(String server, String? exposure) async =>
-      _writeMcpText(setMcpExposureIn(await readMcpText(), server, exposure));
+      _updateMcpText((text) => setMcpExposureIn(text, server, exposure));
 
   /// 设置 / 删除某服务器的单条工具级覆盖（`exposure == null` = 删除该条）。
   Future<void> setMcpToolExposure(String server, String pattern, String? exposure) async =>
-      _writeMcpText(setMcpToolExposureIn(await readMcpText(), server, pattern, exposure));
+      _updateMcpText((text) => setMcpToolExposureIn(text, server, pattern, exposure));
 
   // ---------- auth.json 凭证管理 ----------
 
   /// 当前凭证状态（不回显 key）：读 auth.json 的顶层键名。
   Future<List<String>> authProviders() async {
-    try {
-      final home = await EngineSetup.piHome();
-      final f = File('${home.path}/auth.json');
-      if (!f.existsSync()) return const [];
-      final j =
-          jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      return j.keys.toList();
-    } catch (_) {
-      return const [];
-    }
+    final f = File('${(await EngineSetup.piHome()).path}/auth.json');
+    return (await ConfigStore.read(f)).keys.toList();
   }
 
   /// 已配置供应商 → 其 baseUrl 覆盖（无覆盖为 null）。
@@ -335,22 +300,14 @@ class SettingsManager {
     return result;
   }
 
-  Future<Map<String, dynamic>> _readModelsJson() async {
-    try {
-      final home = await EngineSetup.piHome();
-      final f = File('${home.path}/models.json');
-      if (!f.existsSync()) return {};
-      return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-    } catch (_) {
-      return {};
-    }
-  }
+  Future<Map<String, dynamic>> _readModelsJson() async =>
+      ConfigStore.read(File('${(await EngineSetup.piHome()).path}/models.json'));
 
-  Future<void> _writeModelsJson(Map<String, dynamic> j) async {
-    final home = await EngineSetup.piHome();
-    await home.create(recursive: true);
-    final f = File('${home.path}/models.json');
-    await f.writeAsString(jsonEncode(j), flush: true);
+  Future<void> _updateModels(void Function(Map<String, dynamic>) change) async {
+    final f = File('${(await EngineSetup.piHome()).path}/models.json');
+    await ConfigStore.update(f, (text) {
+      final j = ConfigStore.decode(f, text); change(j); return jsonEncode(j);
+    });
   }
 
   /// 保存 API key（ISSUE-020）：写入 pihome/auth.json。
@@ -367,65 +324,57 @@ class SettingsManager {
   Future<void> saveProviderCredential(String provider, String key,
       {String? baseUrl, Map<String, String> extraEnv = const {}}) async {
     final home = await EngineSetup.piHome();
-    await home.create(recursive: true);
-    // 1) auth.json
     final f = File('${home.path}/auth.json');
-    Map<String, dynamic> existing = {};
-    if (f.existsSync()) {
-      try {
-        existing =
-            jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      } catch (_) {}
-    }
-    final entry = <String, dynamic>{'type': 'api_key', 'key': key};
-    final env = Map<String, String>.from(extraEnv)
-      ..removeWhere((k, v) => v.trim().isEmpty);
-    if (env.isNotEmpty) entry['env'] = env;
-    existing[provider] = entry;
-    await f.writeAsString(jsonEncode(existing), flush: true);
-    // 2) models.json 的 baseUrl 覆盖
-    await _setProviderBaseUrl(provider, baseUrl);
+    await ConfigStore.update(f, (text) {
+      final existing = ConfigStore.decode(f, text);
+      final env = Map<String, String>.from(extraEnv)..removeWhere((k, v) => v.trim().isEmpty);
+      existing[provider] = {'type': 'api_key', 'key': key, if (env.isNotEmpty) 'env': env};
+      return jsonEncode(existing);
+    });
+    try { await _setProviderBaseUrl(provider, baseUrl); }
+    catch (e) { throw CredentialPartialFailure(e); }
   }
 
   /// 仅设置/清除某供应商的 baseUrl 覆盖（不动 key）。
   Future<void> _setProviderBaseUrl(String provider, String? baseUrl) async {
-    final models = await _readModelsJson();
-    final providers =
-        (models['providers'] as Map<String, dynamic>?) ?? <String, dynamic>{};
-    final url = baseUrl?.trim() ?? '';
-    if (url.isEmpty) {
-      final p = providers[provider];
-      if (p is Map<String, dynamic>) {
-        p.remove('baseUrl');
-        if (p.isEmpty) providers.remove(provider);
+    return _updateModels((models) {
+      final providers =
+          (models['providers'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+      final url = baseUrl?.trim() ?? '';
+      if (url.isEmpty) {
+        final p = providers[provider];
+        if (p is Map<String, dynamic>) {
+          p.remove('baseUrl');
+          if (p.isEmpty) providers.remove(provider);
+        }
+      } else {
+        final p = (providers[provider] as Map<String, dynamic>?) ??
+            <String, dynamic>{};
+        p['baseUrl'] = url;
+        providers[provider] = p;
       }
-    } else {
-      final p = (providers[provider] as Map<String, dynamic>?) ??
-          <String, dynamic>{};
-      p['baseUrl'] = url;
-      providers[provider] = p;
-    }
-    if (providers.isEmpty) {
-      models.remove('providers');
-    } else {
-      models['providers'] = providers;
-    }
-    await _writeModelsJson(models);
+      if (providers.isEmpty) {
+        models.remove('providers');
+      } else {
+        models['providers'] = providers;
+      }
+    });
   }
 
   /// 删除供应商凭证：auth.json 条目 + models.json 覆盖一并清除。
   Future<void> deleteProviderCredential(String provider) async {
-    final home = await EngineSetup.piHome();
-    final f = File('${home.path}/auth.json');
-    if (f.existsSync()) {
-      try {
-        final existing =
-            jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-        if (existing.remove(provider) != null) {
-          await f.writeAsString(jsonEncode(existing), flush: true);
-        }
-      } catch (_) {}
-    }
-    await _setProviderBaseUrl(provider, null);
+    final f = File('${(await EngineSetup.piHome()).path}/auth.json');
+    await ConfigStore.update(f, (text) {
+      final existing = ConfigStore.decode(f, text)..remove(provider);
+      return jsonEncode(existing);
+    });
+    try { await _setProviderBaseUrl(provider, null); }
+    catch (e) { throw CredentialPartialFailure(e); }
   }
+}
+
+class CredentialPartialFailure implements Exception {
+  CredentialPartialFailure(this.cause);
+  final Object cause;
+  @override String toString() => '凭证变更已保存，但模型路由未保存；请修复配置后重试。$cause';
 }

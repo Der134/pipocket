@@ -6,11 +6,12 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
 import 'settings_merge.dart';
+import 'engine_asset_transaction.dart';
+import 'asset_quarantine.dart';
 
 /// ISSUE-022：引擎资产安装状态（引擎页首启引导用）。
 class EngineAssetsStatus {
@@ -43,6 +44,15 @@ class EngineAssetsStatus {
 }
 
 class EngineSetup {
+  static final _installer = EngineAssetTransaction();
+  static const _piRequired = [
+    'dist/bundle/cli.js', 'dist/core/agent-session.js',
+    'dist/modes/rpc/rpc-mode.js', 'package.json',
+    'node_modules/jiti/package.json',
+  ];
+  static const _npmRequired = [
+    'bin/npm-cli.js', 'lib/cli.js', 'package.json',
+  ];
   static const _tgzAsset = 'assets/engine/pi.tgz';
 
   /// O8（ISSUE-064 C1 的出路）：随 APK 下发的内置 npm。
@@ -72,8 +82,17 @@ class EngineSetup {
   static Future<Directory> supportDir() => getApplicationSupportDirectory();
   static Future<Directory> piHome() async =>
       Directory('${(await supportDir()).path}/pihome');
-  static Future<File> piCli() async =>
-      File('${(await supportDir()).path}/pi-apk/dist/bundle/cli.js');
+  static Future<File> piCli() async {
+    final support = await supportDir();
+    await _installer.recoverBundle(support);
+    final want = await manifestAssetVersion();
+    final piVersion = await manifestPiVersion();
+    if (want == null || piVersion == null ||
+        !_installer.isBundleInstalled(support, want, piVersion, _piRequired, _npmRequired)) {
+      throw StateError('引擎资产版本不匹配或不完整，请重新安装引擎资产');
+    }
+    return File('${support.path}/pi-apk/dist/bundle/cli.js');
+  }
 
   /// O8：内置 npm 的入口（`_injectNpmCommand` 与安装流程共用同一路径口径）。
   static Future<File> npmCli() async =>
@@ -88,6 +107,16 @@ class EngineSetup {
               await rootBundle.loadString('assets/engine/engine_manifest.json'))
           as Map<String, dynamic>;
       return (m['assetVersion'] as num).toInt();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<String?> manifestPiVersion() async {
+    try {
+      final m = jsonDecode(await rootBundle.loadString('assets/engine/engine_manifest.json'))
+          as Map<String, dynamic>;
+      return m['piVersion'] as String;
     } catch (_) {
       return null;
     }
@@ -116,20 +145,17 @@ class EngineSetup {
   /// （旧 marker 连版本都没有，同样判 needsUpdate）。
   static Future<EngineAssetsStatus> assetsStatus() async {
     final support = await supportDir();
-    final marker = File('${support.path}/pi-apk/.installed');
+    await _installer.recoverBundle(support);
+    final marker = File('${support.path}/.engine-assets-active.json');
     final cli = File('${support.path}/pi-apk/dist/bundle/cli.js');
     final markerExists = marker.existsSync();
     final cliExists = cli.existsSync();
     final want = await manifestAssetVersion();
+    final piVersion = await manifestPiVersion();
     final got = markerExists ? await markerAssetVersion(marker) : null;
-    final versionMatch = want != null && got != null && want == got;
+    final versionMatch = want != null && piVersion != null && got != null && want == got &&
+        _installer.isBundleInstalled(support, want, piVersion, _piRequired, _npmRequired);
     final needsUpdate = markerExists && !versionMatch;
-    String? piVersion;
-    try {
-      piVersion = (jsonDecode(await rootBundle
-              .loadString('assets/engine/engine_manifest.json'))
-          as Map<String, dynamic>)['piVersion'] as String?;
-    } catch (_) {}
     return EngineAssetsStatus(
       installed: markerExists && cliExists && versionMatch,
       cliExists: cliExists,
@@ -155,89 +181,44 @@ class EngineSetup {
     return dir;
   }
 
-  /// 解压 pi.tgz → 私有目录 pi-apk/（幂等：marker 存在即跳过，force 可重装）。
+  /// 解压 pi.tgz → staging，校验完成后替换 pi-apk/；失败保留旧目录。
   /// onProgress(已解压文件数)，-1 表示已安装跳过。
   static Future<void> extractPi({void Function(int)? onProgress, bool force = false}) async {
     final support = await supportDir();
-    final dest = Directory('${support.path}/pi-apk');
-    final marker = File('${dest.path}/.installed');
-    if (marker.existsSync() && !force) {
+    await _installer.recoverBundle(support);
+    final want = await manifestAssetVersion();
+    final piVersion = await manifestPiVersion();
+    if (want == null || piVersion == null) throw StateError('引擎资产清单损坏，未替换旧资产');
+    if (!force && _installer.isBundleInstalled(support, want, piVersion, _piRequired, _npmRequired)) {
       await _ensurePiHome();
-      await extractNpm(); // O8：老装机（pi 已在、npm 缺）也在这里补齐，幂等
       onProgress?.call(-1); // -1 = 已安装
       return;
     }
-    if (dest.existsSync()) dest.deleteSync(recursive: true);
-    dest.createSync(recursive: true);
-
-    // 11.5MB tgz → 读入内存 → gzip 解码 → 逐文件落盘
-    final raw = await rootBundle.load(_tgzAsset);
-    final tarBytes = GZipDecoder().decodeBytes(raw.buffer.asUint8List());
-    final archive = TarDecoder().decodeBytes(tarBytes);
-    var n = 0;
-    for (final entry in archive.files) {
-      if (!entry.isFile) continue;
-      final rel = entry.name.split('/');
-      if (rel.isEmpty) continue;
-      final target = File('${dest.path}/${rel.skip(1).join('/')}');
-      final parent = target.parent;
-      if (!parent.existsSync()) parent.createSync(recursive: true);
-      await target.writeAsBytes(entry.content as List<int>, flush: true);
-      n++;
-      if (n % 400 == 0) onProgress?.call(n);
-    }
-    onProgress?.call(n);
-    // O8：npm 资产跟着 pi 一起装。降级不变量在 [extractNpm] 内部（本方法绝不抛异常），
-    // 因此这里与 marker 命中分支（:164）**都不需要**再包 try/catch。
-    await extractNpm();
-    // ISSUE-032：marker 记 JSON（带 assetVersion）。升级 APK 后
-    // assetsStatus() 靠它与 manifest 比对，决定是否提示重装。
-    final want = await manifestAssetVersion();
-    await marker.writeAsString(jsonEncode({
-      'assetVersion': want,
-      'files': n,
-      'installedAt': DateTime.now().toUtc().toIso8601String(),
-    }), flush: true);
     await _ensurePiHome();
+    final pi = await rootBundle.load(_tgzAsset);
+    final npm = await rootBundle.load(_npmTgzAsset);
+    await _installer.installBundle(support,
+        piTgz: pi.buffer.asUint8List(), npmTgz: npm.buffer.asUint8List(),
+        assetVersion: want, piVersion: piVersion,
+        piRequired: _piRequired, npmRequired: _npmRequired,
+        onPiProgress: onProgress);
   }
 
-  /// O8：解压 assets/engine/npm.tgz → 私有目录 npm/（幂等：入口文件存在即跳过）。
-  ///
-  /// 结构与 pi.tgz 同款：tgz 内顶层是一个目录，解压时 `rel.skip(1)` 剥掉
-  /// （与 extractPi 一致；两个 tgz 的打包口径由资产入库方保证）。
-  /// **不参与 pi 的 marker 语义**：marker 仍只记 pi 资产的 assetVersion，
-  /// npm 的"装没装"只由 `<support>/npm/bin/npm-cli.js` 是否存在回答。
-  ///
-  /// ⚠️ **本方法绝不抛异常**（ISSUE-078 降级策略，2026-09-29 phase-86 修正）：
-  /// npm 只是可选的扩展来源，而引擎资产是 App 的硬前置 —— 若让异常抛出去，一个
-  /// **漏打 npm.tgz** 的包会让「安装引擎资产」整体失败、App 完全不可用（风险不对称）。
-  /// 降级后果可控：入口文件不存在 ⇒ `EngineService._injectNpmCommand` 不注入
-  /// `npmCommand` ⇒ `npm:` 装包退回 `spawn npm ENOENT`（即 O8 之前的行为）。
-  /// 降级做在本方法内（而不是逐个调用点包 try/catch）：`extractPi` 有**两处**调用
-  /// （marker 命中分支与全量解压分支），包在调用点上容易漏掉一处 —— 这正是本修正的由来。
-  static Future<void> extractNpm({bool force = false}) async {
-    try {
-      final entry = await npmCli();
-      final dest = entry.parent.parent; // <support>/npm
-      if (entry.existsSync() && !force) return;
-      if (dest.existsSync()) dest.deleteSync(recursive: true);
-      dest.createSync(recursive: true);
+  static Future<int> resetEngineAssets({void Function(int)? onProgress}) async {
+    await _installer.forceResetBundle(await supportDir());
+    await extractPi(force: true, onProgress: onProgress);
+    return retainLatestAssetQuarantine(await supportDir());
+  }
 
-      final raw = await rootBundle.load(_npmTgzAsset);
-      final tarBytes = GZipDecoder().decodeBytes(raw.buffer.asUint8List());
-      final archive = TarDecoder().decodeBytes(tarBytes);
-      for (final e in archive.files) {
-        if (!e.isFile) continue;
-        final rel = e.name.split('/');
-        if (rel.isEmpty) continue;
-        final target = File('${dest.path}/${rel.skip(1).join('/')}');
-        final parent = target.parent;
-        if (!parent.existsSync()) parent.createSync(recursive: true);
-        await target.writeAsBytes(e.content as List<int>, flush: true);
-      }
-    } catch (_) {
-      // 刻意静默：npm 的「装没装」由 <support>/npm/bin/npm-cli.js 是否存在唯一表达，
-      // 无需另记错误；npm.tgz 是否真的进包由构建侧核对（`tools/check-engine-npm-tgz.dart`）。
+  /// 启动前复核 pi/npm 组合标记；混合状态必须回引擎页整组重装。
+  static Future<void> extractNpm() async {
+    final support = await supportDir();
+    await _installer.recoverBundle(support);
+    final want = await manifestAssetVersion();
+    final piVersion = await manifestPiVersion();
+    if (want == null || piVersion == null ||
+        !_installer.isBundleInstalled(support, want, piVersion, _piRequired, _npmRequired)) {
+      throw StateError('pi/npm 资产组不完整，请在引擎页重新安装资产');
     }
   }
 

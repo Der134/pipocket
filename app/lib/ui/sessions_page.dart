@@ -17,6 +17,7 @@ import '../session_stats_service.dart';
 import '../theme.dart';
 import '../workspace_manager.dart';
 import 'primitives.dart';
+import 'run_recovery.dart';
 
 /// 整页会话（手机上为 Tab 页；平板竖屏为整页）。
 class SessionsPage extends StatelessWidget {
@@ -73,6 +74,8 @@ class _SessionBrowserState extends State<SessionBrowser> {
   void initState() {
     super.initState();
     _sess.sessionChanged.addListener(_reload);
+    _svc.status.addListener(_reload);
+    _svc.runBarrierVersion.addListener(_onRunBarrierChanged);
     SharedPreferences.getInstance().then((sp) {
       final on = sp.getBool(_prefKey) ?? false;
       if (mounted && on != _onlyCurrentWs) {
@@ -93,6 +96,8 @@ class _SessionBrowserState extends State<SessionBrowser> {
   @override
   void dispose() {
     _sess.sessionChanged.removeListener(_reload);
+    _svc.status.removeListener(_reload);
+    _svc.runBarrierVersion.removeListener(_onRunBarrierChanged);
     _events?.cancel();
     _debounce?.cancel();
     _reloadTimer?.cancel();
@@ -100,8 +105,13 @@ class _SessionBrowserState extends State<SessionBrowser> {
     super.dispose();
   }
 
+  void _onRunBarrierChanged() { if (mounted) setState(() {}); }
+
+  int _reloadSerial = 0;
   Future<void> _reload() async {
     if (!mounted) return;
+    final serial = ++_reloadSerial;
+    final token = _svc.sessionToken;
     setState(() => _loading = true);
     try {
       final list = _query.isEmpty
@@ -111,11 +121,13 @@ class _SessionBrowserState extends State<SessionBrowser> {
       String? ws;
       if (_onlyCurrentWs) {
         try {
-          ws = await WorkspaceManager.instance.currentPath();
+          ws = _svc.isRunning ? _sess.effectiveWorkspace :
+              await WorkspaceManager.instance.currentPath();
         } catch (_) {}
       }
       final shown = orderSessionsByWorkspace(
           filterSessionsByWorkspace(list, ws, _onlyCurrentWs));
+      if (!mounted || serial != _reloadSerial || token != _svc.sessionToken) return;
       if (_sel.active) {
         _sel.prune(shown.map((s) => s['file'] as String? ?? ''));
       }
@@ -126,7 +138,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
         _loading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && serial == _reloadSerial) setState(() => _loading = false);
     }
   }
 
@@ -173,6 +185,10 @@ class _SessionBrowserState extends State<SessionBrowser> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(t, padding),
+        if (_svc.hasRunBarrier)
+          Padding(padding: EdgeInsets.fromLTRB(padding, 8, padding, 0),
+            child: Text('选择会话可停止引擎并切换', style: piText(t, size: 11, color: t.text3))),
+        RunRecoveryBanner(service: _svc),
         Padding(
           padding: EdgeInsets.fromLTRB(padding, 12, padding, 0),
           child: Container(
@@ -337,7 +353,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
                 icon: Icons.add,
                 expand: false,
                 height: 28,
-                onTap: _svc.isRunning ? _newSession : null,
+                onTap: _svc.isRunning && !_svc.hasRunBarrier ? _newSession : null,
               ),
             ])
           : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -355,7 +371,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
                 icon: Icons.add,
                 expand: false,
                 height: 34,
-                onTap: _svc.isRunning ? _newSession : null,
+                onTap: _svc.isRunning && !_svc.hasRunBarrier ? _newSession : null,
               ),
             ]),
     );
@@ -363,7 +379,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
 
   /// v1.4.4：多选操作条。删除不依赖引擎；导出/克隆/重命名要切会话，引擎未运行则禁用。
   Widget _batchBar(PiTokens t, double padding) {
-    final idle = _busyLabel == null && _sel.count > 0;
+    final idle = _busyLabel == null && _sel.count > 0 && !_svc.hasRunBarrier;
     return Container(
       decoration: BoxDecoration(
         color: t.bgRaised,
@@ -399,7 +415,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
                   idle && _svc.isRunning ? _batchRename : null),
               if (_sel.count == 1)
                 _batchAction(t, Icons.more_horiz, '更多', t.text2,
-                    _busyLabel == null ? _moreSelected : null),
+                    _busyLabel == null && !_svc.hasRunBarrier ? _moreSelected : null),
             ]),
     );
   }
@@ -718,7 +734,7 @@ class _SessionBrowserState extends State<SessionBrowser> {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: _busyLabel != null
+            onTap: _busyLabel != null || _sess.isBusy
                 ? null
                 : (selecting ? () => _toggleSelect(s) : () => _continue(s)),
             // v1.4.4：长按进入多选并选中该项（原单会话菜单移到操作条的「更多」）。
@@ -854,7 +870,12 @@ class _SessionBrowserState extends State<SessionBrowser> {
     }
     final title = s['title'] as String? ?? '（无标题）';
     try {
-      await _sess.switchSession(file);
+      if (_svc.hasRunBarrier) {
+        if (!await confirmStopAndSwitch(context) || !mounted) return;
+        await _sess.stopAndSwitchSession(file);
+      } else {
+        await _sess.switchSession(file);
+      }
       _reload();
       // ISSUE-075 真机补充（v1.1.9）：**成功**路径下列表只有「当前行高亮」这一处颜色变化，
       // uiautomator 的 dump 都看不出来 ⇒ 用户体感仍是「点了没反应」。补一条文字反馈；

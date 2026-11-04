@@ -26,6 +26,7 @@ import '../shell_state.dart';
 import '../theme.dart';
 import '../workspace_manager.dart';
 import 'primitives.dart';
+import 'run_recovery.dart';
 import 'theme_signature.dart';
 
 /// 自检回执（跨引擎页/面板共享 + 持久化）。
@@ -44,6 +45,20 @@ Future<void> confirmSelfTest(BuildContext context, EngineViewModel vm) async {
   if (ok) await vm.runSelfTest();
 }
 
+Future<void> confirmResetEngineAssets(BuildContext context, EngineViewModel vm) async {
+  if (vm.installing || vm.busy || vm._svc.status.value != EngineStatus.stopped) return;
+  final ok = await piConfirm(
+    context,
+    title: '重置引擎资产',
+    body: '会清理引擎资产，不会删除会话/凭证。\n'
+        '现有资产会先移到隔离目录，然后重新安装内嵌资产。\n'
+        '安装成功后仅保留最近一份隔离资产，清理更早的备份。',
+    confirmText: '重置并安装',
+    danger: true,
+  );
+  if (ok) await vm.resetAssets();
+}
+
 class EnginePage extends StatefulWidget {
   const EnginePage({super.key});
   @override
@@ -58,12 +73,22 @@ class EnginePane extends StatefulWidget {
 
 /// 引擎页/面板共用的数据模型（避免两处重复接线）。
 class EngineViewModel extends ChangeNotifier {
-  final _svc = EngineService.instance;
+  EngineViewModel({EngineService? service}) : _svc = service ?? EngineService.instance;
+  final EngineService _svc;
   final _sess = SessionManager.instance;
   final _ws = WorkspaceManager.instance;
 
   bool? batteryIgnoring;
   String? workspacePath;
+  String? desiredWorkspace;
+  String get workspaceLabel {
+    final effective = _sess.effectiveWorkspace;
+    final label = _svc.isRunning
+        ? '${effective ?? "运行目录未知"}${desiredWorkspace != effective ? "\n已保存：${desiredWorkspace ?? '未设置'}" : ""}'
+        : '未运行；已保存：${desiredWorkspace ?? "未设置"}';
+    return '$label${_sess.pendingWorkspace == null ? "" : "\n等待进入：${_sess.pendingWorkspace}"}'
+        '${_sess.workspaceError == null ? "" : "\n${_sess.workspaceError}"}';
+  }
   String? legacyWorkspace;
   int? sessionCount;
   int assetVersion = 0;
@@ -91,6 +116,11 @@ class EngineViewModel extends ChangeNotifier {
   bool installing = false;
   String installMsg = '';
   bool busy = false;
+  bool get canToggle => _svc.status.value == EngineStatus.starting ||
+      (!busy && (_svc.isRunning || _svc.canStart));
+  String get startStopLabel => _svc.status.value == EngineStatus.stopping
+      ? (_svc.cleanupError.value == null ? '停止中…' : '清理超时')
+      : (_svc.isRunning || _svc.status.value == EngineStatus.starting ? '停止引擎' : '启动引擎');
   List<String> logLines = const [];
   bool logExpanded = false;
 
@@ -100,6 +130,11 @@ class EngineViewModel extends ChangeNotifier {
     if (_attached) return;
     _attached = true;
     _svc.status.addListener(_notify);
+    _svc.availabilityVersion.addListener(_notify);
+    _svc.runBarrierVersion.addListener(_notify);
+    _svc.cleanupError.addListener(_notify);
+    _svc.foregroundError.addListener(_notify);
+    _svc.markerError.addListener(_notify);
     _svc.assetsReady.addListener(_notify);
     _svc.assetsNeedsUpdate.addListener(_notify);
     _svc.autoRestartCount.addListener(_notify);
@@ -118,6 +153,11 @@ class EngineViewModel extends ChangeNotifier {
     if (!_attached) return;
     _attached = false;
     _svc.status.removeListener(_notify);
+    _svc.availabilityVersion.removeListener(_notify);
+    _svc.runBarrierVersion.removeListener(_notify);
+    _svc.cleanupError.removeListener(_notify);
+    _svc.foregroundError.removeListener(_notify);
+    _svc.markerError.removeListener(_notify);
     _svc.assetsReady.removeListener(_notify);
     _svc.assetsNeedsUpdate.removeListener(_notify);
     _svc.autoRestartCount.removeListener(_notify);
@@ -168,11 +208,18 @@ class EngineViewModel extends ChangeNotifier {
 
   /// 只重取「工作区」卡的数据（`_ws.currentPath()` + 该工作区会话数）并刷新 UI。
   /// ISSUE-092：抽出来是为了让会话/工作区变化时能廉价地刷新（不必跑整页 `refresh()`）。
+  int _workspaceRefreshSerial = 0;
   Future<void> refreshWorkspace() async {
+    final serial = ++_workspaceRefreshSerial;
+    final token = _svc.sessionToken;
     try {
-      workspacePath = await _ws.currentPath() ?? await _ws.defaultPath();
-      legacyWorkspace = await _ws.legacyPath();
+      final desired = await _ws.currentPath() ?? await _ws.defaultPath();
+      final legacy = await _ws.legacyPath();
       final sessions = await _sess.listSessions();
+      if (serial != _workspaceRefreshSerial || token != _svc.sessionToken) return;
+      desiredWorkspace = desired;
+      workspacePath = _svc.isRunning ? _sess.effectiveWorkspace : desired;
+      legacyWorkspace = legacy;
       final cwd = workspacePath;
       sessionCount = sessions.where((s) => s['cwd'] == cwd).length;
       notifyListeners();
@@ -214,11 +261,14 @@ class EngineViewModel extends ChangeNotifier {
       if (_svc.isRunning) {
         // 官方方案遥测条：RPC 往返实测（真值，不编造）。
         final sw = Stopwatch()..start();
-        final st = await _svc.rpc({'type': 'get_session_stats'});
+        final ticket = _sess.captureRead();
+        if (ticket == null) return;
+        final st = await _sess.readRpc(ticket, {'type': 'get_session_stats'});
         rpcMs = sw.elapsedMicroseconds / 1000.0;
         final d = st['data'] as Map<String, dynamic>? ?? {};
         // pi 1.3.0：contextUsage 键存在即权威；旧引擎才走 tokens/contextWindow 折算。
-        final pct = await _svc.percentFromStats(d);
+        final pct = await _svc.percentFromStats(d, expected: ticket.engine);
+        if (!_sess.accepts(ticket)) return;
         ctxPercent = pct == null ? null : (pct / 100).clamp(0.0, 1.0);
         costText = d['cost'] == null ? '—' : '\$${(d['cost'] as num).toStringAsFixed(2)}';
       }
@@ -231,6 +281,7 @@ class EngineViewModel extends ChangeNotifier {
   }
 
   Future<void> toggleEngine() async {
+    if (!canToggle) return;
     busy = true;
     notifyListeners();
     try {
@@ -247,16 +298,24 @@ class EngineViewModel extends ChangeNotifier {
   }
 
   Future<void> forceRestart() async {
+    if (_svc.isBusy || busy) return;
     busy = true;
     notifyListeners();
     try {
-      await _svc.stop();
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      await _svc.start();
+      await _svc.restart();
     } catch (_) {}
     busy = false;
     notifyListeners();
     refresh();
+  }
+
+  Future<void> forceReset() async {
+    if (busy) return;
+    busy = true;
+    notifyListeners();
+    try { await _svc.forceReset(); }
+    catch (_) {} // EngineService retains the cleanup error for both views.
+    finally { busy = false; notifyListeners(); }
   }
 
   Future<void> installAssets() async {
@@ -282,6 +341,28 @@ class EngineViewModel extends ChangeNotifier {
     }
   }
 
+
+  Future<void> resetAssets() async {
+    if (installing || busy || _svc.status.value != EngineStatus.stopped) return;
+    installing = true;
+    installMsg = '重置并安装中…';
+    notifyListeners();
+    try {
+      final quarantineBytes = await EngineSetup.resetEngineAssets(onProgress: (n) {
+        installMsg = '已解压 $n 个文件…';
+        notifyListeners();
+      });
+      await _svc.refreshAssetsReady();
+      installMsg = '安装完成，可以启动引擎了；保留一份隔离资产 '
+          '${(quarantineBytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    } catch (e) {
+      installMsg = '重置或安装失败：$e；旧资产仍在原目录或隔离目录';
+    } finally {
+      installing = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> runSelfTest() async {
     if (!_svc.isRunning || selfTesting) return;
     selfTesting = true;
@@ -299,7 +380,7 @@ class EngineViewModel extends ChangeNotifier {
       done.complete({'error': m?['errorMessage'] as String?, 'text': text});
     });
     try {
-      await _svc.rpc({'type': 'prompt', 'message': '连通性自检：只回复两个字母 OK。'});
+      await _sess.runPrompt({'type': 'prompt', 'message': '连通性自检：只回复两个字母 OK。'});
       final r = await done.future.timeout(const Duration(seconds: 60),
           onTimeout: () => <String, dynamic>{'error': '60 秒内没有收到回复（超时）', 'text': ''});
       sw.stop();
@@ -360,9 +441,20 @@ class EngineViewModel extends ChangeNotifier {
   Future<WorkspaceEnterResult?> changeWorkspace(BuildContext context) async {
     final picked = await pickDirectory(context, initial: workspacePath);
     if (picked == null) return null;
-    final r = await _sess.enterWorkspace(picked);
-    await refresh();
-    return r;
+    try {
+      final WorkspaceEnterResult r;
+      if (_svc.hasRunBarrier) {
+        if (!context.mounted || !await confirmStopAndSwitch(context) || !context.mounted) return null;
+        r = await _sess.stopAndEnterWorkspace(picked);
+      } else {
+        r = await _sess.enterWorkspace(picked);
+      }
+      await refresh();
+      return r;
+    } catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      return null;
+    }
   }
 
   Future<void> setTrust(bool on) async {
@@ -566,22 +658,25 @@ class _EnginePageState extends State<EnginePage> {
   Widget _hero(PiTokens t, EngineService svc) {
     final status = svc.status.value;
     final running = status == EngineStatus.running;
-    final starting = status == EngineStatus.starting;
     final ready = svc.assetsReady.value;
     final title = switch (status) {
       EngineStatus.running => '引擎运行中',
       EngineStatus.starting => '启动中…',
+      EngineStatus.stopping => svc.cleanupError.value == null ? '停止中…' : '清理超时',
       EngineStatus.crashed => '引擎异常（已自愈 ${svc.autoRestartCount.value} 次）',
       EngineStatus.stopped => ready == false ? '引擎未就绪（先安装资产）' : '引擎已停止',
     };
     final dotColor = switch (status) {
       EngineStatus.running => t.ok,
       EngineStatus.starting => t.warn,
+      EngineStatus.stopping => t.warn,
       EngineStatus.crashed => t.errText,
       EngineStatus.stopped => ready == false ? t.warn : t.text3,
     };
     final subtitle = [
       '前台 Service · specialUse',
+      if (svc.foregroundError.value != null) svc.foregroundError.value!,
+      if (svc.markerError.value != null) svc.markerError.value!,
       '已自愈 ${svc.autoRestartCount.value} 次（退避 1s/2s/4s ×3）',
       vm.batteryIgnoring == true ? '电池白名单 ✓' : '电池白名单未加',
       if (vm.httpIdleTimeoutMs != null)
@@ -604,6 +699,11 @@ class _EnginePageState extends State<EnginePage> {
                 Text('错误：${svc.lastError.value}',
                     style: piText(t, size: 11.5, color: t.errText)),
               ],
+              if (vm.installMsg.isNotEmpty && !vm.installing) ...[
+                const SizedBox(height: 4),
+                Text(vm.installMsg,
+                    style: piText(t, size: 11.5, color: t.errText)),
+              ],
             ]),
           ),
         ]);
@@ -621,6 +721,15 @@ class _EnginePageState extends State<EnginePage> {
             icon: Icons.download_outlined,
             onTap: vm.installAssets,
           ),
+          SizedBox(width: narrow ? 0 : 8, height: narrow ? 8 : 0),
+          PiGhostButton(
+            label: '重置引擎资产',
+            expand: narrow,
+            height: 34,
+            onTap: status == EngineStatus.stopped
+                ? () => confirmResetEngineAssets(context, vm)
+                : null,
+          ),
         ];
       }
       final selfTest = PiPrimaryButton(
@@ -630,16 +739,17 @@ class _EnginePageState extends State<EnginePage> {
         onTap: vm.selfTesting ? null : () => confirmSelfTest(context, vm),
       );
       final startStop = PiGhostButton(
-        label: running || starting ? '停止引擎' : '启动引擎',
+        label: vm.startStopLabel,
         expand: narrow,
         height: 34,
-        onTap: vm.busy ? null : vm.toggleEngine,
+        onTap: vm.canToggle ? vm.toggleEngine : null,
       );
       final restart = PiGhostButton(
-        label: '强制重启',
+        label: svc.cleanupError.value != null ? '强制复位' : '强制重启',
         expand: narrow,
         height: 34,
-        onTap: vm.busy ? null : vm.forceRestart,
+        onTap: vm.busy ? null : svc.cleanupError.value != null
+            ? vm.forceReset : svc.isBusy ? null : vm.forceRestart,
       );
       if (narrow) {
         // 设计稿手机版（`pipoc_phone_portrait_engine.png`）：**一行三键**
@@ -988,6 +1098,7 @@ class _EnginePageState extends State<EnginePage> {
       onTap: openPicker,
       child: PiCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (svc.hasRunBarrier) Text('可停止引擎并切换', style: piText(t, size: 10, color: t.text3)),
         Row(children: [
           Text('工作区',
               style: piText(t, size: 12.5, weight: FontWeight.w600, color: t.text)),
@@ -1007,7 +1118,7 @@ class _EnginePageState extends State<EnginePage> {
             color: t.spec.workdirBg == null ? t.bgPanel : Color(t.spec.workdirBg!),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Text(vm.workspacePath ?? '加载中…',
+          child: Text(vm.workspaceLabel,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: piText(t, size: 11, mono: true, color: t.text)),
@@ -1196,6 +1307,7 @@ class _EnginePaneState extends State<EnginePane> {
                   switch (status) {
                     EngineStatus.running => '运行中',
                     EngineStatus.starting => '启动中',
+                    EngineStatus.stopping => svc.cleanupError.value == null ? '停止中' : '清理超时',
                     EngineStatus.crashed => '异常',
                     EngineStatus.stopped => '已停止',
                   },
@@ -1272,9 +1384,10 @@ class _EnginePaneState extends State<EnginePane> {
           },
           child: PiCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (svc.hasRunBarrier) Text('可停止引擎并切换', style: piText(t, size: 10, color: t.text3)),
               const PiSectionLabel('工作区'),
               const SizedBox(height: 8),
-              Text(vm.workspacePath ?? '加载中…',
+              Text(vm.workspaceLabel,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: piText(t, size: 11, mono: true, height: 1.6, color: t.text)),
@@ -1312,7 +1425,18 @@ class _EnginePaneState extends State<EnginePane> {
             onTap: vm.installing ? null : vm.installAssets,
           ),
           const SizedBox(height: 7),
+          PiGhostButton(
+            label: '重置引擎资产',
+            onTap: vm.installing || status != EngineStatus.stopped
+                ? null
+                : () => confirmResetEngineAssets(context, vm),
+          ),
+          if (vm.installMsg.contains('失败'))
+            Text(vm.installMsg, style: piText(t, size: 11, color: t.errText)),
+          const SizedBox(height: 7),
         ],
+        if (vm.installMsg.isNotEmpty && !vm.installing && svc.assetsReady.value != false)
+          Text(vm.installMsg, style: piText(t, size: 11, color: t.text2)),
         PiPrimaryButton(
           label: vm.selfTesting
               ? '自检中…'
@@ -1330,12 +1454,18 @@ class _EnginePaneState extends State<EnginePane> {
         PiGhostButton(label: '诊断包（三层脱敏）', onTap: _exportDiagnostics),
         const SizedBox(height: 7),
         PiGhostButton(
-          label: running ? '停止引擎' : '启动引擎',
+          label: vm.startStopLabel,
           // 稿（`*_tablet_wide_4pane.png` 右栏按钮栈最后一键）在**停止**态是危险色（红字红边）；
           // 引擎页运行卡里的三个键（含强制重启）都是中性色 ⇒ 危险色只挂「停止引擎」。
           danger: running,
-          onTap: vm.busy ? null : vm.toggleEngine,
+          onTap: vm.canToggle ? vm.toggleEngine : null,
         ),
+        if (svc.cleanupError.value != null) ...[
+          const SizedBox(height: 7),
+          PiGhostButton(label: '强制复位', onTap: vm.busy ? null : vm.forceReset),
+        ],
+        if (svc.foregroundError.value != null || svc.markerError.value != null)
+          Text([svc.foregroundError.value, svc.markerError.value].whereType<String>().join(' · ')),
         if (svc.assetsNeedsUpdate.value) ...[
           const SizedBox(height: 10),
           _miniBanner(t, svc),
