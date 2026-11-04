@@ -109,3 +109,40 @@ INFO         | setDisplayActiveConfig: id:0, 1080x2400
 INFO         | emulatorSetupEnvironment: Environment scene is not required
 USER_INFO    | Emulator is performing a full startup. This may take upto two minutes, or more.
 INFO         | Boot completed in 24950 ms
+INFO         | Increasing screen off timeout, logcat buffer size to 2M.
+INFO         | IPv4 server found: 192.168.1.1
+INFO         | Ignore IPv6 address: 4037:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 4037:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 4037:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 303d:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 303d:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 303d:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: f04a:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: f04a:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: f04a:7822:6602:0:2030:7822:6602:0
+INFO         | IPv4 server found: 192.168.1.1
+INFO         | Ignore IPv6 address: 4037:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 4037:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 4037:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 303d:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 303d:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 303d:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: f04a:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: f04a:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: f04a:7822:6602:0:2030:7822:6602:0
+INFO         | IPv4 server found: 192.168.1.1
+INFO         | Ignore IPv6 address: 4037:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 4037:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 4037:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 303d:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 303d:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: 303d:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: f04a:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: f04a:7822:6602:0:2030:7822:6602:0
+INFO         | Ignore IPv6 address: f04a:7822:6602:0:2030:7822:6602:0
+INFO         | Wait for emulator (pid 31820) 20 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)
+
+WARNING      | Not saving state: RAM not mapped as shared
+INFO         | Saving snapshot 'default_boot' took 2 ms
+INFO         | removeAll
+WARNING      | Netsim Wifi dns:///localhost:14639 is gone due to Stream removed (CANCELLED)
