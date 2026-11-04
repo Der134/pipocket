@@ -1,0 +1,12 @@
+Selected transport com.android.localtransport/.LocalTransport (formerly com.google.android.gms/.backup.BackupTransportService)
+Running incremental backup for 1 requested packages.
+Package com.pipocket.pipoc.debug with result: Backup is not allowed
+Backup finished with result: Success
+  1 : Local disk image
+Scheduling restore: Local disk image
+restoreStarting: 0 packages
+restoreFinished: -1000
+done
+ls: files/pihome/auth.json: No such file or directory
+ls: files/pihome/sessions/probe.jsonl: No such file or directory
+ls: files/logs/probe.log: No such file or directory

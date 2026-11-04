@@ -1,0 +1,15 @@
+
+package: name='com.pipocket.pipoc' versionCode='253' versionName='1.4.4' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+sdkVersion:'24'
+targetSdkVersion:'36'
+native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'
+
+Signer #1 certificate DN: CN=PiPocket, OU=Personal, O=PiPocket, L=Unknown, ST=Unknown, C=CN
+Signer #1 certificate SHA-256 digest: 450abf95a807d7e4d39fe6dc8dec8f37c60b7fe5402c2891c0df6c6f4310b556
+Signer #1 certificate SHA-1 digest: 4bf99798a970ce9e28d9c6d7a1e1e9627abdb092
+Signer #1 certificate MD5 digest: c4f8bfb1933ab8e584107acb72de1c49
+
+Algorithm : SHA256
+Hash      : 90A0B6593AF2AF3D4A53013AB68AA50A7399979F363D093A6D45087B154F9252
+Path      : F:\workspace\pipocket-rel-build\app\build\app\outputs\flutter-apk\app-release.apk
+

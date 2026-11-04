@@ -1,0 +1,31 @@
+HOME 2026-11-04T13:08:57.8894374+08:00
+KILL 2026-11-04T13:08:58.0631664+08:00
+BACKGROUND 2026-11-04T13:09:06.0753869+08:00
+
+u0_a364       1480  1434 com.pipocket.pipoc.debug
+
+
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  (nothing)
+
+-rw------- 1 u0_a364 u0_a364 27 2026-11-04 13:08 files/engine_active
+RESUME 2026-11-04T13:09:19.6721506+08:00
+
+u0_a364       1480  1434 com.pipocket.pipoc.debug
+u0_a364       7516  1480 pi
+
+
+
+    NotificationRecord(0x03fae8dc: pkg=com.pipocket.pipoc.debug user=UserHandle{0} id=1001 tag=null importance=2 key=0|com.pipocket.pipoc.debug|1001|null|10364 bbbc=0: Notification(channel=pipocket_engine_channel shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE|SILENT color=0x00000000 category=service vis=PRIVATE focusType=null))
+
+
+STOP 2026-11-04T13:09:49.7274202+08:00
+
+u0_a364       1480  1434 com.pipocket.pipoc.debug
+
+
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  (nothing)
+
+ls: files/engine_active: No such file or directory
+

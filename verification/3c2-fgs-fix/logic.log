@@ -1,0 +1,1743 @@
+
+== a11y_semantics_test.dart ==
+== PiSwitch：可选语义标签 ==
+  PASS  PiSwitch 新增 semanticLabel 参数
+  PASS  标签接进 Semantics
+  PASS  保留 toggled 状态（不回归）
+== 设置页：两处调用点传入标签 ==
+  PASS  _switch(title,...) 传设置名
+  PASS  工具开关传工具名
+== 会话过滤开关 ==
+  PASS  开关带语义标签
+  PASS  未留下半成品 MergeSemantics 包裹
+== 聊天圆钮（全 App 唯一完全无标签的可点控件）==
+  PASS  「＋」附件键有标签
+  PASS  发送键有标签
+  PASS  停止键有标签（A3：随压缩/生成切换，默认「停止生成」）
+  PASS  圆钮用 button 角色 + 标签
+  PASS  未传标签时行为不变（不额外包一层）
+== 工具卡进入语义树（A26）==
+  PASS  工具卡生成语义标签
+  PASS  标签含工具名与状态
+  PASS  状态覆盖已中止/运行中/执行失败
+  PASS  工具卡包进 Semantics
+== 口径：带 hint 的输入框不重复加标签 ==
+  PASS  composer 靠 hint 朗读，未重复加 label
+  PASS  搜索框靠 hint 朗读，未重复加 label
+
+a11y_semantics_test: 全部通过
+
+== a8_import_progress_test.dart ==
+== Dart：进度回调接线 ==
+  PASS  WorkspaceManager 暴露进度回调
+  PASS  同一 picker 通道装处理器（双向）
+  PASS  读取 copied 计数
+  PASS  导入前确保已装处理器（幂等）
+  PASS  UI 设置回调
+  PASS  进度文案
+  PASS  进度弹窗不可点掉（拷贝不可中途取消）
+  PASS  结束后取消定时刷新
+  PASS  结束后解除回调（不留悬挂引用）
+  PASS  引入 dart:async（Timer）
+== Kotlin：进度回推 ==
+  PASS  保存通道引用（供回推）
+  PASS  节流常量 = 25
+  PASS  回推方法名一致
+  PASS  在 UI 线程回推（Flutter 通道要求）
+== Kotlin：SAF 选择器起点 extra —— 实验证伪，已回退（不留投机代码） ==
+  PASS  选目录 intent 上不再挂额外 extra（本机 MIUI 不理会 EXTRA_INITIAL_URI，见证据 §29）
+  PASS  回退结论在源码留痕（避免将来又被"顺手加回去"）
+== 「最近」路径：复用既有写入链 ==
+  PASS  setCurrentPath 会把路径写进最近列表
+  PASS  最近列表有上限（不无限增长）
+
+a8_import_progress_test: 全部通过
+
+== a8_saf_import_test.dart ==
+== Dart：通道与语义 ==
+  PASS  导入走既有 picker 通道（不新建通道）
+  PASS  方法名 pickDirectoryAndImport
+  PASS  取消/失败 ⇒ null（不当错误抛）
+  PASS  文档里写明「不同步」语义
+  PASS  picker 里有系统目录导入入口
+  PASS  入口说明含「一次性拷贝」
+  PASS  入口说明含「同名整目录替换」
+  PASS  导入成功走与「选中目录」同一出口
+  PASS  UI 明示上限
+== Kotlin：SAF 树 + 递归拷贝 ==
+  PASS  用 ACTION_OPEN_DOCUMENT_TREE
+  PASS  持久化读授权
+  PASS  用 DocumentsContract 遍历树
+  PASS  子节点 URI 构造正确
+  PASS  区分目录/文件
+  PASS  递归拷贝函数存在
+  PASS  有文件数上限
+  PASS  落到 App 专属目录 imported/ 子目录
+  PASS  目标是 App 专属外部目录（免权限）
+  PASS  待回执字段存在
+  PASS  请求码独立
+  PASS  拷贝在后台线程（不卡 UI）
+  PASS  未引入 androidx.documentfile（保持零新依赖）
+  PASS  未实际使用 DocumentFile API（注释里提到不算）
+== 与既有能力不冲突 ==
+  PASS  pickFile 仍存在（附件功能不回归）
+  PASS  上限值 = 5000（与 UI 文案一致）
+== 上架合规（2026-10-20）：受限权限与桥已移除 ==
+  PASS  不再声明「所有文件访问」
+  PASS  不再声明 Termux 运行时权限
+  PASS  不再声明安装 APK 权限
+  PASS  不再声明电池豁免直达权限
+  PASS  Termux 桥接收器已移除
+  PASS  桥权限页已移除
+  PASS  安装用 FileProvider 已移除
+  PASS  原生不再暴露「所有文件访问」检查
+  PASS  原生不再暴露共享存储根
+  PASS  Gradle 不再注入 Termux 占位符
+  PASS  包名不变（可覆盖升级）
+== 导出走系统「另存为」 ==
+  PASS  原生 saveFile 方法存在
+  PASS  用 ACTION_CREATE_DOCUMENT
+  PASS  另存为请求码独立
+  PASS  Dart 侧封装 saveFileViaSaf
+  PASS  引擎页导出（HTML/诊断包）走另存为
+  PASS  不再直接宣告只写进 App 目录
+  PASS  会话页 HTML 导出走另存为
+  PASS  聊天页 HTML 导出走另存为
+  PASS  旧工作区迁移留痕
+  PASS  目录浏览器根改为 App 专属目录
+
+a8_saf_import_test: 全部通过
+
+== asset_bundle_test.dart ==
+PASS partial_or_mixed_bundle_rejected
+PASS npm_unpack_failure_preserves_both
+PASS pi_unpack_failure_preserves_both
+PASS second_swap_failure_rolls_back_first
+PASS active_marker_failure_preserves_both
+PASS install_failure_still_leaves_previous_bundle
+PASS destination_exists_cleans_owned_residue
+PASS committed_bundle_cleans_old_and_stage
+PASS missing_destination_restores_single_old
+PASS multiple_old_trees_preserved_unknown
+PASS kill_between_swaps_recovers_old_bundle
+PASS corrupt_journal_preserved_unknown
+PASS corrupt_journal_allows_force_reset_and_reinstall
+PASS multiple_old_dirs_quarantined_not_deleted_silently
+PASS missing_marker_preserves_old_asset
+PASS force_reset_does_not_touch_pihome_sessions_auth
+asset_bundle_test: PASS
+
+== asset_staleness_test.dart ==
+  PASS  reconcile() 可定位
+  PASS  reconcile() 重算资产版本状态（D-C 根因 1）
+  PASS  reconcile() 仍做引擎响应性对账
+  PASS  reconcile() 仍 touch status 通知 UI
+  PASS  refreshAssetsStaleness() 可定位
+  PASS  重算走 assetsStatus()（真实读盘）
+  PASS  重算刷新 assetsNeedsUpdate（提示条据此出现）
+  PASS  重算刷新 marker 实际版本（提示条措辞的数据源）
+  PASS  重算失败静默（不把异常抛给对账路径）
+  PASS  重算不改引擎状态（不得因资产过期把 running 置成别的）
+  PASS  重算不碰进程（不停引擎、不阻断已运行的引擎）
+  PASS  重算不改写 assetsReady（否则引擎页会把「停止引擎」整行换成「重装资产」）
+  PASS  refreshAssetsReady 仍写 assetsReady
+  PASS  refreshAssetsReady 仍写 needsUpdate
+  PASS  refreshAssetsReady 也记 marker 实际版本
+  PASS  needsUpdate 口径 = marker 存在且版本不一致
+  PASS  installed 口径仍要求版本一致（marker 过期 ⇒ 不算已安装）
+  PASS  提示条仍由 assetsNeedsUpdate 门控
+  PASS  提示条文案仍在
+  PASS  提示条显示设备**已装**（marker）实际版本，不再把内嵌期望值说成设备值
+  PASS  提示条同时给出内嵌期望版本
+
+asset_staleness_test: 全部通过
+
+== asset_transaction_test.dart ==
+asset_transaction_test: PASS
+
+== async_runs_test.dart ==
+async_runs_test:
+  PASS  全空 ⇒ null
+  PASS  mode 解析
+  PASS  started 解析
+  PASS  ended 解析
+  PASS  duration 解析
+  PASS  terminal observed ⇒ 已完成
+  PASS  已完成不是 running
+  PASS  task 解析
+  PASS  output 含标记
+  PASS  标题=短id · mode
+  PASS  副标题含状态与时长
+  PASS  短 id 不截断短串
+  PASS  log 无 Ended + terminal 缺失 ⇒ 运行中
+  PASS  running 标记
+  PASS  log 有 Ended ⇒ 已完成（优先于 terminal）
+  PASS  terminal unknown 且无 log ⇒ 状态未知
+  PASS  pending ⇒ 启动中
+  PASS  启动中也算 live（可能还活着，给停止/steer）
+  PASS  pending 超时 ⇒ 已失效
+  PASS  已失效不给停止/steer
+  PASS  unknown ⇒ 状态未知（不再冒充运行中）
+  PASS  状态未知不算 live
+  PASS  log Ended 优先于 terminal unknown
+  PASS  observed + exitCode!=0 ⇒ 异常
+  PASS  observed + exitCode 0 ⇒ 已完成
+  PASS  坏 JSON ⇒ 状态未知
+  PASS  仅 output：task 仍解析
+  PASS  仅 output：其余字段为空
+  PASS  运行中置顶
+  PASS  无运行时按 started 倒序
+  PASS  空汇总文案
+  PASS  汇总计数
+  PASS  输出超长截断
+  PASS  费用格式化（≥1 分）
+  PASS  副标题含费用
+  PASS  不足一分显示 <$0.01
+  PASS  无费用数据 ⇒ 不显示金额
+  PASS  汇总合计（0.0123+0.004 ⇒ $0.02）
+  PASS  只统计有 cost 的 run
+  PASS  已失效可清理
+  PASS  状态未知可清理
+  PASS  已完成/运行中不可清理
+  PASS  dirPath 透传（清理入口用）
+  PASS  历史四条
+  PASS  历史成功条目
+  PASS  error/failed ⇒ 失败
+  PASS  outcome=stopped ⇒ 已停止
+  PASS  纯 runId 条目用 run + 短 id
+  PASS  坏 JSON ⇒ 空
+  PASS  null ⇒ 空
+  PASS  形状不对 ⇒ 空
+async_runs_test: 51 通过 / 0 失败
+
+== attach_test.dart ==
+  PASS  小图片放行
+  PASS  无 mime 按扩展名识别图片
+  PASS  文本放行
+  PASS  json mime 放行
+  PASS  代码扩展名放行
+  PASS  大文本拒绝并指路 read 工具
+  PASS  大图片拒绝
+  PASS  PDF 明确拒绝（不假装支持）
+  PASS  docx 拒绝
+  PASS  压缩包拒绝
+  PASS  未知类型拒绝
+  PASS  图片进 images 字段
+  PASS  文本包成代码块
+  PASS  各附件按加入顺序拼接
+  PASS  用户文字在附件内容之后
+  PASS  图片在 message 里有占位标注
+  PASS  仅附件也可发送
+  PASS  无附件时原样透传
+  PASS  input=["text"] ⇒ 不支持图像
+  PASS  input 含 image ⇒ 支持图像
+  PASS  缺 input ⇒ 保守判为不支持
+  PASS  input 非列表 ⇒ 保守判为不支持
+  PASS  空条目 ⇒ 不支持
+  PASS  findModel 按 provider+id 命中
+  PASS  同 id 异 provider ⇒ 不误命中
+  PASS  provider 缺省时按 id 命中
+  PASS  空 id ⇒ null
+  PASS  无此模型 ⇒ null
+  PASS  同 provider 优先返回本家视觉模型
+  PASS  本家没有视觉模型 ⇒ 回落全局候选
+  PASS  空目录 ⇒ 空候选
+  PASS  模型支持图像时文案不变（不回归）
+  PASS  模型不支持时不谎称「已作为视觉输入」
+  PASS  不支持时文案如实说明
+  PASS  不支持时图片**仍按原样组装**（是否强发由用户点选决定）
+
+attach_test: 全部通过
+
+== chat_reducer_test.dart ==
+  PASS  历史两条：toolResult 配对进工具卡，不再单独成条
+  PASS  user 文本块
+  PASS  assistant 思考/文本/工具三块
+  PASS  toolCall 参数为 JSON
+  PASS  toolResult 按名字配对回填到工具卡
+  PASS  历史块整段显示（reveal=-1）
+  PASS  两个 toolResult 都配到同一张 assistant 卡
+  PASS  按 toolCallId 精确配对，不串卡
+  PASS  local 回显被跳过，不产生 UI 副作用
+  PASS  absorb 回显被吸收并要求滚动
+  PASS  agent_start → streamStarted + ticker
+  PASS  text_delta 累积
+  PASS  流式块从 0 开始揭示（打字机）
+  PASS  纯文本增量不要求当帧 setState（交给 Ticker）
+  PASS  thinking 块组装
+  PASS  toolcall_start 置 runningTool
+  PASS  toolcall_end 用完整 arguments 覆盖
+  PASS  工具卡出现要求当帧 setState（不参与打字机）
+  PASS  工具卡不做打字机
+  PASS  终稿替换增量（组装中的块被丢弃）
+  PASS  终稿 reveal 复位为整段显示
+  PASS  终稿要求 setState + 滚动
+  PASS  终稿后无进行中的 assistant
+  PASS  错误也要求 setState（不能静默丢弃）
+  PASS  errorMessage/stopReason=error → 渲染 error 块
+  PASS  友好归因：401 → 引导重录 key
+  PASS  原始错误附末尾（不吞排查依据）
+  PASS  无 errorMessage 的失败同样不丢
+  PASS  中止终稿要求刷新+滚动
+  PASS  中止不丢消息、不重复
+  PASS  半截正文保留在提示之前
+  PASS  提示与半截内容并存
+  PASS  中止终稿后无进行中的 assistant
+  PASS  工具中止仍是一条消息
+  PASS  已产出的正文不丢
+  PASS  工具卡仍为已中止
+  PASS  提示追加在末尾
+  PASS  断流也保留半截
+  PASS  断流提示归因不变
+  PASS  历史回放不丢中止消息
+  PASS  历史回放保留半截
+  PASS  历史回放补出中止提示
+  PASS  message_end 重建后工具卡暂无输出（复现条件成立）
+  PASS  message_end 之后 tool_execution_end 仍按 id 回填输出（ISSUE-044 回归）
+  PASS  回填后 runningTool=false
+  PASS  agent_settled → streamEnded（页面刷新统计）
+  PASS  reset 清空消息与进行中状态
+  PASS  工具卡仍在
+  PASS  工具结果里的图片挂到同一张卡
+  PASS  图片 mime/note 解析
+  PASS  base64 逐字保留
+  PASS  尺寸护栏与估算
+  PASS  纯图片结果没有文本（渲染层改为看图，不再像空输出）
+  PASS  content 里的 image 块独立成块
+  PASS  独立块 mime
+  PASS  contentText 语义**不变**（不加 [图片] 占位：它参与回显去重）
+  PASS  实时路径文本+图片并存
+  PASS  实时路径 mime
+  PASS  实时路径回填后结束运行态
+  PASS  无 data / 空 data 的 image 块被跳过
+  PASS  >8MB 估算 ⇒ tooLarge（渲染层只说明，不解码）
+  PASS  小图不拦
+  PASS  非图片块 ⇒ null
+  PASS  精确匹配仍被跳过（不回归）
+  PASS  ISSUE-088：附图消息的引擎回显被认作同一条（无重复气泡）
+  PASS  ISSUE-088：匹配后待抑制项被消费
+  PASS  ISSUE-088：absorb 模式带注记仍被吸收
+  PASS  负例：前缀相同但非图片注记 ⇒ 当作新消息吸收（不误吞）
+  PASS  负例：未消费待抑制项（留给真正的那条回显）
+  PASS  负例：换行后不是 [Image: …] ⇒ 也当新消息
+  PASS  空错误兜底文案
+  PASS  空串兜底
+  PASS  402 → 充值指引
+  PASS  429 → 限流指引
+  PASS  5xx → 服务端异常指引
+  PASS  网络错误 → 网络指引
+  PASS  未知错误也有兜底且不吞原文
+  PASS  中止前工具卡在运行
+  PASS  按停止 ⇒ 立即标记已中止
+  PASS  中止后 pi 报 error ⇒ 仍显示已中止（不显示失败）
+  PASS  新轮次的普通错误仍显示失败
+
+chat_reducer_test: 全部通过
+
+== compact_diag_frame_test.dart ==
+  PASS  出帧行带方向
+  PASS  ISO 时间戳（毫秒精度）
+  PASS  带 type
+  PASS  compact 原始帧文本落盘
+  PASS  凭证不落盘（走既有脱敏）
+  PASS  apiKey 值被打码
+  PASS  入帧行带方向
+  PASS  响应帧 type 落盘
+  PASS  响应行带时间差（elapsedMs）
+  PASS  sk- token 被打码
+  PASS  sk- token 保留前 5 位便于辨认
+  PASS  ISSUE-089：ak- 密钥标识被打码
+  PASS  ISSUE-089：ak- 保留前缀+4 位便于辨认
+  PASS  ISSUE-089：org- 账号标识被打码
+  PASS  ISSUE-089：org- 只留前缀
+  PASS  ISSUE-089：wrk_ 工作区标识被打码
+  PASS  ISSUE-089：wrk_ 只留前缀
+  PASS  ISSUE-089：<裸 id> 被打码
+  PASS  ISSUE-089：<裸 id> 归一为 <***>
+  PASS  负例：普通字段名不被误伤
+  PASS  负例：user-agent 这类短词不误伤
+  PASS  负例：短 key-value 不误伤
+  PASS  无帧文本时不写 frame 字段
+  PASS  无时间差时不写 elapsedMs 字段
+  PASS  flag 默认关（不污染正常日志）
+  PASS  flag 从 engine_args.json 读（既有 App 侧机制）
+  PASS  落盘走 EngineLog.diagFrameLine（含脱敏）
+  PASS  门控的帧类型 = compact / abort
+  PASS  本代 _rpc() 可定位
+  PASS  出帧：rpc() 落「请求已发出」这一刻
+  PASS  出帧：记发出时刻供时间差
+  PASS  _onLine() 可定位
+  PASS  入帧：compact/abort 响应帧落盘
+  PASS  入帧：响应帧带 elapsedMs（与出帧的时间差）
+  PASS  入帧：pi 侧 compaction 事件帧也落（如 compaction_start）
+
+compact_diag_frame_test: 全部通过
+
+== compact_receipt_test.dart ==
+  PASS  前后都有 → 显示差值（ISSUE-060 验收原文格式）
+  PASS  零值按有值处理（空会话压缩的合法结果）
+  PASS  差值 0 也如实显示（压缩没省就是没省，不美化）
+  PASS  只有前值 → 说明压缩前规模 + 如实标注
+  PASS  只有前值且为 0 → 不误判成"都没有"
+  PASS  都拿不到 → 退回兜底文案
+  PASS  只有后值（异常序）也走兜底
+
+compact_receipt_test: 全部通过
+
+== compact_stop_test.dart ==
+== compactFailureText（纯函数） ==
+  PASS  Compaction cancelled ⇒ 已取消压缩
+  PASS  aborted ⇒ 已取消压缩
+  PASS  Nothing to compact ⇒ 小会话短路文案
+  PASS  其它错误仍如实回显（前辍压缩失败）
+== chat_page.dart 接线契约 ==
+  PASS  新增 _compacting 状态位
+  PASS  压缩开始置 _compacting=true
+  PASS  压缩结束复位（finally）
+  PASS  压缩期间 composer 视为运行中 ⇒ 停止键可见
+  PASS  停止键语义标签随场景切换（A7 无障碍）
+  PASS  压缩中的输入提示给出停止路径
+  PASS  失败/异常两路都走 compactFailureText
+  PASS  _stop() 经会话守卫发送带归属的 abort RPC
+== ui/chat.dart 契约 ==
+  PASS  PiComposer 新增 stopSemanticLabel（默认不变）
+  PASS  停止键使用传入标签（不再硬编码）
+
+compact_stop_test: 全部通过
+
+== context_stats_test.dart ==
+  PASS  present = true
+  PASS  tokens 取 contextUsage.tokens
+  PASS  percent 取 contextUsage.percent
+  PASS  token 数不取累计 tokens.total
+  PASS  tokens/contextWindow 折算 10%
+  PASS  present = true
+  PASS  tokens = null
+  PASS  压缩回执 token = null（不取累计值）
+  PASS  percent = null（不取累计值）
+  PASS  present = false
+  PASS  旧引擎 token = tokens.total
+  PASS  旧引擎按 5000/10000 折算 50%
+  PASS  旧引擎无 contextWindow ⇒ null
+  PASS  空 contextUsage 仍按存在处理
+  PASS  空 contextUsage ⇒ percent null
+  PASS  contextWindow=0 ⇒ null
+  PASS  非法类型 token ⇒ null
+  PASS  非法类型 percent ⇒ null
+
+context_stats_test: 全部通过
+
+== diag_failure_frames_test.dart ==
+== 开关与白名单（不回归既有口径）==
+  PASS  compact/abort 白名单保持原样
+  PASS  prompt 只记时刻（不落「→」行）
+  PASS  失败帧开关存在（可关回）
+== 失败帧判据（仅失败，降噪）==
+  PASS  按 success:false 判失败响应
+  PASS  message_end 用纯函数判失败（不是顶层 stopReason）
+  PASS  pi 的 error 事件帧也落
+  PASS  失败帧落盘（带类型）
+  PASS  failed 门控存在
+  PASS  compact/abort 仍按类型白名单落（成功也落）
+  PASS  没记到时刻时省略 elapsedMs（不猜）
+== 纯函数 messageEndFailed（与 chat_reducer 的 UI 口径一致）==
+  PASS  message.stopReason=error ⇒ 失败
+  PASS  message.errorMessage 非空 ⇒ 失败
+  PASS  正常结束 ⇒ 不落
+  PASS  空 errorMessage ⇒ 不落
+  PASS  无 message ⇒ 不落
+  PASS  **顶层** stopReason=error 不算（首轮踩过：这让 B16 一条帧都没落）
+== 出帧时刻簿（prompt 也要记，否则失败帧没有时间差）==
+  PASS  按 id 记命令类型
+  PASS  prompt 记类型但不落「→」行
+  PASS  引擎退出/重启时清空（与 _diagSentAt 同寿命）
+== 开关仍由既有设置项控制（B15 的 UI 路径）==
+  PASS  诊断开关读 engine_args.json 同一键
+  PASS  设置页仍有该开关入口（B15 已落地）
+
+diag_failure_frames_test: 全部通过
+
+== diag_switch_test.dart ==
+  PASS  引擎侧读顶层键 diagCompactFrames 且要求 == true（严格比较）
+  PASS  引擎按当前代读取诊断开关
+  PASS  SettingsManager 提供 setDiagCompactFrames
+  PASS  开启时写**顶层键** j['diagCompactFrames']（不是塞进 args）
+  PASS  关闭时删键（文件保持干净）
+  PASS  不碰 args（该键是自定义键，不是 CLI 标志）
+  PASS  经 _updateEngineArgs 串行落盘（与其它启动参数同一入口）
+  PASS  SettingsManager 提供 diagCompactFrames 读回
+  PASS  设置页开关初值取自 engine_args（_args），与落盘同源
+  PASS  设置页回调调用 setDiagCompactFrames
+  PASS  设置页有可见标题「compact 诊断帧」
+  PASS  提示用户需重启引擎生效（与其它启动参数一致）
+  PASS  过时文案「批次3后排期」已移除
+  PASS  替换为如实文案（附件已可用）
+
+diag_switch_test: 全部通过
+
+== error_attribution_test.dart ==
+  PASS  401 标题归因
+  PASS  401 → 供应商设置
+  PASS  402 标题归因
+  PASS  402 → 供应商设置
+  PASS  429 标题归因
+  PASS  429 → 网络与重试设置
+  PASS  429 带重试次数解释
+  PASS  timeout → 网络设置
+  PASS  中文连接失败 → 网络设置
+  PASS  abort 单独归因
+  PASS  abort 无动作
+  PASS  未知错误保留原文
+  PASS  未知错误无路由
+  PASS  空错误兜底文案
+  PASS  No API key for … → 供应商设置
+  PASS  缺凭证标题点名 API Key
+  PASS  全小写 no api key → 供应商设置
+  PASS  missing api key → 供应商设置
+  PASS  全大写 MISSING API KEY → 供应商设置
+  PASS  410 + delisted → 供应商/模型设置
+  PASS  410 标题点名模型不可用
+  PASS  中文「已下架」→ 供应商/模型设置
+  PASS  中文「已下线」→ 供应商/模型设置
+  PASS  ISSUE-068 真机 410 原文 → 供应商/模型设置
+  PASS  ISSUE-068 原文标题 = 模型不可用
+  PASS  503 不被 F2c 抢走（无 model 上下文）
+  PASS  Connection error. → 网络设置
+  PASS  Connection error. 标题归网络
+  PASS  Network Unreachable → 网络设置
+  PASS  unknown model → 供应商/模型设置
+  PASS  unsupported model → 供应商/模型设置
+  PASS  Invalid Model → 供应商/模型设置
+error_attribution: 全部通过
+
+== extension_ui_test.dart ==
+  PASS  select 解析 + 需回执
+  PASS  confirm 解析
+  PASS  input 解析
+  PASS  editor 带 prefill
+  PASS  notify 缺省 info + 免回执
+  PASS  setStatus 解析
+  PASS  setWidget 解析
+  PASS  setTitle 解析
+  PASS  set_editor_text 解析
+  PASS  未知 method 返回 null 不抛
+  PASS  非 extension_ui 帧返回 null
+  PASS  缺 id 的帧拒收
+  PASS  4 个对话框请求进 pending
+  PASS  fire-and-forget 不进 pending
+  PASS  select 应答组帧正确
+  PASS  重复应答幂等丢弃
+  PASS  cancelAll 全部回 cancelled 且清表
+  PASS  cancelAll 同时清落点状态（status/widget/title/editorText）
+  PASS  二次 cancelAll 空转
+  PASS  setStatus 写入
+  PASS  statusText 缺省 = 清除该键
+  PASS  setWidget 按 placement 存
+  PASS  widgetLines 缺省 = 清除
+  PASS  widgetPlacement 缺省 aboveEditor
+  PASS  setTitle 存 lastTitle
+  PASS  set_editor_text 存 editorText
+
+extension_ui_test: 全部通过
+
+== friendly_error_test.dart ==
+  PASS  No API key for … 走 Key 分支（不落兜底）
+  PASS  原始错误不吞掉
+  PASS  全小写 no api key
+  PASS  missing api key
+  PASS  全大写 MISSING API KEY
+  PASS  invalid api key（既有语义）
+  PASS  401（既有语义）
+  PASS  402 余额分支
+  PASS  429 限流分支
+  PASS  5xx 分支
+  PASS  网络分支
+  PASS  未知错误仍落兜底
+  PASS  空错误文案不变
+  PASS  修前表达式确实丢 raw（对照基线）
+  PASS  回执首段仍是动作行
+  PASS  回执保留原始错误（F2a 取证闸）
+  PASS  回执是单行（hero 副标题用中点拼接，不被撑断）
+  PASS  回执比修前表达式多出 raw
+  PASS  raw 里的换行/制表折算成空格
+  PASS  超长 raw 截断带上限
+  PASS  raw 为空时只留动作行（不凭空造原文）
+  PASS  410 Gone/delisted → 模型下架动作
+  PASS  F2c 也保留原始错误
+  PASS  F2c 动作指向「设置 · 模型」
+  PASS  中文「已下线」
+  PASS  中文「已下架」
+  PASS  no such model
+  PASS  model not found
+  PASS  model unavailable
+  PASS  ISSUE-068 真机 410 原文
+  PASS  F2c 关键词：410
+  PASS  F2c 关键词：gone
+  PASS  F2c 关键词：GONE
+  PASS  F2c 关键词：delisted
+  PASS  F2c 关键词：Decommissioned
+  PASS  F2c 关键词：model not found
+  PASS  F2c 关键词：no such model
+  PASS  F2c 关键词：not available
+  PASS  F2c 关键词：unavailable
+  PASS  F2c 关键词：已下架
+  PASS  F2c 关键词：已下线
+  PASS  503 Service Unavailable 仍走 5xx
+  PASS  502 仍走 5xx
+  PASS  Connection error. → 网络动作（不落兜底）
+  PASS  F2d 保留原始错误
+  PASS  socket closed → 网络动作
+  PASS  network unreachable → 网络动作
+  PASS  连接失败：socket closed → 网络动作
+  PASS  大小写无关 Network
+  PASS  timed out → 网络动作
+  PASS  F2d 网络关键词：connection
+  PASS  F2d 网络关键词：socket
+  PASS  F2d 网络关键词：network
+  PASS  F2d 网络关键词：timed out
+  PASS  F2d 网络关键词：timeout
+  PASS  F2d 网络关键词：ETIMEDOUT
+  PASS  F2d 网络关键词：ECONNREFUSED
+  PASS  F2d 网络关键词：ENOTFOUND
+  PASS  F2d 网络关键词：超时
+  PASS  F2d 网络关键词：连接失败
+  PASS  F2d 网络关键词：网络
+  PASS  unknown model → 模型不可用动作
+  PASS  unsupported model → 模型不可用动作
+  PASS  invalid model（大小写无关）
+  PASS  model not found（F2c 回归）
+  PASS  402 仍归余额
+  PASS  429 仍归限流
+  PASS  缺凭证优先于网络
+  PASS  503 仍归服务端异常（顺序回归）
+  PASS  Request was aborted → 中止动作（不落兜底）
+  PASS  中止类保留原始错误
+  PASS  B4 中止关键词：aborted
+  PASS  B4 中止关键词：Aborted
+  PASS  B4 中止关键词：cancelled
+  PASS  B4 中止关键词：canceled
+  PASS  B4 中止关键词：terminated
+  PASS  B4 中止关键词：已中止
+  PASS  B4 中止关键词：已取消
+  PASS  中止分支不抢网络（顺序回归）
+  PASS  中止分支不抢余额
+  PASS  中止分支不抢限流
+  PASS  中止分支不抢缺凭证
+  PASS  中止分支不抢模型不可用
+  PASS  未知错误仍落兜底（B4 回归）
+
+friendly_error: 全部通过
+
+== key_parse_test.dart ==
+  PASS  纯 key 原样返回
+  PASS  两侧空白剥掉
+  PASS  成对双引号剥掉
+  PASS  成对单引号剥掉
+  PASS  export 赋值剥壳
+  PASS  大写名赋值剥壳
+  PASS  含单个等号的 key 原样保留（截断 bug 回归）
+  PASS  多个等号全保留
+  PASS  结尾等号不剥、不判空
+  PASS  赋值右侧内部等号保留
+  PASS  小写名不误判为赋值（不剥）
+  PASS  小写名=不剥壳
+  PASS  小写名带 export 也不剥
+  PASS  空串返回 null
+  PASS  纯空白返回 null
+  PASS  多行返回 null
+  PASS  残缺赋值（右侧为空）返回 null
+  PASS  单边引号不动
+  PASS  Export 首字母大写不算赋值语句
+  PASS  等号两侧空格照剥
+  PASS  首字母大写名不算赋值
+  PASS  export + 引号组合剥干净
+
+key_parse_test: 全部通过
+
+== latex_render_test.dart ==
+  PASS  上标数字
+  PASS  希腊字母（命令后吃一个空格=桌面同款行为，latex.js:696）
+  PASS  下标
+  PASS  行内分式
+  PASS  复合分式加括号
+  PASS  平方根
+  PASS  sum 上下限全映射成功
+  PASS   符号
+  PASS  
+  PASS  ≠
+  PASS  hat 组合符
+  PASS  实数集
+  PASS  text 原样
+  PASS  left/right 吞掉
+  PASS  未知命令回退
+  PASS  未闭合组回退
+  PASS  空式回退
+  PASS  组合常用式
+  PASS  多位上标
+  PASS  nabla
+
+latex_render_test: 全部通过
+
+== layout_breakpoints_test.dart ==
+  PASS  OPPO 竖屏 360×792（PiDensity.phone）
+  PASS  OPPO 横屏 792×360（PiDensity.phoneLandscape）
+  PASS  Pad 竖屏 854×1280（PiDensity.tablet）
+  PASS  Pad 横屏 1280×854（PiDensity.wide）
+  PASS  699 宽仍为手机档（PiDensity.phone）
+  PASS  700 宽进入平板档（PiDensity.tablet）
+  PASS  1100×500 仍是手机横屏（PiDensity.phoneLandscape）
+  PASS  1100×501 回落平板档（PiDensity.tablet）
+  PASS  1101 宽进入四栏档（PiDensity.wide）
+  PASS  900×400 手机横屏（PiDensity.phoneLandscape）
+  PASS  900×800 平板（PiDensity.tablet）
+layout_breakpoints: 全部通过
+
+== markdown_render_test.dart ==
+  PASS  H1
+  PASS  H2
+  PASS  段落
+  PASS  无序列表逐条
+  PASS  有序列表保留编号
+  PASS  引用合并
+  PASS  围栏代码 + 语言
+  PASS  收尾段落
+  PASS  围栏内原样保留
+  PASS  未闭合围栏不吞文本
+  PASS  段内软换行
+  PASS  bold
+  PASS  italic
+  PASS  inline code
+  PASS  link 带 url
+  PASS  strikethrough
+  PASS  boldItalic
+  PASS  不配对→原文
+  PASS  纯文本快速路径
+  PASS  行内 math 段
+  PASS  货币文本不误配
+  PASS  display math 成块
+  PASS  displayMathOf 判定
+
+markdown_render_test: 全部通过
+
+== mcp_config_test.dart ==
+== mcp list --json 解析 ==
+  PASS  解析出 2 个服务器
+  PASS  HTTP 名解析
+  PASS  url 形态识别为 http
+  PASS  failed 不算 ok
+  PASS  error 原文保留
+  PASS  stdio 名解析
+  PASS  stdio 不判为 http
+  PASS  ok 形态识别
+  PASS  tools 列表解析
+  PASS  无 resources 字段 ⇒ false
+  PASS  resources:true 解析（pi 1.2.0 形态）
+  PASS  scope 解析
+  PASS  enabled=false 解析
+  PASS  exposure 解析
+== 容错 ==
+  PASS  无 JSON → 空列表
+  PASS  非对象条目被丢弃
+  PASS  servers 非数组 → 空列表
+  PASS  坏 JSON → 空列表（不抛）
+== buildMcpAddArgs：stdio ==
+  PASS  stdio 参数顺序与分隔符
+== buildMcpAddArgs：http ==
+  PASS  http 形态不含 -- 分隔
+== buildMcpAddArgs：非法输入 ==
+  PASS  空名称抛 ArgumentError
+  PASS  stdio 缺命令抛 ArgumentError
+  PASS  未知 exposure 不写入参数
+== OAuth URL 提取 ==
+  PASS  提取首个 http(s) URL
+  PASS  无 URL → null
+== 项目级 mcp.json 名称索引 ==
+  PASS  名称排序
+  PASS  mcpServers 非对象 → 空
+  PASS  坏 JSON → 空
+== 暴露模式文案 ==
+  PASS  模式集合与 CLI 一致
+  PASS  hidden 文案标明停用
+  PASS  未知模式原样返回
+== mcp.json 配置视图（ISSUE-082）==
+  PASS  解析出 3 个条目
+  PASS  读取服务器级 exposure
+  PASS  url 条目 = 定义型
+  PASS  toolExposure 计数
+  PASS  缺省 exposure = codemode
+  PASS  无 command/url/type = 覆盖型
+  PASS  坏 JSON ⇒ 空 map（展示层不猜）
+  PASS  mcpServers 非对象 ⇒ 空 map
+  PASS  别名合法、model-only 非法（MCP 只有 4 级）
+== setMcpExposureIn：保留字段（ISSUE-082）==
+  PASS  写入 exposure
+  PASS  command/args 保留（走 CLI add 会丢）
+  PASS  env 保留
+  PASS  顶层键保留
+  PASS  其他服务器逐字保留
+  PASS  保留原缩进 + 末尾换行（对齐 pi editMcpServers）
+== setMcpExposureIn：pi 写回语义（ISSUE-082）==
+  PASS  codemode 写非覆盖项 ⇒ 删键（回默认，pi config.js:139-144）
+  PASS  codemode 写覆盖项 ⇒ 保留键
+  PASS  null ⇒ 删键
+  PASS  别名 codemode-deferred 落盘为 codemode
+  PASS  别名经规范化后同属「写默认 ⇒ 删键」
+== setMcpExposureIn：失败闭合（ISSUE-082）==
+  PASS  未知服务器 ⇒ 抛错
+  PASS  model-only ⇒ 抛错（第五级在 MCP 不可达）
+  PASS  坏 JSON ⇒ 抛错
+  PASS  mcpServers 非对象 ⇒ 抛错
+  PASS  空文件里无该服务器 ⇒ 抛错
+== setMcpToolExposureIn（ISSUE-082）==
+  PASS  新增工具级覆盖
+  PASS  未动同条目其他字段
+  PASS  删最后一条 ⇒ 删 toolExposure 键
+  PASS  允许写含 * 的匹配式
+  PASS  覆盖同键、保留其他覆盖
+  PASS  覆盖值同样走别名归一
+  PASS  删除单条覆盖后其余保留
+  PASS  空工具名 ⇒ 抛错
+  PASS  非法 exposure ⇒ 抛错
+  PASS  toolExposure 结构坏 ⇒ 抛错（不覆盖）
+  PASS  未知服务器 ⇒ 抛错
+  PASS  覆盖型条目同样可写工具级覆盖
+  PASS  坏 JSON ⇒ 抛错
+
+mcp_config_test: 全部通过
+
+== mindmap_layout_test.dart ==
+  PASS  单节点无子
+  PASS  框 = 文本 + 内边距
+  PASS  首节点锚在 (kMindmapLeft, kMindmapTop)
+  PASS  内容宽 = 最右缘 + 与左侧对称的留白
+  PASS  内容高 = 最下缘 + 与上方对称的留白
+  PASS  兄弟按解析顺序自上而下
+  PASS  兄弟行间距 = kMindmapGapY
+  PASS  父节点垂直居中于首尾子节点
+  PASS  同深度落在同一列（左缘对齐）
+  PASS  子列左缘 = 父列右缘 + 列间距
+  PASS  depth1 两个节点左缘对齐（同列，不按各自宽居中）
+  PASS  第二列起点由第一列**最宽**者决定
+  PASS  窄兄弟不会把列挤窄
+  PASS  depth2 同列（父子对齐不受各自标签宽窄影响）
+  PASS  measure 每个节点一次，且收到真实 depth
+  PASS  列宽受测量器换行上限约束
+  PASS  两轴都不超 → 不缩放
+  PASS  两轴恰好等尺寸 → 不缩放（边界）
+  PASS  仅超宽 → 由宽决定
+  PASS  仅超高 → 由高决定（phase-63 修底部裁切）
+  PASS  两轴都超 → 取更小者（宽更紧）
+  PASS  两轴都超且高度更紧 → 由高决定
+  PASS  高度轴 0/负 → 该轴不设限
+  PASS  视口宽 0/负 → 拒绝缩放（不画成隐形）
+  PASS  超宽树 缩放后两轴都在框内
+  PASS  超高树 缩放后两轴都在框内
+  PASS  两轴都超 缩放后两轴都在框内
+  PASS  小树 缩放后两轴都在框内
+  PASS  「root」在内容框内
+  PASS  「渲染优化」在内容框内
+  PASS  「memo」在内容框内
+  PASS  「浅比较」在内容框内
+  PASS  「虚拟列表」在内容框内
+  PASS  「状态管理」在内容框内
+  PASS  更深更宽的树自然宽更大（需要缩放的来源）
+  PASS  深度沿树递增
+  PASS  把深树塞进气泡宽度时确实需要缩放
+  PASS  加上 360 高度预算后缩放只增不减 → 底部不会再被裁
+  PASS  深树在 360 框高内完整放得下
+
+mindmap_layout_test: 全部通过
+
+== mindmap_render_test.dart ==
+  PASS  根节点剥 ((..))
+  PASS  三个一级子节点
+  PASS  二级缩进入栈
+  PASS  size 统计
+  PASS  Tab 缩进同级
+  PASS  装饰括号全剥除
+  PASS  缺 mindmap 头→null
+  PASS  只有头无节点→null
+  PASS  跳级缩进宽容或拒绝均可，不得崩溃
+  PASS  空文本→null
+  PASS  回退缩进挂到根
+
+mindmap_render_test: 全部通过
+
+== model_default_test.dart ==
+  PASS  补丁只有两个键
+  PASS  defaultProvider 正确
+  PASS  defaultModel 正确
+  PASS  标签 = provider/modelId
+  PASS  只有模型时省略 provider
+  PASS  只有 provider ⇒ 空串
+  PASS  空表 ⇒ 空串
+  PASS  两侧空白被裁剪
+  PASS  合并保留其它顶层键
+  PASS  合并写入默认模型
+model_default_test: 10 通过 / 0 失败
+
+== model_picker_test.dart ==
+  PASS  ① 缺 type ⇒ chat（pi getModelType 语义）
+  PASS  ① type=chat ⇒ chat
+  PASS  ① type=classifier ⇒ classifier
+  PASS  ① type=decision ⇒ decision
+  PASS  ① type 去空白/转小写
+  PASS  ① 空串 type ⇒ chat
+  PASS  ① 只有 chat 是对话模型
+  PASS  ① decision 不是对话模型
+  PASS  ① 无 id 时兼容 modelId
+  PASS  ① id 去空白
+  PASS  ② claude-haiku-5-5 ⇒ NEW
+  PASS  ② gpt-6-luna ⇒ NEW
+  PASS  ② modelId 写法同样命中
+  PASS  ② 旧模型不误标 NEW
+  PASS  ② 按 id 精确匹配（openrouter 前缀 id 不误标）
+  PASS  ② 新增集合只有 1.1.0 两项
+  PASS  ③ 恒定两组
+  PASS  ③ 第一组标题 = 对话模型
+  PASS  ③ 第二组标题 = 分类器 · 决策模型
+  PASS  ③ 只有 chat 组 selectable=true
+  PASS  ③ 条目按 type 分流
+  PASS  ③ chat 组每行可选
+  PASS  ③ 分类器/决策行不可选
+  PASS  ③ 非对话组含 classifier 与 decision
+  PASS  ③ 非对话组带用途说明
+  PASS  ③ 说明文案点明 classify / 不可设为默认
+  PASS  ③ 组内保持输入顺序
+  PASS  ③ NEW 只落在 1.1.0 新增行
+  PASS  ③ 分类器 gpt-6-luna 也带 NEW
+  PASS  ④ 空列表 ⇒ 两组空壳、不抛异常
+  PASS  ④ 空列表两组都没行
+  PASS  ④ 空表条目按 chat 兜底
+  PASS  ④ 未知 type 全落非对话组、不抛异常
+  PASS  ④ 未知 type 一律不可选（保守）
+  PASS  ⑤ 空查询 ⇒ 全部
+  PASS  ⑤ 纯空白 ⇒ 全部
+  PASS  ⑤ 按 id 命中
+  PASS  ⑤ 按 provider 命中
+  PASS  ⑤ 空格分词 AND
+  PASS  ⑤ 多词 AND 不命中
+  PASS  ⑤ 无匹配 ⇒ 空
+  PASS  ⑤ 纯空白查询匹配
+  PASS  ⑤ 保持输入顺序
+model_picker_test: 43 通过 / 0 失败
+
+== notification_permission_test.dart ==
+  PASS  API 24 不需要请求（无该权限）
+  PASS  API 32 不需要请求（Android 12）
+  PASS  API 33 + 未授权 ⇒ 请求
+  PASS  API 36 + 未授权 ⇒ 请求
+  PASS  API 33 + 已授权 ⇒ 不再请求
+  PASS  API 36 + 已授权 ⇒ 不再请求
+逻辑测试：全部通过
+
+== npm_asset_contract_test.dart ==
+  资产：F:\workspace\pi-mobile\pipocket\app/assets/engine/npm.tgz（3389735 B）
+  PASS  npm.tgz 可解包且含文件条目
+  PASS  顶层只有一个目录（rel.skip(1) 契约）
+  顶层目录：npm｜文件条目 1948 个
+  PASS  skip(1) 后没有空路径（否则会往目录路径写文件）
+  PASS  解压后入口 <support>/npm/bin/npm-cli.js 必然存在（extractNpm 的幂等判据）
+  PASS  含 package.json（npm CLI 自检依据）
+  PASS  含 lib/ 目录（npm CLI 依赖树）
+  PASS  bin/npm-cli.js 恰好一个条目
+  PASS  bin/npm-cli.js 是普通文件（不是目录/符号链接）
+
+npm_asset_contract_test: 全部通过
+
+== npm_degrade_test.dart ==
+  PASS  _injectNpmCommand 可定位
+== 入口缺失分支：清理陈旧值（ISSUE-096）==
+  PASS  先判「入口不存在」
+  PASS  入口缺失时**移除** npmCommand（不是留着）
+  PASS  只清自己写过的那条（用户自定义命令不动）
+  PASS  清理要落盘
+  PASS  清完才 return
+== 入口存在的分支：口径不回归 ==
+  PASS  入口存在时才会走到注入逻辑
+  PASS  注入形态不变
+  PASS  用户自定义 npmCommand 仍被尊重（判据存在）
+== 3B.3：npm 缺失时拒绝混合资产，提示整组重装 ==
+  PASS  启动路径调用 extractNpm()
+  PASS  extractNpm 在 _injectNpmCommand **之前**（先补目录再决定注入）
+  PASS  启动前核验 pi/npm 组合标记与关键入口
+  PASS  混合状态明确要求整组重装
+
+npm_degrade_test: 全部通过
+
+== pi110_features_test.dart ==
+  PASS  ① 起始工具卡运行中
+  PASS  ① aborted=true ⇒ 工具卡立刻「已中止」
+  PASS  ① 中止 ≠ 失败（isError=false）
+  PASS  ① aborted=false 清覆盖 ⇒ 新轮次错误照常显示失败
+  PASS  ① 缺 aborted 字段（pi 1.0.4）不抛异常
+  PASS  ① 缺字段 ⇒ 保持改动前行为（不清运行态）
+  PASS  ② durationMs=1700 ⇒ 徽标 1.7s
+  PASS  ② 输出回填不受影响
+  PASS  ② 实时统计用引擎值 1.7s
+  PASS  ② 缺 durationMs ⇒ seconds 仍为 null（回落自算）
+  PASS  ② fmtToolMs(400) = 0.4s
+  PASS  ③ plain 列表：在列表内 ⇒ 开
+  PASS  ③ plain 列表：不在列表内 ⇒ 关
+  PASS  ③ defaultTools 缺省 ⇒ 回落 kDefaultEnabledToolNames
+  PASS  ③ 纯增量基线含 pi 默认 read/edit
+  PASS  ③ -write ⇒ 关
+  PASS  ③ +codemode ⇒ 开
+  PASS  ③ 增量基线不含 powershell
+  PASS  ③ resolveDefaultTools(+grep) 含 grep
+  PASS  ③ resolveDefaultTools(-read) 去 read
+  PASS  ③ 纯增量进 ⇒ 纯增量出（不混用）
+  PASS  ③ 纯增量：+codemode / -write 保留
+  PASS  ③ 纯增量：关 ⇒ +codemode 净消失
+  PASS  ③ 关 codemode 不动 -write
+  PASS  ③ plain 进 ⇒ 纯增量出（不混用）
+  PASS  ③ plain：开 edit ⇒ 只补基线差异 -write
+  PASS  ③ plain：关 bash ⇒ -bash + 基线差异
+  PASS  ③ 无值 ⇒ 纯增量起步（不写 App 全量 plain 清单）
+  PASS  ③ 无值开 codemode ⇒ 保住 App 默认 powershell + 新项
+  PASS  ④ 执行开始就建出工具体
+  PASS  ④ 执行期卡片为「运行中」
+  PASS  ④ 卡片带工具名
+  PASS  ④ 标记结构性刷新（页面重绘）
+  PASS  ④ 同 id 重复 start 不叠卡（幂等）
+  PASS  ④ message_end 重建后（工具在飞）仍为运行中
+  PASS  ④ 结束后仍只有一张卡（无重复）
+  PASS  ④ 结束后填输出 + 引擎耗时 60.0s
+  PASS  ④ 中止前卡片为运行中
+  PASS  ④ 按停止 ⇒ 执行期卡片即时「已中止」
+  PASS  ④ 引擎补报 error ⇒ 仍显示已中止且保留耗时 2.5s
+  PASS  ④ 中止后卡为「已中止」
+  PASS  ④ 权威重建后「已中止」卡不丢
+  PASS  ④ 中止后仍回填引擎耗时 9.0s
+  PASS  ④ 帧序：执行期卡为运行中
+  PASS  ④ 帧序：中止回执先填「已中止 + 9.0s」
+  PASS  ④ 帧序：权威重建后「已中止 + 耗时」卡必须保留（本轮根因回归）
+  PASS  ④ 帧序：settle 后卡片仍在
+  PASS  ④ 帧序2：重建后有一张卡
+  PASS  ④ 帧序2：执行期卡为运行中（块已存在时只置位，不叠卡）
+  PASS  ④ 帧序2：卡在已吸收消息里也必须在重建后保留（第二根因回归）
+pi110_features_test: 50 通过 / 0 失败
+
+== rail_ime_layout_test.dart ==
+  PASS  基线：轨道盒高 320dp（360 − SafeArea top 40）
+  PASS  基线：viewInsets.bottom = 215.75dp（键盘顶边 577px）
+  PASS  基线：未被键盘覆盖的可见带 104.25dp（复核值 417px）
+  PASS  正常 iconOnly 轨道固有高 262dp
+  PASS  真机横屏：键盘弹起必须进入紧凑轨道（262dp 装不进 104.25dp）
+  PASS  真机横屏：无键盘时不压缩（外观与改动前一致）
+  PASS  四项均分：每项 26.0625dp ≥ 图标 20dp（四项图标全部完整可见）
+  PASS  四项合计 104.25dp ≤ 可见带 104.25 dp（无溢出）
+  PASS  第 4 项（设置）命中区底边 y=143.25 ≤ IME 顶边 y=144.25（0px 落在键盘内）
+  PASS  可见带位于 y=40.0..144.25（全在键盘之上）
+  PASS  正常四栏轨道固有高 326dp（含版本号）
+  PASS  平板竖屏 854×1280：需 >910.0dp 的键盘才压缩 ⇒ 真机不触发
+  PASS  平板横屏（wide）1280×854：需 >484.0dp 的键盘才压缩 ⇒ 真机不触发
+  PASS  平板竖屏 300dp 键盘：仍走正常轨道（行为不变）
+  PASS  平板横屏 400dp 键盘：仍走正常轨道（行为不变）
+  PASS  手机横屏无键盘（available 320dp）：不压缩
+  PASS  nav.dart：PiRail 消费 viewInsets（修的就是「rail 不消费 IME inset」）
+  PASS  nav.dart：压缩判据带 ime > 0 前置（无键盘态绝不压缩）
+  PASS  nav.dart：找得到紧凑轨道分支
+  PASS  紧凑轨道用 Expanded 均分可见带（改回固定项高 → 四项会重新掉进键盘带）
+  PASS  紧凑轨道对全部导航项生效（不是硬编码子集）
+  PASS  轨道仍是 4 个导航项（引擎/会话/聊天/设置）
+  PASS  非目标：轨道宽度/形态未改（仍是 56/76dp）
+  PASS  nav.dart 尺寸常量 topPad = iconOnly ? 10.0 : 14.0（与镜像一致）
+  PASS  nav.dart 尺寸常量 logo = iconOnly ? 32.0 : 38.0（与镜像一致）
+  PASS  nav.dart 尺寸常量 logoGap = iconOnly ? 12.0 : 14.0（与镜像一致）
+  PASS  nav.dart 尺寸常量 itemHeight = iconOnly ? 44.0 : 52.0（与镜像一致）
+  PASS  nav.dart 尺寸常量 bottomPad = iconOnly ? 8.0 : 12.0（与镜像一致）
+  PASS  nav.dart 单项占位 = 项高 + 上下各 3dp（与镜像一致）
+  PASS  nav.dart 版本号块 16.0dp（与镜像一致）
+  PASS  main.dart：竖屏（PiDensity.phone）仍走 PiBottomNav
+  PASS  main.dart：竖屏分支不含 PiRail ⇒ 竖屏行为与本次改动无关
+  PASS  main.dart：全局 IME 缩放仍关闭（不改 Phase-82 的 ColorOS 结论）
+  PASS  chat_page.dart：输入区仍自行消费 viewInsets（ISSUE-036 路径未动）
+rail_ime_layout: 全部通过
+
+== resource_catalog_test.dart ==
+== resourcesFromCommands：三类来源筛选 ==
+  PASS  只保留 skill/prompt（extension 不计）
+  PASS  提示模板名 = 文件名
+  PASS  argument-hint 解析
+  PASS  提示模板 path 解析
+  PASS  技能名剥掉 skill: 前缀
+  PASS  scope 解析
+  PASS  项目级 scope 解析
+  PASS  缺 baseDir ⇒ null（不造假路径）
+== resourcesFromCommands：顺序 / 去重 / 容错 ==
+  PASS  保持 pi 给的顺序（不重排）
+  PASS  同名同类去重（skill:a 与 prompt a 不同类，保留）
+  PASS  空名字条目丢弃
+  PASS  skill: 前缀后为空 ⇒ 丢弃
+  PASS  null ⇒ 空
+  PASS  非 List ⇒ 空
+  PASS  元素非 Map ⇒ 跳过
+  PASS  缺 sourceInfo ⇒ path=null 且 hasPath=false
+  PASS  未知 scope ⇒ 未标注文案
+== themeEntriesFrom ==
+  PASS  只认 .json 且去重（含大小写后缀）
+  PASS  名称去后缀 + 按名排序
+  PASS  类别/来源固定
+  PASS  空目录 ⇒ 空
+  PASS  空名/全空白 ⇒ 跳过
+  PASS  显式目录 ⇒ scope=path（settings.themes）
+  PASS  未传 dir ⇒ 不给路径（**不编造** <pihome>/themes/…）
+  PASS  传了 dir ⇒ 如实填全路径
+  PASS  dir 末尾带斜杠不重复
+== 文案 ==
+  PASS  技能标题
+  PASS  模板标题
+  PASS  主题标题
+  PASS  来源徽标文案
+  PASS  未知来源原样返回
+  PASS  技能空态给目录与文件名
+  PASS  技能空态给命名规则
+  PASS  模板空态给目录与非递归
+  PASS  主题空态如实标注「对 App 是否生效未验证」
+
+resource_catalog_test: 全部通过
+
+== restart_policy_test.dart ==
+  PASS  第 1 次重启延迟 1s
+  PASS  第 2 次重启延迟 2s
+  PASS  第 3 次重启延迟 4s
+  PASS  第 4 次不再重启（3 次上限）
+  PASS  超界次数安全返回 null（不抛异常）
+  PASS  用户已停止 → 永不重启
+  PASS  非 running 不自动重试
+  PASS  延迟封顶 4s（无指数爆炸）
+  PASS  maxAttempts = 3（与 ISSUE-031 规格一致）
+
+restart_policy_test: 全部通过
+
+== reveal_test.dart ==
+  PASS  积压 <=6 时当帧放完（逐字）
+  PASS  每帧推进 1..backlog（backlog=0 除外），不卡住不越界
+  PASS  500 字符积压有限帧追平（约 24 帧）
+  PASS  10 万字符也能追平（不卡死）
+  PASS  追平耗时是对数级（100k/500 的帧数比 < 3）
+
+reveal_test: 全部通过
+
+== rpc_result_guard_test.dart ==
+  PASS  session_manager.dart 定义了 _rpcSucceeded
+  PASS  _rpcSucceeded 判定口径 = success == true（与 chat_page.dart 一致）
+  PASS  _ensureRpcOk 走 _rpcSucceeded 判定
+  PASS  _ensureRpcOk 判定失败时抛异常（可被页面 catch）
+  PASS  switchSession 校验 RPC 回执成功位
+  PASS  switchSession 在同步会话文件**之前**校验（失败不留半截状态）
+  PASS  newSession 同口径校验 RPC 回执成功位
+  PASS  switchSession 通过 S 队列调用内部实现，保留成功位校验
+  PASS  newSession 通过 S 队列调用内部实现，保留成功位校验
+  PASS  forkFrom 通过 S 队列调用内部实现，保留成功位校验
+  PASS  cloneSession 通过 S 队列调用内部实现，保留成功位校验
+  PASS  renameCurrent 通过 S 队列调用内部实现，保留成功位校验
+  PASS  sessions_page.dart 的 _continue 可定位
+  PASS  _continue 保留同会话守卫
+  PASS  同会话提前返回前先提示（不再是静默 no-op）
+  PASS  _continue 失败路径仍有 toast（切换失败提示保留）
+  PASS  exportHtml 接住回执（不再丢弃 success）
+  PASS  exportHtml 校验 export_html 成功位
+  PASS  exportHtml 在返回路径**之前**校验（失败不返回"已导出"的路径）
+  PASS  forkPoints 校验成功位（否则失败被显示成「没有可分叉的用户消息」）
+  PASS  forkFrom 校验 fork 成功位
+  PASS  forkFrom 在校验通过后才同步会话文件
+  PASS  cloneSession 校验 clone 成功位
+  PASS  cloneSession 在校验通过后才同步会话文件
+  PASS  renameCurrent 校验 set_session_name 成功位（空名 pi 回 success:false）
+  PASS  sessions_page 克隆失败有 toast
+  PASS  sessions_page 分叉失败有 toast
+  PASS  sessions_page 导出失败有 toast
+  PASS  sessions_page 空分叉点有提示
+  PASS  chat_page.dart 可定位
+  PASS  chat_page 读分叉点失败有 toast
+  PASS  chat_page 分叉失败有 toast
+  PASS  chat_page 重命名/克隆/导出失败有 toast
+  PASS  engine_page.dart 可定位
+  PASS  engine_page 导出失败有 snackbar
+
+rpc_result_guard_test: 全部通过
+
+== scroll_follow_test.dart ==
+  PASS  向上拖 1px（远离底部）→ 关跟随
+  PASS  向上拖且仍在旧 slack(80dp) 内 → 必须关跟随（旧实现会保持开）
+  PASS  贴底但向上拖 → 关跟随（方向优先）
+  PASS  距离底部 1px 向上拖 → 关跟随
+  PASS  手指按下 → 立即关跟随
+  PASS  手指向下且贴底 → 开跟随
+  PASS  向下且距底 1px（< epsilon）→ 开跟随
+  PASS  向下但没贴底 → 不开跟随
+  PASS  贴底但本次无位移 → 不开跟随
+  PASS  手指抬起（dragDetails 非空）→ 不改状态（避免把惯性上滑拽回）
+  PASS  弹道结束且贴底 → 恢复跟随
+  PASS  弹道结束但远离底部 → 保持关闭
+  PASS  无关通知 → 不改状态
+  PASS  非手指拖动（程序 jumpTo/弹道）→ 不改状态
+  PASS  bottomEpsilon 是"贴底"而非旧 80dp 的 slack
+  PASS  自发 jumpTo 通知（ScrollKind.other）→ 保持原状
+  PASS  自发 jumpTo 通知（ScrollKind.dragStart）→ 保持原状
+  PASS  自发 jumpTo 通知（ScrollKind.dragUpdate）→ 保持原状
+  PASS  自发 jumpTo 通知（ScrollKind.end）→ 保持原状
+  PASS  自发 jumpTo 的 End 即使不在底部也不许关跟随（关键回归）
+
+scroll_follow_test: 全部通过
+
+== session_file_sync_test.dart ==
+== session_manager：两条同步入口 ==
+  PASS  公开 syncSessionFile()（拉 get_state）
+  PASS  公开 applyState(data)（用已有回执，省 RPC）
+  PASS  applyState 读 sessionFile 字段
+  PASS  applyState 只在非空时写入（不覆盖既有值）
+  PASS  内部 _syncSessionFile 仍在（switch/new 用）
+== 聊天页：get_state 回执顺手补齐（零额外 RPC）==
+  PASS  _refreshState 调 applyState(data, ticket)
+  PASS  applyState 在 get_state 之后调用（回执已到手）
+  PASS  提交前校验统一 revision 和进程代际
+  PASS  聊天刷新同时校验本页序号和管理器 revision
+  PASS  历史提交前丢弃过期刷新
+== 引擎页：refresh 补齐（用户不进聊天页也能导出）==
+  PASS  EnginePageModel.refresh 调 syncSessionFile()
+  PASS  导出入口仍以 currentSessionFile 为准（未改判据）
+
+session_file_sync_test: 全部通过
+
+== session_files_test.dart ==
+== parseSessionHeader：头行校验 ==
+  PASS  合法头行解析成功
+  PASS  version 解析
+  PASS  cwd 逐字保留
+  PASS  type≠session ⇒ null
+  PASS  缺 cwd ⇒ null
+  PASS  cwd 全空白 ⇒ null
+  PASS  坏 JSON ⇒ null（不抛）
+  PASS  顶层非对象 ⇒ null
+  PASS  空行 ⇒ null
+  PASS  首尾空白容忍
+== importTargetPath：落位与重名 ==
+  PASS  落位 = sessionsRoot/slug/原名
+  PASS  slug 复用 workspace_paths 规则
+  PASS  重名 ⇒ -2 后缀
+  PASS  再重名 ⇒ -3
+  PASS  非 .jsonl 名字补后缀
+  PASS  空文件名 ⇒ imported.jsonl
+  PASS  后缀大小写不误判
+== summarizeSessionTree：线性会话 ==
+  PASS  结构合法 ⇒ 有汇总
+  PASS  条目数 3
+  PASS  根数 1
+  PASS  分支端点 1
+  PASS  分叉点 0
+  PASS  当前分支长度 3
+  PASS  无旁支条目
+  PASS  无分支
+== summarizeSessionTree：分叉会话 ==
+  PASS  条目数 3（两条分支都算）
+  PASS  分叉点 1
+  PASS  分支端点 2
+  PASS  当前分支 a→b 长度 2
+  PASS  当前分支之外 1 条（c）
+  PASS  有分支
+  PASS  叶换到 c ⇒ 路径长 2、旁支仍是 b
+== summarizeSessionTree：异常与容错 ==
+  PASS  null ⇒ null
+  PASS  非 Map ⇒ null
+  PASS  缺 tree ⇒ null
+  PASS  tree 非数组 ⇒ null
+  PASS  断链条目成为第二个根 ⇒ rootCount=2
+  PASS  leafId 不在树里 ⇒ 路径长 0（不抛）
+  PASS  leafId 缺省 ⇒ 空串
+  PASS  空树 ⇒ 0 条
+== sessionTreeText ==
+  PASS  文案含条目数
+  PASS  文案含当前分支长度
+  PASS  无旁支文案
+  PASS  无分支文案
+  PASS  文案含分叉点
+  PASS  有分支 ⇒ 指向分叉入口
+  PASS  如实说明 TUI 就地切分支不可达
+  PASS  多根时给出告警
+
+session_files_test: 全部通过
+
+== session_name_test.dart ==
+== sessionNameFromLines ==
+  PASS  单条 session_info 直接取到
+  PASS  多条取**最后**一条（与 pi getSessionName 同口径）
+  PASS  后面的空名不覆盖（保留最后一条非空）
+  PASS  name 已 trim
+  PASS  没有 session_info ⇒ null
+  PASS  空名 ⇒ null
+  PASS  坏 JSON 跳过不炸
+  PASS  被截断的半行（缺右括号）跳过
+  PASS  空输入 ⇒ null
+== sessionNameFromTail ==
+  PASS  从尾部文本块取到名字
+  PASS  截断的半行被丢弃、不影响后续解析
+  PASS  普通完整行不被误丢（尾随换行）
+  PASS  空 tail ⇒ null
+  PASS  没有可解析行 ⇒ null
+
+session_name_test: 全部通过
+
+== session_selection_test.dart ==
+== 初始态 ==
+  PASS  默认未进入多选、无选中
+== begin / toggle ==
+  PASS  begin 进入多选并选中该项
+  PASS  toggle 追加选中
+  PASS  toggle 取消已选
+  PASS  toggle 到空仍保持多选态（由用户点取消退出）
+== 全选 / 取消全选 ==
+  PASS  部分选中 ⇒ 全选补齐
+  PASS  已全选 ⇒ 再点全选变为全不选
+  PASS  全选只覆盖当前可见集合
+  PASS  可见集合为空 ⇒ 全选后仍为空（不崩）
+== prune：过滤/搜索后裁掉不可见的选中项 ==
+  PASS  不可见项被移除，可见项保留
+  PASS  全部不可见 ⇒ 清空选中但仍在多选态
+== clear ==
+  PASS  clear 退出多选并清空选中
+
+session_selection_test: 全部通过
+
+== session_stats_test.dart ==
+  PASS  用户消息计数
+  PASS  助手消息计数
+  PASS  toolResult 计数（对齐 pi）
+  PASS  总条数=message entry 数（与 get_session_stats 同口径）
+  PASS  system 消息也计入条数
+  PASS  费用汇总（assistant+toolResult+usage+compaction）
+  PASS  hasCost=true
+  PASS  无 usage 时 hasCost=false
+  PASS  无费用显示占位 —
+  PASS  费用格式化两位小数
+  PASS  不足一分显示 <$0.01
+  PASS  零费用显示 $0.00
+  PASS  脏 usage 不影响计数
+  PASS  脏 usage 不计费
+  PASS  空会话 → empty 统计
+session_stats: 全部通过
+
+== session_workspace_filter_test.dart ==
+== 关闭时原样返回（默认行为不变）==
+  PASS  onlyCurrent=false ⇒ 同一个 List 实例（零拷贝、零改动）
+  PASS  空列表 && 关 ⇒ 空
+== 打开时只留同工作区 ==
+  PASS  当前 = pi agent/default ⇒ 命中 A/C 两条
+  PASS  当前 = Download ⇒ 只剩 B
+  PASS  无同工作区会话 ⇒ 空（页面会显示空态）
+== 边界：当前工作区未知 ⇒ 不过滤（保守）==
+  PASS  currentCwd=null ⇒ 不过滤
+  PASS  空白 currentCwd ⇒ 不过滤
+  PASS  currentCwd 两侧空白被 trim 后仍匹配
+  PASS  会话 cwd 为空 ⇒ 打开时被过滤掉（不混入未知工作区）
+== orderSessionsByWorkspace（组头连续化）==
+  PASS  同工作区聚簇；簇顺序按簇内最新、簇内保持 mtime 降序
+  PASS  不丢条目
+  PASS  组头只需 3 段且连续（不再 A/B/A）
+  PASS  （单条）返回值可用（不崩）
+  PASS  空输入 ⇒ 空
+  PASS  空 cwd 视为同一簇
+== 接线契约（页面真的用了它，且默认关）==
+  PASS  列表构建处调用组头连续化
+  PASS  空态区分三种原因且过滤态给一键关闭出口
+  PASS  列表构建处调用过滤纯函数（关时零改动）
+  PASS  字段默认 false ⇒ 行为与旧版一致
+  PASS  持久化 key 固定
+  PASS  有开关与切换处理
+  PASS  当前工作区取自 WorkspaceManager（与 §5.1 单一链路同源）
+
+session_workspace_filter_test: 全部通过
+
+== session_workspace_sync_test.dart ==
+== workspaceToSync：何时该同步工作区（纯函数）==
+  PASS  不同 ⇒ 返回目标 cwd
+  PASS  逐字相同 ⇒ null（不动）
+  PASS  cwd 缺失 ⇒ null（不动）
+  PASS  空串 ⇒ null（不动）
+  PASS  全空白 ⇒ null（不动）
+  PASS  首尾空白被 trim 后仍判不同
+  PASS  同值 + 空白 ⇒ null
+  PASS  当前工作区未知 ⇒ 仍返回目标（宁同步不漂移）
+  PASS  含空格的路径原样返回
+== 接线 ①：switchSession 内部按目标会话同步工作区 ==
+  PASS  switchSession 可定位
+  PASS  switchSession 调用了 _syncWorkspaceForSession
+  PASS  同步在校验成功位**之后**（失败不写工作区）
+  PASS  队列等待完整同步后在 finally 发 sessionChanged（刷新时读到新值）
+  PASS  _syncWorkspaceForSession 可定位
+  PASS  用纯函数 workspaceToSync 判据
+  PASS  读目标会话头行 cwd（与 pi 同源）
+  PASS  写 WorkspaceManager.currentPath
+  PASS  保存完成后写 EngineService.cwdOverride
+  PASS  写 SessionManager._enteredPath
+== 接线 ②：会话列表入口无需各自改（单点覆盖）==
+  PASS  sessions_page 可读
+  PASS  _continue 仍走 switchSession
+  PASS  sessions_page 不自行写工作区（避免双写分叉）
+== 接线 ③：/import 回执判据用**切换前**的值 ==
+  PASS  importSessionFile 记录切换前工作区
+  PASS  curBefore 在 switchSession 之前读取
+  PASS  回执仍带「（已同步）」标记
+== 接线 ④：引擎栏「工作区」卡订阅 sessionChanged 并重取 ==
+  PASS  attach 订阅
+  PASS  detach 退订
+  PASS  refreshWorkspace 可定位
+  PASS  重取 WorkspaceManager 当前值（不是缓存）
+  PASS  重取后通知刷新
+  PASS  整页 refresh 复用同一取数路径
+  PASS  refresh 不再重复内联取工作区（单一来源）
+
+session_workspace_sync_test: 全部通过
+
+== settings_migrate_test.dart ==
+  PASS  旧出厂对（deepseek/deepseek-v4-flash）命中
+  PASS  旁键不影响命中
+  PASS  JSON 往返后仍命中
+  PASS  新出厂形状（无默认模型）不命中
+  PASS  模型被改过 → 不命中
+  PASS  供应商被改过（设备真实值）→ 不命中
+  PASS  只有模型键 → 不命中
+  PASS  只有供应商键 → 不命中
+  PASS  空表 → 不命中
+  PASS  null 值 → 不命中
+
+settings_migrate_test: 全部通过
+
+== settings_nested_test.dart ==
+  PASS  compaction 建成了对象
+  PASS  keepRecentTokens=8000 写入
+  PASS  顶层兄弟键保留
+  PASS  无关键不动
+  PASS  JSON 往返后数值不变（模拟落盘再读）
+  PASS  同父对象累加两个键
+  PASS  不丢旧键
+  PASS  覆盖已有值
+  PASS  null 删除该子键
+  PASS  父对象其它子键保留
+  PASS  顶层键不受影响
+  PASS  子对象删空 → 父键一并删除
+  PASS  删空的只是 compaction，其它键齐全：[defaultThinkingLevel, shellPath, defaultProvider, defaultModel]
+  PASS  父键不存在 + null → 仍是 no-op（不凭空建对象）
+  PASS  父键是字符串（手改坏）时不抛错
+  PASS  脏父键被替换为对象并写入新值
+  PASS  布尔值写入（images.autoResize）
+
+settings_nested_test: 全部通过
+
+== syntax_lexer_test.dart ==
+  PASS  拼接保真 [dart] final x = foo(42); // note
+  PASS  拼接保真 [kotlin] val name = "pi" + `x`
+  PASS  拼接保真 [json] {"key": "value", "n": 3, "ok": true}
+  PASS  拼接保真 [bash] #!/bin/bash
+echo "$HOME" | grep ok
+  PASS  拼接保真 [python] def f(x):
+    return x # comment
+  PASS  拼接保真 [yaml] key: value
+list:
+  - 1.5
+  PASS  拼接保真 [sql] SELECT * FROM t WHERE a = 1
+  PASS  dart 关键字
+  PASS  dart 数字
+  PASS  dart 函数名
+  PASS  dart 行注释
+  PASS  json 键 → prop
+  PASS  json 值 → string
+  PASS  bash 内建 → fn
+  PASS  bash 字符串
+  PASS  python 关键字
+  PASS  大写标识符 → cls
+  PASS  ts → typescript
+  PASS  sh → bash
+  PASS  text → 无语言
+  PASS  空 info
+syntax_lexer: 全部通过
+
+== team_runs_test.dart ==
+team_runs_test:
+  PASS  空消息 → 无运行
+  PASS  空摘要文案
+  PASS  提取 1 条运行
+  PASS  agent 解析
+  PASS  task 解析
+  PASS  状态=成功
+  PASS  时长
+  PASS  有结果文本
+  PASS  async=false 不标记
+  PASS  标题=scout
+  PASS  副标题带时长
+  PASS  运行中状态
+  PASS  失败状态
+  PASS  已中止状态
+  PASS  async=true 标记
+  PASS  副标题标注 async
+  PASS  坏 args 仍产生 1 条
+  PASS  坏 args ⇒ agent 空（UI 兜底「子代理」）
+  PASS  兜底标题
+  PASS  仅提取 subagent（2 条）
+  PASS  保持消息内顺序
+  PASS  超长任务截断到 80+…
+  PASS  归纳计数四态齐全
+team_runs_test: 23 通过 / 0 失败
+
+== theme_fidelity_test.dart ==
+== ① 18 极光发光：spec 值（按稿实测）==
+  PASS  卡面青晕 = #00695F α55%（按增量向量 Δ≈8 对稿；绝对色 Δ 不可达，见注释与证据 §20）
+  PASS  卡面晕 blur 16 + spread 2（稿 ≈12dp 渐隐）
+  PASS  主键晕 = #00F5A0 α70%（稿贴边原像素 = 该套 accent）
+  PASS  aurora 补上 btnShadow（此前缺失 ⇒ 主键无晕）
+  PASS  旧卡面值 (#00D9F5 blur35 spread-5) 已替换
+== ① 极光发光：渲染路径 ==
+  PASS  新增 glowCards 开关（仅 aurora）
+  PASS  选中卡（含多选勾选卡）在 aurora 下不再置空阴影
+  PASS  会话卡走 token 阴影（自建 decoration）
+  PASS  旧的 active 置空逻辑已移除
+== ② 04/15 徽标套内专色（2026-10-10 复核：稿直读值）==
+  PASS  04 徽标底 = #FFDE59（稿 π logo/模型键原像素）
+  PASS  04 徽标字 = 纯黑（稿）
+  PASS  15 徽标底 = #606C38（稿 π logo/模型键原像素）
+  PASS  15 徽标字 = 白（稿模型键区 #FFFFFF）
+  PASS  22 白底黑字不回归
+  PASS  其余 19 套仍 = 该套 accent
+
+theme_fidelity_test: 全部通过
+
+== theme_motif_test.dart ==
+theme_motif_test: 75 通过 / 0 失败
+
+== theme_repaint_test.dart ==
+== bento（01）accent：稿直读值 ==
+  PASS  accent = #1E56D0（稿 hero 原像素，逐字节）
+  PASS  v1.2.31 的过度饱和值 #0054D8 已回退
+  PASS  注释写明管线依据（稿直读）
+== neubrutalism（04）遥测三格：稿直读值 ==
+  PASS  格1 黄 = #FFDE59
+  PASS  格2 青 = #5CE1E6
+  PASS  格3 洋红 = #FF66C4
+  PASS  v1.2.31 的过度饱和值（#FCDC30/#00E4E8/#FC54C8）已回退
+== skeuomorphic（20）遥测条：稿皮革棕渐变 ==
+  PASS  渐变 = #5A3821 → #3A2312 → #341F10（稿逐行采样）
+  PASS  VU 表盘米色 #F7F3E8（稿/规格「VU Meter Face」）
+  PASS  VU 指针 = 赤红 #D01414（稿/规格「VU Needle」）
+  PASS  旧值（#63381C→#522C14 / warn@30%）已移除
+  PASS  注释写明更正依据
+== bento（01）日志/思考块：按稿 hero 蓝（用户 2026-10-10 拍板）==
+  PASS  codeBg = #1E56D0（稿日志块与 hero 同色）
+  PASS  codeHead = #1C4FC0（稿底部收边 y=698）
+  PASS  旧规格值 #1E2220 已按拍板替换
+== 其余主题不受影响 ==
+  PASS  过度饱和误测值（v1.2.31）无残留
+  PASS  旧 VU 面板值无残留
+
+theme_repaint_test: 全部通过
+
+== theme_specs_test.dart ==
+  PASS  共 22 套主题
+  PASS  id 全局唯一
+  PASS  num 全局唯一
+  PASS  num 覆盖 1..22
+  PASS  每套主题有中英文名与 id
+  PASS  色值均在 ARGB 范围内
+  PASS  圆角非负、描边宽度为正
+  PASS  正文/画布对比度 ≥ 4.5
+  PASS  按钮对比度 ≥ 2.0
+  PASS  dark 标记与画布亮度一致
+  PASS  仅官方两套支持双亮度
+  PASS  官方主题恰 2 套
+  PASS  bento → 01
+  PASS  pipog → 22
+  PASS  未知 id 返回 null
+  PASS  null id 返回 null
+  PASS  合并后默认主题固定 21 PiPoC
+  PASS  默认主题 id 在 22 套中存在
+  PASS  旧 warm → PiPoC
+  PASS  旧 cool → PiPoG
+  PASS  未知旧 style 返回 null
+  PASS  PiPoC 画布/赤陶橙不变
+  PASS  PiPoG 画布/卡片不变
+  PASS  PiPoC 标题衬线
+  PASS  PiPoG 输入框圆角 26
+
+theme_specs_test：全部通过
+
+== tool_delta_test.dart ==
+  PASS  ① plain 进 ⇒ 纯增量出
+  PASS  ① 八个原生全开 ⇒ 关 bash：-bash + 四个非基线条目转 +name（一个 plain 名都不写）
+  PASS  ① 迁移读回生效集 = 原 8 项去掉 bash（不夹带丢项）
+  PASS  ① 八个原生全开 ⇒ 开 codemode：四个非基线条目 + 新项（不重写全量清单）
+  PASS  ① 读回生效集 = 原 8 项 + codemode
+  PASS  ① 不混写
+  PASS  ① 半开老配置：关 bash ⇒ -bash + 基线差异 -edit,-write
+  PASS  ① plain 内但未动过的项不产生多余增量
+  PASS  ① 迁移读回生效集只剩 read（老配置语义不变）
+  PASS  ① 老配置开 edit ⇒ 只需补 -write（相对基线的差异，不写全量清单）
+  PASS  ① 读回生效集 = {read,bash,edit}（不含 powershell/write）
+  PASS  ② 纯增量进 ⇒ 纯增量出，-write 与 +codemode 同存
+  PASS  ② 关 codemode（基线本就没有）⇒ 无需 -codemode，条目净消失
+  PASS  ② 关 codemode 不动 -write
+  PASS  ② 不混写
+  PASS  ② 空增量关 bash ⇒ -bash
+  PASS  ② 再开 bash ⇒ 差异消失（空增量 = 基线）
+  PASS  ② 重复开启幂等（逐字相同）
+  PASS  ② 结果无重复条目
+  PASS  ② 顺序稳定（-bash 在前，+name 按清单顺序）
+  PASS  ② 清单外 +custom 原样保留
+  PASS  ② 重算的增量在前、清单外保留项在后（顺序稳定）
+  PASS  ③ null 开 codemode ⇒ +powershell（保住 App 默认）+codemode
+  PASS  ③ 纯增量且不混写
+  PASS  ③ 读回 codemode = 开
+  PASS  ③ 读回 powershell 仍开（App 默认不动）
+  PASS  ③ 读回 read/bash/edit/write 仍开（pi 默认集）
+  PASS  ③ 读回 grep/find/ls/tool_search 仍关（不夹带开启）
+  PASS  ③ null 关 bash ⇒ -bash + 保住 powershell
+  PASS  ③ 读回 bash = 关、powershell = 开
+  PASS  ③ null 开 read（默认已开）⇒ 只留保住 powershell 的 +name
+  PASS  ③ 读回 powershell/read 开、codemode 关
+  PASS  ④ 12 组输入（null/空/plain/增量/混合）输出均不混写
+  PASS  ④ 输入覆盖清单全部 10 个工具名
+  PASS  ⑤ null → 开 codemode：读回 true（唯一变化项）
+  PASS  ⑤ 变化项只有 codemode（powershell 由 +powershell 保住，无副作用）
+  PASS  ⑤ 逐项关十项 ⇒ 读回全关
+  PASS  ⑤ 全关过程始终纯增量
+  PASS  ⑤ 逐项开回十项 ⇒ 读回全开
+  PASS  ⑤ 全程纯增量
+  PASS  ⑤ 增量解析 == 同生效集 plain 解析（十项逐项一致）
+  PASS  ⑤ 迁移 + 开 codemode：只有 codemode 变
+
+tool_delta_test: 42 通过 / 0 失败
+
+== tool_error_badge_test.dart ==
+  PASS  ChatBlock 有 isError 字段
+  PASS  历史 toolResult 的 isError 被记录
+  PASS  实时 tool_execution_end 的 isError 被记录
+  PASS  PiToolCallCard 构造有 isError 参数（默认 false）
+  PASS  PiToolCallCard 有 isError 字段
+  PASS  _badge 可定位
+  PASS  _badge 读取 widget.isError（此前从不读）
+  PASS  _badge 有「执行失败」文案
+  PASS  _badge 失败态用错误底色（不再是 t.ok/t.okSoft）
+  PASS  失败分支在成功分支**之前**（否则失败仍会被判成成功）
+  PASS  成功徽标保留且走实底强调色（brandBg/brandFg，不再是 t.ok/t.okSoft）
+  PASS  chat_page 把 b.isError 传给 PiToolCallCard
+
+tool_error_badge_test: 全部通过
+
+== tool_list_test.dart ==
+  PASS  工具清单 10 项（设置页徽标同步为 10）
+  PASS  8 原生 + 2 内置扩展
+  PASS  清单覆盖全部工具（10 项）
+  PASS  缺省时默认项开启
+  PASS  缺省时 grep/find/ls 关闭
+  PASS  缺省时扩展工具（codemode/tool_search）默认关闭
+  PASS  显式 8 项时原生工具全开
+  PASS  显式 8 项时 codemode 仍关
+  PASS  开启 codemode 写回纯增量
+  PASS  开启后增量含 +codemode
+  PASS  开启 codemode 不丢任何原生工具
+  PASS  开启后生效集只多一项
+  PASS  回读 codemode = true
+  PASS  关闭后生效集不含 codemode
+  PASS  关闭后生效集 = 原 8 项原生工具（不多不少）
+  PASS  缺省开启扩展 ⇒ 默认项仍在
+  PASS  缺省开启扩展保住 App 默认 powershell
+  PASS  缺省开启扩展不引入未启用项
+  PASS  清单外条目 +custom 原样保留
+  PASS  +custom 在生效集里
+  PASS  同一调用完成开启
+  PASS  ★不混用：输出不再含 plain read
+  PASS  混用列表也能完成本次开启
+  PASS  重复开启不重复
+  PASS  defaultTools 类型不对时回落默认集
+
+tool_list_test: 全部通过
+
+== usage_metrics_test.dart ==
+  PASS  分母 = 未缓存输入 + 缓存读取
+  PASS  总量 = 未缓存输入 + 缓存读取 + 输出
+  PASS  缓存命中率 ≈ 99.7%（截图值）
+  PASS  面板显示 99.7%
+  PASS  累加正确
+  PASS  费用同时支持 cost.total 与 cost 数值
+  PASS  无输入口径 ⇒ 命中率 null（UI 显 —，不猜）
+  PASS  轮/步/工具数来自调用方
+  PASS  模型用时 = 各次消息耗时之和
+  PASS  TTFT = 样本平均（2.5s）
+  PASS  TPS = 输出 1000 ÷ 5.0s = 200
+  PASS  工具用时 = 2.0s
+  PASS  底栏主串（截图格式）
+  PASS  底栏副串（截图格式）
+  PASS  窄屏短副串（省标签不省数值）
+  PASS  无实测样本 ⇒ 三个时长均为 null
+  PASS  无模型用时 ⇒ TPS null
+  PASS  底栏对缺失显示 —
+  PASS  命中率缺失也显 —
+  PASS  三个格式化函数对 null 都返回 —
+  PASS  紧凑：403,335,631 → 403M
+  PASS  紧凑：372M
+  PASS  紧凑：1.3M
+  PASS  紧凑：12.5k
+  PASS  紧凑：不足千原样
+  PASS  紧凑：B 级两位小数
+  PASS  完整：千分位（截图值）
+  PASS  完整：截图值
+  PASS  完整：截图值
+  PASS  完整：边界
+  PASS  时长：80 分 21 秒（截图值）
+  PASS  时长：179 分 24 秒（截图值）
+  PASS  时长：不足一分
+  PASS  时长：超一小时仍用分（对齐截图口径）
+  PASS  TTFT：2.5 秒（截图值）
+  PASS  TTFT：不足一秒用毫秒
+  PASS  TPS 取整（截图值）
+  PASS  reset 清空用量与计时
+  PASS  reset 后底栏为 0/—
+
+usage_metrics_test: 全部通过
+
+== vision_fallback_test.dart ==
+== 闸口被调用（图片才问，且在校验之后）==
+  PASS  _pickAndAttach 可定位
+  PASS  先过体积/类型闸口，再问图像能力
+  PASS  先问能力，再加进待发送列表
+  PASS  只对**图片**附件提问（文本文件不打扰）
+  PASS  取消时不添加附件
+  PASS  切换成功给出回执
+== 闸口内部：判据 + 一键切换 + 三选项 ==
+  PASS  _guardImageCapability 可定位
+  PASS  用纯函数判据
+  PASS  候选来自目录（同 provider 优先）
+  PASS  一键切换经会话队列走 set_model RPC
+  PASS  三选项：切换 / 仍然添加 / 取消
+  PASS  标题明确
+  PASS  正文说明后果（真机实测依据）
+  PASS  模型本就支持 / 目录未知时**不打扰**
+== 回显文案与事实一致 ==
+  PASS  发送时把能力传给 composePrompt
+  PASS  目录未知 ⇒ 返回 true（保持既有行为，不误报）
+  PASS  纯函数在 attach.dart
+  PASS  composePrompt 不再无条件声称「已作为视觉输入」
+  PASS  不支持分支文案存在
+
+vision_fallback_test: 全部通过
+
+== workspace_paths_test.dart ==
+  PASS  Windows 路径 slug 与真 pi 目录名逐字符一致
+  PASS  Android 路径 slug（去开头 /，/ 转 -）
+  PASS  冒号与反斜杠同替换
+  PASS  无前导斜杠照常处理
+  PASS  中文路径保留（pi 同样保留）
+  PASS  uuidv7 形状（版本位 7、variant 位 8）: 01a0c255-d480-71c0-8cbe-427abd9e3d55
+  PASS  uuidv7 前 48bit 是毫秒时间戳
+  PASS  同刻两次生成不重复
+  PASS  头行 type=session version=3（pi 0.85.1）
+  PASS  cwd 原样写入（含空格/中文）
+  PASS  文件名里的 id 与头行一致
+  PASS  文件名整体形状符合 pi 约定（: . → -，_ 分隔 id）: 2026-11-04T05-11-18-448662Z_01a1a4f7-feb0-79df-8b4b-5501ece0c0cd.jsonl
+  PASS  时间戳可解析
+  PASS  cwd 含引号/反斜杠时 JSON 转义正确
+
+workspace_paths_test: 全部通过
+
+逻辑测试：58/58 全部通过
+Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...Running build hooks...

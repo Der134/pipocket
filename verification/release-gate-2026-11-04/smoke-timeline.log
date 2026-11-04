@@ -1,0 +1,12 @@
+START 2026-11-04T13:59:59.4488432+08:00
+
+u0_a217       5180   494 com.pipocket.pipoc
+u0_a217       5469  5180 ndk_translation_program_runner_binfmt_misc_arm64 /data/app/~~eTh_2-YWvdMDfmynCZI6Ng==/com.pipocket.pipoc-24NF14NEz8sWwOtj2uocGA==/lib/arm64/libnode.so /data/app/~~eTh_2-YWvdMDfmynCZI6Ng==/com.pipocket.pipoc-24NF14NEz8sWwOtj2uocGA==/lib/arm64/libnode.so /data/user/0/com.pipocket.pipoc/files/pi-apk/dist/bundle/cli.js --approve --mode rpc
+
+
+STOP 2026-11-04T14:01:00.6975350+08:00
+
+u0_a217       5180   494 com.pipocket.pipoc
+
+
+ls: /data/user/0/com.pipocket.pipoc/files/engine_active: No such file or directory

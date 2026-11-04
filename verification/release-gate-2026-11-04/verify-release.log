@@ -1,0 +1,1 @@
+PASS sha256=ca0176ef4d3b2f433b6ae5d317615184b3e20428d434d26d04719dd469d74bf7 package=com.pipocket.pipoc output=verification\release-gate-2026-11-04\candidate-release.apk

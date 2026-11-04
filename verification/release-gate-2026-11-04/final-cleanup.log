@@ -1,0 +1,8 @@
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  (nothing)
+
+u0_a217       5180   494 com.pipocket.pipoc
+
+
+
+ls: /data/user/0/com.pipocket.pipoc/files/engine_active: No such file or directory

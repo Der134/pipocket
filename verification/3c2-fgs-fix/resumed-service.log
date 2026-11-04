@@ -1,0 +1,36 @@
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  User 0 active services:
+  * ServiceRecord{6d13da1 u0 com.pipocket.pipoc.debug/com.pipocket.pipocket.EngineForegroundService c:com.pipocket.pipoc.debug}
+    intent={cmp=com.pipocket.pipoc.debug/com.pipocket.pipocket.EngineForegroundService}
+    packageName=com.pipocket.pipoc.debug
+    processName=com.pipocket.pipoc.debug
+    targetSdkVersion=36
+    baseDir=/data/app/~~3k00CBndkaDGEhQ6_jEjVQ==/com.pipocket.pipoc.debug-02gpFwoHpAuqu6SmCbEGZA==/base.apk
+    dataDir=/data/user/0/com.pipocket.pipoc.debug
+    app=ProcessRecord{83e40a3 1480:com.pipocket.pipoc.debug/u0a364}
+    useNewWiuLogic_forCapabilities()=true
+    useNewWiuLogic_forStart()=true
+    useNewBfslLogic()=true
+    mAllowWiu_noBinding=PROC_STATE_TOP
+    mAllowWiu_inBindService=DENIED
+    mAllowWiu_byBindings=DENIED
+    getFgsAllowWiu_legacy=PROC_STATE_TOP
+    getFgsAllowWiu_new=PROC_STATE_TOP
+    getFgsAllowWiu_forStart=PROC_STATE_TOP
+    getFgsAllowWiu_forCapabilities=PROC_STATE_TOP
+    allowUiJobScheduling=true
+    recentCallingPackage=com.pipocket.pipoc.debug
+    recentCallingUid=10364
+    mAllowStart_noBinding=PROC_STATE_TOP
+    mAllowStart_inBindService=DENIED
+    mAllowStart_byBindings=DENIED
+    getFgsAllowStart_legacy=PROC_STATE_TOP
+    getFgsAllowStart_new=PROC_STATE_TOP
+    getFgsAllowStart=PROC_STATE_TOP
+    startForegroundCount=1
+    infoAllowStartForeground=[callingPackage: com.pipocket.pipoc.debug; callingUid: 10364; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { xflg=0x4 cmp=com.pipocket.pipoc.debug/com.pipocket.pipocket.EngineForegroundService (has extras) }; code:PROC_STATE_TOP; tempAllowListReason:<null>; allowWiu:12; targetSdkVersion:36; callerTargetSdkVersion:36; startForegroundCount:0; bindFromPackage:null: isBindService:false]
+    isForeground=true foregroundId=1001 types=0x40000000 foregroundNoti=Notification(channel=pipocket_engine_channel shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE|SILENT color=0x00000000 category=service vis=PRIVATE focusType=null)
+    createTime=-4s994ms startingBgTimeout=--
+    lastActivity=-4s994ms restartTime=-4s994ms createdFromFg=true
+    startRequested=true delayedStop=false stopIfKilled=true callStart=true lastStartId=1
+ startCommandResult=2
