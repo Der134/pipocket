@@ -59,6 +59,10 @@ android {
         }
         release {
             signingConfig = signingConfigs.getByName("release")
+            ndk {
+                abiFilters.clear()
+                abiFilters.add("arm64-v8a")
+            }
         }
     }
 
