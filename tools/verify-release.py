@@ -49,6 +49,10 @@ def verify(args):
     badging = run(str(aapt), "dump", "badging", str(apk))
     if args.release and "application-debuggable" in badging:
         fail("release APK is debuggable")
+    if args.release:
+        abi = re.search(r"^native-code:.*$", badging, re.MULTILINE)
+        if not abi or abi.group(0).strip() != "native-code: 'arm64-v8a'":
+            fail("release APK must contain only arm64-v8a")
     expected = (
         f"name='{args.package}'", f"versionCode='{args.version_code}'",
         f"versionName='{args.version_name}'", f"sdkVersion:'{args.min_sdk}'",
