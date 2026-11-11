@@ -1,18 +1,7 @@
-import java.util.Properties
-import java.io.FileInputStream
-
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
-}
-
-// 发布签名（ISSUE-016）：凭据在 app/android/key.properties（已 gitignore），
-// keystore 在 pipocket/releases/pipocket-release.keystore（已 gitignore，注意备份）。
-val keystoreProperties = Properties()
-val keystorePropertiesFile = rootProject.file("key.properties")
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
 android {
@@ -26,9 +15,8 @@ android {
     }
 
     defaultConfig {
-        // 合并为单 App（2026-10-09 用户拍板）：包名沿用 com.pipocket.pipoc
-        // ⇒ 老 PiPoC 用户可覆盖升级、数据保留；PiPoG 用户需重装（数据不迁移，用户拍板）。
-        applicationId = "com.pipocket.pipoc"
+        // Linux 实验包使用独立身份与数据目录。
+        applicationId = "com.pipocket.linuxlab"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -42,15 +30,6 @@ android {
         testInstrumentationRunner = "com.pipocket.pipocket.FgsProbe"
     }
 
-    signingConfigs {
-        create("release") {
-            keyAlias = keystoreProperties["keyAlias"] as String
-            keyPassword = keystoreProperties["keyPassword"] as String
-            storeFile = keystoreProperties["storeFile"]?.let { rootProject.file(it) }
-            storePassword = keystoreProperties["storePassword"] as String
-        }
-    }
-
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -58,7 +37,8 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            signingConfig = signingConfigs.getByName("release")
+            // 实验产物只使用调试签名。
+            signingConfig = signingConfigs.getByName("debug")
             ndk {
                 abiFilters.clear()
                 abiFilters.add("arm64-v8a")
@@ -67,7 +47,7 @@ android {
     }
 
     // 合并为单 App（2026-10-09 用户拍板）：原 pipoc/pipog 双 flavor 已删除。
-    // 包名固定 com.pipocket.pipoc；构建不再需要 --flavor。
+    // 实验包名固定 com.pipocket.linuxlab；构建不需要 --flavor。
     // 双风格仍保留 —— 22 套主题运行时可切换（21 = PiPoC 暖白，22 = PiPoG 深色），默认 21。
 
     packaging {

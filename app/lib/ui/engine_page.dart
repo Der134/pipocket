@@ -572,7 +572,7 @@ class _EnginePageState extends State<EnginePage> {
           facts: (
             piVersion: vm.piVersion,
             assetVersion: vm.assetVersion,
-            node: '26.4.0',
+            node: '24.22.1',
             tools: vm.toolCount,
             mcpConfigured: vm.mcpConfigured,
             mcpActive: vm.mcpActive,
@@ -810,7 +810,7 @@ class _EnginePageState extends State<EnginePage> {
         );
     final cells = [
       cell('pi 版本', vm.piVersion, 'assetVersion ${vm.assetVersion}'),
-      cell('Node', '26.4.0', 'arm64-v8a'),
+      cell('Node', '24.22.1', 'arm64-v8a'),
       cell('上下文', vm.ctxPercent == null ? '—' : '${(vm.ctxPercent! * 100).round()}%',
           '当前会话'),
       cell('本会话花费', vm.costText, '与聊天统计条同源'),
@@ -1323,7 +1323,7 @@ class _EnginePaneState extends State<EnginePane> {
             const PiSectionLabel('运行时'),
             const SizedBox(height: 6),
             row('pi 版本', vm.piVersion),
-            row('Node', '26.4.0 · arm64'),
+            row('Node', '24.22.1 · arm64'),
             row('资产', 'assetVersion ${vm.assetVersion}'),
             row('保活', vm.batteryIgnoring == true ? '前台服务 · 白名单 ✓' : '前台服务 · 白名单 ✗'),
             row('自愈', '退避 1s/2s/4s ×3'),
@@ -1404,7 +1404,7 @@ class _EnginePaneState extends State<EnginePane> {
           facts: (
             piVersion: vm.piVersion,
             assetVersion: vm.assetVersion,
-            node: '26.4.0',
+            node: '24.22.1',
             tools: vm.toolCount,
             mcpConfigured: vm.mcpConfigured,
             mcpActive: vm.mcpActive,

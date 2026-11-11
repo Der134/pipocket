@@ -12,6 +12,8 @@ import 'package:path_provider/path_provider.dart';
 import 'settings_merge.dart';
 import 'engine_asset_transaction.dart';
 import 'asset_quarantine.dart';
+import 'linux_runtime.dart';
+import 'engine_service.dart';
 
 /// ISSUE-022：引擎资产安装状态（引擎页首启引导用）。
 class EngineAssetsStatus {
@@ -56,10 +58,7 @@ class EngineSetup {
   static const _tgzAsset = 'assets/engine/pi.tgz';
 
   /// O8（ISSUE-064 C1 的出路）：随 APK 下发的内置 npm。
-  /// 沙盒里没有裸 `npm`（`spawn npm ENOENT`），唯一可 exec 的是
-  /// nativeLibraryDir 里的 libnode.so，所以 pi 侧必须走
-  /// `npmCommand = [libnode.so, <support>/npm/bin/npm-cli.js]`
-  /// （注入方：EngineService._injectNpmCommand）。
+  /// 实验环境由 Linux Node 执行该资产，命令配置归 SettingsManager。
   static const _npmTgzAsset = 'assets/engine/npm.tgz';
 
   /// 随 APK 下发、需解压到私有 node_libs 的动态库（node 依赖 + bash 链依赖）
@@ -94,7 +93,7 @@ class EngineSetup {
     return File('${support.path}/pi-apk/dist/bundle/cli.js');
   }
 
-  /// O8：内置 npm 的入口（`_injectNpmCommand` 与安装流程共用同一路径口径）。
+  /// O8：内置 npm 的入口，供安装和实验命令配置共用。
   static Future<File> npmCli() async =>
       File('${(await supportDir()).path}/npm/bin/npm-cli.js');
 
@@ -178,6 +177,7 @@ class EngineSetup {
       await f.writeAsBytes(data.buffer.asUint8List(), flush: true);
       onExtract?.call(name);
     }
+    await LinuxRuntime.ensureInstalled(support.path);
     return dir;
   }
 
@@ -255,16 +255,11 @@ class EngineSetup {
     } catch (_) {}
   }
 
-  /// 沙盒内运行 `pi --version`（node 于 nativeLibraryDir，LD_LIBRARY_PATH 指向私有 node_libs）。
-  static Future<ProcessResult> runPiVersion(String nodeBin) async {
+  /// 经 EngineService 在实验 Linux 环境内运行 `pi --version`。
+  static Future<ProcessResult> runPiVersion() async {
     final support = await supportDir();
     final cli = await piCli();
-    return Process.run(nodeBin, [cli.path, '--version'], environment: {
-      ...Platform.environment,
-      'LD_LIBRARY_PATH': '${support.path}/node_libs',
-      'OPENSSL_CONF': '/dev/null',
-      'HOME': support.path,
-      'PI_CODING_AGENT_DIR': '${support.path}/pihome',
-    });
+    return EngineService.instance.runNode([cli.path, '--version'],
+        workdir: support.path);
   }
 }

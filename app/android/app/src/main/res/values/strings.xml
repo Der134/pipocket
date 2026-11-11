@@ -3,5 +3,5 @@
     <!-- 合并为单 App（2026-10-09 用户拍板）：标签用产品名 PiPocket；
          原 pipoc/pipog flavor 的 app_name（PiPoC / PiPoG）随双 flavor 删除。
          风格名仍在应用内可见（22 套主题：21 = PiPoC / 22 = PiPoG）。 -->
-    <string name="app_name">PiPocket</string>
+    <string name="app_name">PiPocket Linux Lab</string>
 </resources>

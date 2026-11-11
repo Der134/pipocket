@@ -61,6 +61,7 @@ flutter:
 
   assets:
     - assets/engine/
+    - assets/linux/
     - assets/fonts/
 
   fonts:

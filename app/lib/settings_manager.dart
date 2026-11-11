@@ -44,6 +44,28 @@ class SettingsManager {
   Future<void> writeSettings(Map<String, dynamic> patch) =>
       _updateSettings((cur) => cur.addAll(patch));
 
+  /// Prepare the experiment's commands in the home owned by this launch.
+  Future<void> prepareLinuxCommands({required String home, required String npmCli}) async {
+    final file = File('$home/settings.json');
+    await ConfigStore.update(file, (text) {
+      final cur = ConfigStore.decode(file, text);
+      final shell = cur['shellPath'] as String?;
+      if (shell == null || shell.isEmpty || shell.endsWith('/libbash.so')) {
+        cur['shellPath'] = '/bin/bash';
+      }
+      final npm = cur['npmCommand'];
+      final ours = npm is List && npm.length == 2 && npm[1] == npmCli &&
+          (npm[0] == '/usr/local/bin/node' ||
+              (npm[0] is String && (npm[0] as String).endsWith('/libnode.so')));
+      if (!File(npmCli).existsSync()) {
+        if (ours) cur.remove('npmCommand');
+      } else if (npm == null || (npm is List && npm.isEmpty) || ours) {
+        cur['npmCommand'] = ['/usr/local/bin/node', npmCli];
+      }
+      return jsonEncode(cur);
+    });
+  }
+
   // ---------- 通用键值读写（ISSUE-013 设置页） ----------
 
   /// 读单个顶层键（不存在返回 null）。

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import 'engine_setup.dart';
+import 'linux_runtime.dart';
 import 'notification_permission.dart';
 
 class LaunchSpec {
@@ -52,9 +53,16 @@ class EngineProcessLauncher {
   const EngineProcessLauncher();
   Future<Process> start(String executable, List<String> arguments,
           {required String workingDirectory,
-          required Map<String, String> environment}) =>
-      Process.start(executable, arguments,
-          workingDirectory: workingDirectory, environment: environment);
+          required Map<String, String> environment}) async {
+    final command = await LinuxRuntime.command(
+      nativeDir: File(executable).parent.path,
+      supportPath: environment['HOME']!, cwd: workingDirectory,
+      nodeArgs: arguments, environment: environment,
+    );
+    return Process.start(command.executable, command.arguments,
+        workingDirectory: workingDirectory,
+        environment: command.environment, includeParentEnvironment: false);
+  }
 }
 
 class EngineStartupIo {

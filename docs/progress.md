@@ -1,5 +1,7 @@
 # PiPocket 进度表
 
+> **FACT｜2026-11-11，Linux 用户空间实验分支**：`codex/linux-experiment` 从 `7182ed9` 起步；独立 `com.pipocket.linuxlab.debug`，Ubuntu Base 24.04.5 / Node 24.22.1 / PRoot，Pi 仍为 1.3.0。analyze 零问题、逻辑 59/59、宿主运行测试 138/138；API36 x86+ARM 翻译环境三轮自检超时，真实 ARM64 未验证，不替换原版或判发布通过。依据见 [实验记录](linux-experiment.md) 及其原始证据。下方正式版本资料为继承的历史／主线记录，不作为本实验验收。
+
 > 当前代码基线：**v1.4.4 / 253（2026-10-28；pipocket HEAD = 最新提交）**；
 > 本轮发布版本 **v1.4.4 / 253**：`releases/pipocket-v1.4.4-arm64-release.apk`（77,876,582 B，sha256 `60c6f7c4…7eca2c`）；
 > 平板已 `install -r` 覆盖安装（2026-10-29 00:09:58，数据保留）；**手机仍 v1.4.3 / 252**；本版 AAB 未打。

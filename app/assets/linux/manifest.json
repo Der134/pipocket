@@ -1,0 +1,237 @@
+{
+  "schema": 1,
+  "runtimeVersion": "ubuntu-24.04.5-node-24.22.1-proot-5.1.107.102-v1",
+  "rootfsSha256": "796dd02e90c8f33c59542af27badc8bbbda8054c9220be54caadc5d4dbdc7686",
+  "rootfsBytes": 77156028,
+  "uncompressedTarBytes": 244746240,
+  "nodeVersion": "24.22.1",
+  "ubuntuVersion": "24.04.5",
+  "prootVersion": "5.1.107.102",
+  "sources": [
+    {
+      "url": "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz",
+      "filename": "ubuntu-base-24.04.5-base-arm64.tar.gz",
+      "sha256": "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2",
+      "bytes": 29936675,
+      "verification": "Official SHA256SUMS"
+    },
+    {
+      "url": "https://nodejs.org/download/release/v24.22.1/node-v24.22.1-linux-arm64.tar.xz",
+      "filename": "node-v24.22.1-linux-arm64.tar.xz",
+      "sha256": "dbabf7a1cbf947e6059ffad2c27b80041db97dea1e553b62afdee7f13fca336e",
+      "bytes": 30978868,
+      "verification": "Official SHASUMS256.txt"
+    },
+    {
+      "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-14/gcc-14-base_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "gcc-14-base_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "sha256": "bddbe21061fdc73a23e7de79ece91693bf61aa22d634d1c69c5048385c114968",
+      "bytes": 50984,
+      "version": "14.2.0-4ubuntu2~24.04.1",
+      "verification": "Official Ubuntu Packages index SHA256",
+      "dependencies": null
+    },
+    {
+      "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-14/libgcc-s1_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "libgcc-s1_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "sha256": "5b191f79ad985a9a653dbba45214619f729f9178a9bdf92f7c68db06c50d070b",
+      "bytes": 61884,
+      "version": "14.2.0-4ubuntu2~24.04.1",
+      "verification": "Official Ubuntu Packages index SHA256",
+      "dependencies": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.1), libc6 (>= 2.35)"
+    },
+    {
+      "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-14/libstdc++6_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "libstdc++6_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "sha256": "f84a05ac45a6884109b6527e911081a38263b89e042fc94a338cf975f61a330c",
+      "bytes": 750976,
+      "version": "14.2.0-4ubuntu2~24.04.1",
+      "verification": "Official Ubuntu Packages index SHA256",
+      "dependencies": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.1), libc6 (>= 2.38), libgcc-s1 (>= 4.5)"
+    },
+    {
+      "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/c/ca-certificates/ca-certificates_20260816ubuntu0.24.04.2_all.deb",
+      "filename": "ca-certificates_20260816ubuntu0.24.04.2_all.deb",
+      "sha256": "f9fbacd417b515450b831032cc39d18059e9874e67525679a43c16071dabf9a0",
+      "bytes": 140064,
+      "version": "20260816ubuntu0.24.04.2",
+      "verification": "Official Ubuntu Packages index SHA256",
+      "dependencies": "openssl (>= 1.1.1), debconf (>= 0.5) | debconf-2.0"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.102_aarch64.deb",
+      "filename": "proot_5.1.107.102_aarch64.deb",
+      "sha256": "10a394b585c2fc2b2c8502544f4e5f1be581dc8bfff79e8ba62f16207423e030",
+      "bytes": 103028,
+      "version": "5.1.107.102",
+      "verification": "Official Termux Packages index SHA256"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb",
+      "filename": "libtalloc_2.5.0_aarch64.deb",
+      "sha256": "556591f43bb773ad8777e1a29522640866a55f95dab71914418b94a8c58ad5a7",
+      "bytes": 34036,
+      "version": "2.5.0",
+      "verification": "Official Termux Packages index SHA256"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb",
+      "filename": "libandroid-shmem_0.7_aarch64.deb",
+      "sha256": "0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6",
+      "bytes": 7216,
+      "version": "0.7",
+      "verification": "Official Termux Packages index SHA256"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/termux/termux-packages/master/packages/proot/build.sh",
+      "filename": "proot-build.sh",
+      "sha256": "d8fa15724e6f376d1b0f24802edb6fa3bd79bf91b0b662716e55eb285be620ab",
+      "bytes": 1268
+    },
+    {
+      "url": "https://raw.githubusercontent.com/termux/termux-packages/master/packages/libtalloc/build.sh",
+      "filename": "libtalloc-build.sh",
+      "sha256": "b722c5adb89e4d4ad4595dbba40be562d9894103a190777392c363b57b1a7201",
+      "bytes": 2224
+    },
+    {
+      "url": "https://raw.githubusercontent.com/termux/termux-packages/master/packages/libandroid-shmem/build.sh",
+      "filename": "libandroid-shmem-build.sh",
+      "sha256": "0262fc1342aedf7d14e2b6a2932c33e0ebc9bd1f4a80533bd0f2400c6ef9ccf3",
+      "bytes": 583
+    },
+    {
+      "url": "https://github.com/termux/proot/archive/v5.1.107.102.zip",
+      "filename": "proot-source.zip",
+      "sha256": "30d12a6e2cc4147123756ff58edea262d3083bbc238c12d0ab9b39e3d1c40852",
+      "bytes": 552401,
+      "verification": "Source SHA256 pinned in official Termux build recipe"
+    },
+    {
+      "url": "https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz",
+      "filename": "talloc-source.tar.gz",
+      "sha256": "912afa237510ae542a7733998eb18a12bcda35ab6729c8e2ddb43e8d0ebab007",
+      "bytes": 690172,
+      "verification": "Source SHA256 pinned in official Termux build recipe"
+    },
+    {
+      "url": "https://github.com/termux/libandroid-shmem/archive/refs/tags/v0.7.tar.gz",
+      "filename": "libandroid-shmem-source.tar.gz",
+      "sha256": "1e5ff8459bc0a8c229dd8a94b27d119987e09ef3414331c2b5ebfff20b98e867",
+      "bytes": 8891,
+      "verification": "Source SHA256 pinned in official Termux build recipe"
+    }
+  ],
+  "nativeLibraries": {
+    "libproot.so": {
+      "originalSha256": "3621937c1c5a98d0d39ca599af573a6bc15128690606d535e8b05da00cec4f41",
+      "sha256": "ecad8df0b00f1f48ef4050d31ae8cf7dcfbf5ac51242e66dabe9a7537176e428",
+      "bytes": 259832,
+      "elf": {
+        "machine": 183,
+        "interpreter": "/system/bin/linker64",
+        "needed": [
+          "libtalloc.so",
+          "libandroid-shmem.so",
+          "libc.so"
+        ],
+        "soname": null,
+        "rpath": [
+          "$ORIGIN"
+        ]
+      },
+      "changes": [
+        {
+          "from": "libtalloc.so.2",
+          "to": "libtalloc.so",
+          "count": 1
+        },
+        {
+          "from": "/data/data/com.termux/files/usr/lib",
+          "to": "$ORIGIN",
+          "count": 1
+        }
+      ]
+    },
+    "libproot-loader.so": {
+      "originalSha256": "1da54355333cca3fb6ee10e3b82a24df24fb230c99241ce83809bf9e240609b5",
+      "sha256": "1da54355333cca3fb6ee10e3b82a24df24fb230c99241ce83809bf9e240609b5",
+      "bytes": 18136,
+      "elf": {
+        "machine": 183,
+        "interpreter": null,
+        "needed": [],
+        "soname": null,
+        "rpath": []
+      },
+      "changes": []
+    },
+    "libtalloc.so": {
+      "originalSha256": "742b438c4d09e276985a61d44164c9de207b6d8cc268f3018cb3001961bcb309",
+      "sha256": "2c33f4403f54c582a5e6abe0e254a579fee4cca0206cd4a7a21f20090cfd46d5",
+      "bytes": 33592,
+      "elf": {
+        "machine": 183,
+        "interpreter": null,
+        "needed": [
+          "libc.so"
+        ],
+        "soname": "libtalloc.so",
+        "rpath": [
+          "$ORIGIN"
+        ]
+      },
+      "changes": [
+        {
+          "from": "libtalloc.so.2",
+          "to": "libtalloc.so",
+          "count": 1
+        },
+        {
+          "from": "/data/data/com.termux/files/usr/lib",
+          "to": "$ORIGIN",
+          "count": 1
+        }
+      ]
+    },
+    "libandroid-shmem.so": {
+      "originalSha256": "84475798e07c8174dbbfaec70a827fdb02f19ffa69a589380c13e7507fd0e731",
+      "sha256": "2ec1856bf6430dd5c65e5a6f274dcc1dc6338ab6539fce1154a02ba97c60d646",
+      "bytes": 14432,
+      "elf": {
+        "machine": 183,
+        "interpreter": null,
+        "needed": [
+          "liblog.so",
+          "libc.so"
+        ],
+        "soname": null,
+        "rpath": [
+          "$ORIGIN"
+        ]
+      },
+      "changes": [
+        {
+          "from": "/data/data/com.termux/files/usr/lib",
+          "to": "$ORIGIN",
+          "count": 1
+        }
+      ]
+    }
+  },
+  "license": {
+    "ubuntu": "Individual package licenses retained in /usr/share/doc and /usr/share/common-licenses",
+    "node": "Official Node LICENSE retained at /usr/local/LICENSE; npm licenses retained",
+    "proot": "GPL-2.0; exact source COPYING retained under /usr/share/doc/pipocket-linux",
+    "libtalloc": "LGPL-3.0-or-later; exact source LICENSE retained at /usr/share/doc/pipocket-linux/talloc-LICENSE; Termux recipe labels aggregate package GPL-3.0",
+    "libandroid-shmem": "BSD-3-Clause; exact source license and package copyright retained"
+  },
+  "packaging": {
+    "hardlinks": "materialized as regular files",
+    "symlinks": "relative and within rootfs",
+    "setuidSetgid": "cleared",
+    "certificates": 120,
+    "dns": "1.1.1.1 and 8.8.8.8; runtime may replace",
+    "omitted": "base caches, man/info/locales, device nodes; Node headers/manuals/README/CHANGELOG"
+  }
+}

@@ -19,6 +19,7 @@ import android.system.ErrnoException
 import java.io.IOException
 import java.io.FileOutputStream
 import java.io.File
+import java.security.MessageDigest
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -83,6 +84,42 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "nativeLibraryDir" -> result.success(getNativeLibraryDir())
                     "is64BitArm" -> result.success(android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a"))
+                    "hashFile", "chmodFiles" -> {
+                        Thread {
+                            try {
+                                val root = filesDir.parentFile!!.canonicalPath + "/"
+                                fun privateFile(path: String): File {
+                                    val file = File(path).canonicalFile
+                                    require(file.path.startsWith(root)) { "Path outside this app" }
+                                    return file
+                                }
+                                val value: Any = if (call.method == "hashFile") {
+                                    val digest = MessageDigest.getInstance("SHA-256")
+                                    privateFile(requireNotNull(call.argument<String>("path")))
+                                        .inputStream().buffered().use { input ->
+                                            val buffer = ByteArray(65536)
+                                            while (true) {
+                                                val count = input.read(buffer)
+                                                if (count < 0) break
+                                                digest.update(buffer, 0, count)
+                                            }
+                                        }
+                                    digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+                                } else {
+                                    val mode = requireNotNull(call.argument<Int>("mode"))
+                                    require(mode == 493) { "Unsupported executable mode" }
+                                    requireNotNull(call.argument<List<String>>("paths")).forEach {
+                                        Os.chmod(privateFile(it).path, mode)
+                                    }
+                                    true
+                                }
+                                runOnUiThread { result.success(value) }
+                            } catch (e: Exception) {
+                                Log.e("PiPocketLinux", "Runtime file operation failed", e)
+                                runOnUiThread { result.error("LINUX_FILES", e.toString(), null) }
+                            }
+                        }.start()
+                    }
                     // ISSUE-030：返回键退后台（不销毁 Activity）。
                     // 为什么由 Dart 决定时机：只有 Dart 知道导航栈状态——对话框/二级页
                     // 的返回要先被它们消费，只有根页面无路可退时才调这里。

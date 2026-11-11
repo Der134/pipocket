@@ -99,7 +99,8 @@ void main() {
   check(!kt.contains('hasAllFilesAccess'), '原生不再暴露「所有文件访问」检查');
   check(!kt.contains('sharedStorageRoot'), '原生不再暴露共享存储根');
   check(!gradle.contains('manifestPlaceholders["termux'), 'Gradle 不再注入 Termux 占位符');
-  check(gradle.contains('applicationId = "com.pipocket.pipoc"'), '包名不变（可覆盖升级）');
+  check(gradle.contains('applicationId = "com.pipocket.linuxlab"') &&
+      !gradle.contains('applicationId = "com.pipocket.pipoc"'), '实验包独立（不覆盖原版）');
 
   print('== 导出走系统「另存为」 ==');
   check(kt.contains('"saveFile" ->'), '原生 saveFile 方法存在');

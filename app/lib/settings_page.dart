@@ -185,7 +185,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _sigFacts = (
           piVersion: _piVersion ?? '—',
           assetVersion: assetVersion,
-          node: '26.4.0',
+          node: '24.22.1',
           tools: tools,
           mcpConfigured: mcp,
           mcpActive: null,
@@ -486,8 +486,7 @@ class _SettingsPageState extends State<SettingsPage> {
             // `ssh:` 同样全灭（ISSUE-047/048），当时唯一活着的是本地路径
             // （ISSUE-064 C1 文案如实化）。
             // O8（ISSUE-073 同批）：内置 npm 已随资产入库，引擎启动前由
-            // EngineService._injectNpmCommand 把 npmCommand 写成
-            // [libnode.so, <support>/npm/bin/npm-cli.js] → `npm:` 恢复可用。
+            // SettingsManager 把 npmCommand 指向 Linux Node 与内置 npm 入口。
             hintText: 'npm:包名 或 ./local/path',
             helperText: '可用写法：npm:<包名>（走 App 内置 npm，需先安装引擎资产）\n'
                 './local/path（相对 cwd 的本地包目录）\n'
@@ -1291,7 +1290,7 @@ class _SettingsPageState extends State<SettingsPage> {
               Text(
                   '关于：基于 MIT 开源项目 pi 构建，非官方客户端 · '
                   'PiPocket $kAppVersion ($kAppVersionCode) · '
-                  'pi ${_piVersion ?? '探测中…'} · node 26.4.0（内嵌）',
+                  'pi ${_piVersion ?? '探测中…'} · node 24.22.1（Linux 实验）',
                   style: TextStyle(fontSize: 12, color: p.onSurfaceDim, height: 1.6)),
               if (_piVersionError != null) ...[
                 const SizedBox(height: 4),

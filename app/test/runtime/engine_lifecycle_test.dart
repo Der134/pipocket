@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:pipocket/engine_service.dart';
 import 'package:pipocket/engine_runtime_deps.dart';
+import 'package:pipocket/settings_manager.dart';
 import 'package:pipocket/ui/engine_page.dart';
 
 Future<void> tick([int ms = 20]) => Future<void>.delayed(Duration(milliseconds: ms));
@@ -250,6 +251,54 @@ void main() {
   setUp(() { f = Fixture(); });
   tearDown(() async { await f.dispose(); });
 
+  test('linux_configuration_uses_launch_home_and_existing_npm', () async {
+    final settings = File('${f.root.path}/pihome/settings.json');
+    settings.parent.createSync();
+    settings.writeAsStringSync(jsonEncode({'custom': {'retained': true}}));
+    final npm = await f.startup.npmCli();
+    await npm.writeAsString('// configuration boundary; never executed');
+    await f.service.start();
+    final actual = jsonDecode(settings.readAsStringSync()) as Map<String, dynamic>;
+    expect(actual['shellPath'], '/bin/bash');
+    expect(actual['npmCommand'], ['/usr/local/bin/node', npm.path]);
+    expect(actual['custom'], {'retained': true});
+    expect(f.service.currentLaunchSpec!.home, settings.parent.path);
+    expect(f.service.currentLaunchSpec!.env['PI_CODING_AGENT_DIR'], settings.parent.path);
+  });
+
+  test('linux_configuration_keeps_custom_shell_and_same_named_npm', () async {
+    final settings = File('${f.root.path}/pihome/settings.json');
+    settings.parent.createSync();
+    final custom = {'shellPath': '/custom/bash',
+      'npmCommand': ['/custom/node', (await f.startup.npmCli()).path], 'retained': 7};
+    settings.writeAsStringSync(jsonEncode(custom));
+    await f.service.start();
+    expect(jsonDecode(settings.readAsStringSync()), custom);
+  });
+
+  test('linux_configuration_missing_npm_clears_only_owned_command', () async {
+    final settings = File('${f.root.path}/pihome/settings.json');
+    settings.parent.createSync();
+    settings.writeAsStringSync(jsonEncode({'shellPath': '${f.root.path}/libbash.so',
+      'npmCommand': ['${f.root.path}/libnode.so', (await f.startup.npmCli()).path], 'retained': 9}));
+    await f.service.start();
+    final actual = jsonDecode(settings.readAsStringSync()) as Map<String, dynamic>;
+    expect(actual['shellPath'], '/bin/bash');
+    expect(actual.containsKey('npmCommand'), isFalse);
+    expect(actual['retained'], 9);
+  });
+
+  test('linux_configuration_corrupt_json_is_preserved_and_start_rejected', () async {
+    final settings = File('${f.root.path}/pihome/settings.json');
+    settings.parent.createSync();
+    const original = '{invalid settings';
+    settings.writeAsStringSync(original);
+    expect(await outcome(f.service.start()), isA<ConfigCorruptException>());
+    expect(settings.readAsStringSync(), original);
+    expect(settings.parent.listSync().where((entry) => entry.path.contains('.corrupt-')), hasLength(1));
+    expect(f.launcher.processes, isEmpty);
+  });
+
   test('stop_cancels_suspended_start', () async {
     f.startup.supportGate = Completer<void>();
     final starting = outcome(f.service.start());
@@ -443,13 +492,13 @@ void main() {
     expect(count, 1);
   });
 
-  test('stop_escalates_term_to_kill_within_total_budget', () async {
+  test('stop_reaps_proot_within_total_budget', () async {
     await f.service.start();
     final p = f.launcher.processes.single..killExits = false;
     final watch = Stopwatch()..start();
     expect(await outcome(f.service.stop()), isA<RpcException>());
     expect(watch.elapsedMilliseconds, lessThan(3200));
-    expect(p.kills, [ProcessSignal.sigterm, ProcessSignal.sigkill]);
+    expect(p.kills, [ProcessSignal.sigquit, ProcessSignal.sigquit]);
     expect(f.service.canStart, isFalse);
   });
 

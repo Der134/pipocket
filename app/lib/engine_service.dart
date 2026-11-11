@@ -23,6 +23,7 @@ import 'extension_ui.dart';
 import 'engine_runtime_deps.dart';
 import 'restart_policy.dart';
 import 'workspace_manager.dart';
+import 'settings_manager.dart';
 
 enum EngineStatus { stopped, starting, running, stopping, crashed }
 
@@ -655,11 +656,11 @@ fi
       }
       Directory(home).createSync(recursive: true);
       await _prepare(attempt, startupIo.ensureLibs());
-      await _prepare(attempt, _ensureShellPath(nativeDir, home));
       final nodeShimDir = _ensureNodeShim(support.path, nativeDir);
       try { await _prepare(attempt, startupIo.extractNpm()); }
       catch (_) { attempt.check(_stopIntent); }
-      await _prepare(attempt, _injectNpmCommand(nativeDir, home));
+      final npmCli = await _prepare(attempt, startupIo.npmCli());
+      await _prepare(attempt, SettingsManager.instance.prepareLinuxCommands(home: home, npmCli: npmCli.path));
       final bashEnv = _writeBashEnv(support.path);
       final extra = await _prepare(attempt, _readEngineArgs(support.path));
       final extraArgs = <String>[
@@ -695,7 +696,7 @@ fi
         _bind(g);
         if (intent != _stopIntent || attempt.cancelled.isCompleted) {
           _orphans.add(g);
-          g.process.kill(ProcessSignal.sigkill);
+          g.process.kill(ProcessSignal.sigquit);
           // Keep ownership until confirmed cleanup, even if the caller stopped waiting.
           unawaited(_cleanup(g, scheduler.now().add(const Duration(seconds: 3)), force: true)
               .then<void>((_) { _orphans.remove(g); availabilityVersion.value++; }, onError: (Object _) {}));
@@ -963,64 +964,6 @@ fi
             type: type,
             frame: frame,
             elapsedMs: elapsedMs));
-  }
-
-  /// ISSUE-021：把内置 bash（jniLibs 的 libbash.so）写进 settings.json 的 shellPath。
-  /// 安装路径含随构建变化的哈希段（~~hash==），因此**每次启动都刷新**为当前路径；
-  /// 若用户显式配置了非 libbash 的自定义 shell 则尊重之。
-  Future<void> _ensureShellPath(String nativeDir, String home) async {
-    final f = File('$home/settings.json');
-    Map<String, dynamic> conf = {};
-    if (f.existsSync()) {
-      try {
-        conf =
-            jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      } catch (_) {}
-    }
-    final cur = conf['shellPath'] as String?;
-    if (cur != null && cur.isNotEmpty && !cur.endsWith('libbash.so')) return;
-    conf['shellPath'] = '$nativeDir/libbash.so';
-    await f.writeAsString(jsonEncode(conf), flush: true);
-  }
-
-  /// O8（ISSUE-064 C1 的出路）：把内置 npm 写进 settings.json 的 `npmCommand`。
-  ///
-  /// 为什么必须显式注入：pi 的 `getNpmCommand()` 默认返回裸 `npm`，而引擎沙盒的
-  /// PATH 里没有任何 App 目录 → `spawn npm ENOENT`（真机实测）。沙盒里唯一可
-  /// exec 的是 nativeLibraryDir 的 libnode.so，所以写成 argv 数组
-  /// `[libnode.so, <support>/npm/bin/npm-cli.js]`。
-  ///
-  /// 刷新策略与 [_ensureShellPath] 一致：用户显式配过别的 npmCommand 就尊重之；
-  /// npm 资产没装（入口不存在）时**不注入**——不能把 pi 引到一个不存在的路径上，
-  /// 那只会把 ENOENT 从 "npm" 换成另一个更难读的 ENOENT。
-  Future<void> _injectNpmCommand(String nativeDir, String home) async {
-    final cli = (await startupIo.npmCli()).path;
-    final f = File('$home/settings.json');
-    Map<String, dynamic> conf = {};
-    if (f.existsSync()) {
-      try {
-        conf = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      } catch (_) {}
-    }
-    // ISSUE-096（2026-10-10 B14 真机取证发现）：npm 入口不在（漏打 npm.tgz / npm 目录被清）时，
-    // 原实现**直接 return**，于是 `settings.json` 里会留下一条指向**不存在文件**的陈旧 `npmCommand`
-    // ⇒ pi 的 `npm:` 会 spawn 一个不存在的路径，而不是文档承诺的 `spawn npm ENOENT`（B14 §降级不变量）。
-    // 修法：只清「**本 App 自己写过的**那一项」（末项以 npm-cli.js 结尾），用户自定义的命令不动。
-    if (!File(cli).existsSync()) {
-      final cur0 = conf['npmCommand'];
-      final ours0 = cur0 is List && cur0.isNotEmpty && '${cur0.last}'.endsWith('npm-cli.js');
-      if (ours0) {
-        conf.remove('npmCommand');
-        await f.writeAsString(jsonEncode(conf), flush: true);
-      }
-      return;
-    }
-    final cur = conf['npmCommand'];
-    if (cur is List && cur.isNotEmpty && !'${cur.last}'.endsWith('npm-cli.js')) {
-      return;
-    }
-    conf['npmCommand'] = ['$nativeDir/libnode.so', cli];
-    await f.writeAsString(jsonEncode(conf), flush: true);
   }
 
   /// 严格按 \n 切帧、剥行尾 \r（rpc.md framing 要求）
@@ -1425,11 +1368,19 @@ fi
         try { g.process.stdin.writeln(jsonEncode({'type': 'abort'})); } catch (_) {}
         await _bounded(Future.any<void>([g.exited.future,
           scheduler.delay(const Duration(milliseconds: 300))]), _remaining(deadline));
+        if (!g.exitSeen) {
+          try {
+            await _bounded(g.stdinCloseFuture ??= _closeInput(g), _minBudget(deadline));
+            await _bounded(g.exited.future, const Duration(milliseconds: 700));
+          } on RpcException {
+            // EOF did not finish shutdown; terminate this PRoot tree below.
+          }
+        }
       }
-      if (!g.exitSeen) g.process.kill(force ? ProcessSignal.sigkill : ProcessSignal.sigterm);
+      if (!g.exitSeen) g.process.kill(ProcessSignal.sigquit);
       if (!force && !g.exitSeen) {
         try { await _bounded(g.exited.future, const Duration(milliseconds: 700)); }
-        on RpcException { if (!g.exitSeen) g.process.kill(ProcessSignal.sigkill); }
+        on RpcException { if (!g.exitSeen) g.process.kill(ProcessSignal.sigquit); }
       }
       await _bounded(g.exited.future, _remaining(deadline));
     }
@@ -1452,7 +1403,7 @@ fi
     } on SocketException catch (e) {
       final code = e.osError?.errorCode;
       final brokenPipe = Platform.isWindows ? code == 109 || code == 232 : code == 32;
-      if (!g.exitSeen || !brokenPipe) rethrow;
+      if (!brokenPipe) rethrow;
     }
   }
 
@@ -1573,7 +1524,7 @@ fi
     Process? p;
     var timedOut = false;
     try {
-      p = await Process.start(
+      p = await launcher.start(
         ctx.node,
         [ctx.cli, ...args],
         workingDirectory: workdir ?? ctx.cwd,
@@ -1592,7 +1543,7 @@ fi
       ];
       final code = await p.exitCode.timeout(timeout, onTimeout: () {
         timedOut = true;
-        p!.kill();
+        p!.kill(ProcessSignal.sigquit);
         return -1;
       });
       // 等读出流收尾（进程已退，很快）
@@ -1619,6 +1570,33 @@ fi
     onLine?.call(line);
   }
 
+  Future<ProcessResult> runNode(List<String> args, {String? workdir}) async {
+    final ctx = await _cliContext();
+    final process = await launcher.start(ctx.node, args,
+        workingDirectory: workdir ?? ctx.cwd, environment: ctx.env);
+    final output = StringBuffer();
+    final errors = StringBuffer();
+    final outputDone = process.stdout.transform(utf8.decoder).forEach(output.write);
+    final errorsDone = process.stderr.transform(utf8.decoder).forEach(errors.write);
+    try {
+      final code = await process.exitCode.timeout(const Duration(seconds: 30));
+      await Future.wait([outputDone, errorsDone]).timeout(const Duration(seconds: 5));
+      return ProcessResult(process.pid, code, output.toString(), errors.toString());
+    } on TimeoutException catch (error, stack) {
+      final signaled = process.kill(ProcessSignal.sigquit);
+      int? code;
+      try {
+        code = await process.exitCode.timeout(const Duration(seconds: 5));
+      } on TimeoutException {
+        // Report an unconfirmed exit alongside the original execution timeout.
+      }
+      Error.throwWithStackTrace(TimeoutException(
+          'Linux 本地进程超时，清理信号 $signaled，退出码 $code；'
+          'stdout: ${EngineLog.redactLine(output.toString())}；'
+          'stderr: ${EngineLog.redactLine(errors.toString())}', error.duration), stack);
+    }
+  }
+
   /// 便利封装：取 pi 版本号（ISSUE-023 验收项「关于」页显示真实版本）。
   ///
   /// 返回 `(version, error)` 两个键：成功时 version 为版本串、error 为 null；
@@ -1630,12 +1608,7 @@ fi
   Future<Map<String, String?>> piVersion() async {
     try {
       final ctx = await _cliContext();
-      final r = await Process.run(
-        ctx.node,
-        [ctx.cli, '--version'],
-        workingDirectory: ctx.cwd,
-        environment: ctx.env,
-      ).timeout(const Duration(seconds: 20));
+      final r = await runNode([ctx.cli, '--version'], workdir: ctx.cwd);
       final out = '${r.stdout}'.trim();
       if (r.exitCode != 0 || out.isEmpty) {
         final err = '${r.stderr}'.trim();

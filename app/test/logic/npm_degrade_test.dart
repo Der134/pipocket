@@ -44,8 +44,9 @@ String readLib(String name) {
 String bodyAfter(String src, String signature) {
   final i = src.indexOf(signature);
   if (i < 0) return '';
-  final start = src.indexOf('{', i);
-  if (start < 0) return '';
+  final opening = src.indexOf(' async {', i);
+  if (opening < 0) return '';
+  final start = opening + ' async '.length;
   var depth = 0;
   for (var j = start; j < src.length; j++) {
     final c = src[j];
@@ -65,29 +66,35 @@ void main() {
     print('\nnpm_degrade_test: 源文件缺失');
     exit(1);
   }
-  final fn = bodyAfter(svc, 'Future<void> _injectNpmCommand(String nativeDir, String home)');
-  check(fn.isNotEmpty, '_injectNpmCommand 可定位');
+  final settings = readLib('settings_manager.dart');
+  final fn = bodyAfter(settings, 'Future<void> prepareLinuxCommands');
+  check(fn.isNotEmpty, 'prepareLinuxCommands 可定位');
+  check(fn.contains("File('\$home/settings.json')"), '配置归属显式启动 home');
+  check(fn.contains('ConfigStore.update(file,') && fn.contains('ConfigStore.decode(file, text)'),
+      '同文件原子更新且坏 JSON 拒绝写入');
 
   print('== 入口缺失分支：清理陈旧值（ISSUE-096）==');
-  final iMissing = fn.indexOf('if (!File(cli).existsSync())');
+  final iMissing = fn.indexOf('if (!File(npmCli).existsSync())');
   check(iMissing >= 0, '先判「入口不存在」');
   final tail = iMissing < 0 ? '' : fn.substring(iMissing);
-  check(tail.contains("conf.remove('npmCommand')"), '入口缺失时**移除** npmCommand（不是留着）');
-  check(tail.contains("endsWith('npm-cli.js')"), '只清自己写过的那条（用户自定义命令不动）');
-  check(tail.contains('writeAsString'), '清理要落盘');
-  check(tail.indexOf('return;') > tail.indexOf('conf.remove'), '清完才 return');
+  check(tail.contains("cur.remove('npmCommand')"), '入口缺失时**移除** npmCommand（不是留着）');
+  check(fn.contains('npm[1] == npmCli') && fn.contains("endsWith('/libnode.so')") &&
+      tail.contains('if (ours)'), '只清自己写过的那条（用户自定义命令不动）');
+  check(fn.contains('ConfigStore.update(file,') && tail.contains('return jsonEncode(cur)'), '清理要落盘');
+  check(tail.indexOf('return jsonEncode(cur)') > tail.indexOf("cur.remove('npmCommand')"), '清完才 return');
 
   print('== 入口存在的分支：口径不回归 ==');
-  final iExists = fn.indexOf("final cur = conf['npmCommand'];");
+  final iExists = fn.indexOf("cur['npmCommand'] =");
   check(iExists > iMissing, '入口存在时才会走到注入逻辑');
-  check(fn.contains("conf['npmCommand'] = ['\$nativeDir/libnode.so', cli];"), '注入形态不变');
-  check(fn.contains("endsWith('npm-cli.js')"), '用户自定义 npmCommand 仍被尊重（判据存在）');
+  check(fn.contains("cur['npmCommand'] = ['/usr/local/bin/node', npmCli];"), 'Linux node 与真实 npm 入口注入');
+  check(fn.contains('else if (npm == null || (npm is List && npm.isEmpty) || ours)'),
+      '用户自定义 npmCommand 仍被尊重（判据存在）');
 
   print('== 3B.3：npm 缺失时拒绝混合资产，提示整组重装 ==');
   final iStart = svc.indexOf("await _prepare(attempt, startupIo.extractNpm());");
   check(iStart > 0, '启动路径调用 extractNpm()');
-  check(iStart < svc.indexOf("await _prepare(attempt, _injectNpmCommand(nativeDir, home));"),
-      'extractNpm 在 _injectNpmCommand **之前**（先补目录再决定注入）');
+  final iPrepare = svc.indexOf('SettingsManager.instance.prepareLinuxCommands(home: home, npmCli: npmCli.path)');
+  check(iPrepare > iStart, 'extractNpm 在命令准备**之前**（先补目录再决定注入）');
   final setup = readLib('engine_setup.dart');
   check(setup.contains('_installer.isBundleInstalled(support, want, piVersion, _piRequired, _npmRequired)'),
       '启动前核验 pi/npm 组合标记与关键入口');

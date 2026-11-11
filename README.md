@@ -1,5 +1,7 @@
 # PiPocket（单 App，22 套主题：21 PiPoC / 22 PiPoG）
 
+> **FACT｜本分支是 Linux 用户空间实验。** `codex/linux-experiment` 使用独立包名 `com.pipocket.linuxlab`；运行时为 Ubuntu Base 24.04.5 / Node 24.22.1 / PRoot，原主线不变。实验目前未取得可用性证据，见 [实验记录](docs/linux-experiment.md)。以下正式版本能力与装机记录是继承的历史基线，不作为本实验验收结论。
+
 安卓平板与手机上的图形界面 [pi coding agent](https://github.com/earendil-works/pi-coding-agent)
 客户端。**纯本机运行（单 APK）**——pi 与 Node 引擎内嵌在 App 里，不需要电脑、不需要 Termux、
 不依赖任何远程服务。
