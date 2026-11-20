@@ -153,10 +153,18 @@ class PipeLauncher extends RealLauncher {
 
 class RetryMarker extends EngineActiveMarker {
   bool failRemoval = false;
+  // R9 补测门控：仅作用于 removal（active=false）。removalGate 非空时延迟/永不返回，
+  // removalEntered 在首次进入 removal 时完成。removalGate 为空时即时失败语义不变。
+  Completer<void>? removalGate;
+  final removalEntered = Completer<void>();
   @override Future<void> set(String supportPath, bool active) async {
-    if (!active && failRemoval) {
-      failRemoval = false;
-      throw const FileSystemException('controlled marker removal failure');
+    if (!active) {
+      if (!removalEntered.isCompleted) removalEntered.complete();
+      if (removalGate != null) await removalGate!.future;
+      if (failRemoval) {
+        failRemoval = false;
+        throw const FileSystemException('controlled marker removal failure');
+      }
     }
     await super.set(supportPath, active);
   }
@@ -274,6 +282,128 @@ void main() {
     await starting; await stopped; await tick();
     expect(f.launcher.processes.single.exited.isCompleted, isTrue);
     expect(f.service.isRunning, isFalse);
+  });
+
+  test('stop_cleanup_budget_starts_after_lane_queue', () async {
+    await f.service.start();
+    final p = f.launcher.processes.single;
+    final sink = HeldCloseSink(p.stdin);
+    p.stdin = sink;
+    f.native.stopGate = Completer<void>();
+    p.finish();
+    for (var i = 0; i < 100 && sink.closes == 0; i++) { await tick(); }
+    expect(sink.closes, 1);
+    final watch = Stopwatch()..start();
+    final stopping = outcome(f.service.stop());
+    await tick(2500);
+    f.release(sink.gate);
+    await f.native.stopEntered.future;
+    await tick(1100);
+    expect(watch.elapsedMilliseconds, greaterThan(3000));
+    f.release(f.native.stopGate);
+    p.stdin = sink.delegate;
+    expect(await stopping, isNull);
+    expect(f.service.status.value, EngineStatus.stopped);
+    expect(f.service.cleanupError.value, isNull);
+    expect(f.native.calls.where((call) => call == 'stop-enter').length, 2);
+    expect(f.native.active, isFalse);
+    expect(f.service.canStart, isTrue);
+  });
+
+  test('marker_removal_has_independent_one_second_budget_after_prior_cleanup', () async {
+    final marker = RetryMarker();
+    final service = EngineService(launcher: f.launcher, startupIo: f.startup,
+        platform: f.native, marker: marker);
+    try {
+      await service.start();
+      final p = f.launcher.processes.single;
+      final sink = HeldCloseSink(p.stdin);
+      p.stdin = sink;
+      marker.removalGate = Completer<void>();
+      final stopping = outcome(service.stop());
+      for (var i = 0; i < 100 && sink.closes == 0; i++) { await tick(); }
+      expect(sink.closes, 1);
+      await tick(2600); // 前序 stdin 清理消耗 3 秒预算中的 2.6 秒（剩余 ~0.4 秒）
+      f.release(sink.gate);
+      p.stdin = sink.delegate;
+      await marker.removalEntered.future;
+      await tick(800); // marker 延迟 0.8 秒：> 剩余 ~0.4 秒，但 < 独立 1 秒预算
+      f.release(marker.removalGate);
+      expect(await stopping.timeout(const Duration(seconds: 6), onTimeout: () => 'HUNG'), isNull);
+      expect(service.status.value, EngineStatus.stopped);
+      expect(service.cleanupError.value, isNull);
+      expect(service.canStart, isTrue);
+      expect(File('${f.root.path}/engine_active').existsSync(), isFalse);
+    } finally {
+      f.release(marker.removalGate);
+      await outcome(service.stop());
+    }
+  });
+
+  test('never_returning_marker_removal_times_out_and_force_reset_recovers', () async {
+    final marker = RetryMarker();
+    final service = EngineService(launcher: f.launcher, startupIo: f.startup,
+        platform: f.native, marker: marker);
+    try {
+      await service.start();
+      marker.removalGate = Completer<void>(); // 永不返回，直到显式释放
+      final stopping = outcome(service.stop());
+      await marker.removalEntered.future;
+      final failure = await stopping.timeout(const Duration(seconds: 6), onTimeout: () => 'HUNG');
+      expect(failure, isA<RpcException>());
+      expect(service.status.value, EngineStatus.stopping);
+      expect(service.cleanupError.value, isNotNull);
+      expect(service.canStart, isFalse);
+      f.release(marker.removalGate); // 释放后 forceReset 可恢复
+      await tick();
+      expect(await outcome(service.forceReset()).timeout(const Duration(seconds: 6), onTimeout: () => 'HUNG'), isNull);
+      expect(service.status.value, EngineStatus.stopped);
+      expect(service.cleanupError.value, isNull);
+      expect(service.canStart, isTrue);
+      expect(File('${f.root.path}/engine_active').existsSync(), isFalse);
+    } finally {
+      f.release(marker.removalGate);
+      await outcome(service.stop());
+    }
+  });
+
+  test('restart_cleanup_budget_starts_after_lane_queue', () async {
+    f.startup.supportGate = Completer<void>();
+    final starting = outcome(f.service.start());
+    await f.startup.supportEntered.future;
+    await tick(3300); // 前序 start 准备占用 lane 超过旧 3 秒预算（status 仍 starting）
+    expect(f.service.status.value, EngineStatus.starting);
+    final restarting = outcome(f.service.restart());
+    await tick(300);
+    f.release(f.startup.supportGate); // 准备在 restart 执行时的新预算内完成
+    expect(await restarting.timeout(const Duration(seconds: 8), onTimeout: () => 'HUNG'), isNull);
+    await starting;
+    await tick(100);
+    expect(f.service.isRunning, isTrue);
+    expect(f.service.cleanupError.value, isNull);
+  });
+
+  test('force_reset_cleanup_budget_starts_after_lane_queue', () async {
+    await f.service.start();
+    final p = f.launcher.processes.single;
+    final sink = HeldCloseSink(p.stdin);
+    p.stdin = sink;
+    p.finish(); // 退出触发 _finishExit 占用 lane，清理挂在 sink.close
+    for (var i = 0; i < 100 && sink.closes == 0; i++) { await tick(); }
+    expect(sink.closes, 1);
+    await tick(3300); // _finishExit 清理超过旧 3 秒预算 -> cleanupError，lane 排空
+    expect(f.service.status.value, EngineStatus.stopping);
+    expect(f.service.cleanupError.value, isNotNull);
+    final watch = Stopwatch()..start();
+    final reset = outcome(f.service.forceReset());
+    await tick(300);
+    f.release(sink.gate);
+    p.stdin = sink.delegate; // 重试清理在 forceReset 执行时的新预算内完成
+    expect(await reset.timeout(const Duration(seconds: 8), onTimeout: () => 'HUNG'), isNull);
+    expect(watch.elapsedMilliseconds, lessThan(3000)); // 获得完整新预算，未继承已消耗的 deadline
+    expect(f.service.status.value, EngineStatus.stopped);
+    expect(f.service.cleanupError.value, isNull);
+    expect(f.service.canStart, isTrue);
   });
 
   test('old_generation_cannot_mutate_new', () async {
@@ -427,6 +557,21 @@ void main() {
     expect(f.service.isRunning, isTrue);
   });
 
+  test('stop_waits_for_preparation_completing_within_budget', () async {
+    f.startup.libsGate = Completer<void>();
+    final starting = outcome(f.service.start());
+    await f.startup.libsEntered.future;
+    final stopping = outcome(f.service.stop());
+    await tick(300);
+    f.release(f.startup.libsGate);
+    expect(await stopping, isNull);
+    expect(f.service.status.value, EngineStatus.stopped);
+    expect(f.service.cleanupError.value, isNull);
+    expect(await starting, isA<RpcException>());
+    expect(f.launcher.processes, isEmpty);
+    expect(f.service.canStart, isTrue);
+  });
+
   test('rpc_no_wait_gets_exactly_one_terminal_failure', () async {
     await f.service.start();
     final done = Completer<Map<String, dynamic>>();
@@ -451,6 +596,20 @@ void main() {
     expect(watch.elapsedMilliseconds, lessThan(3200));
     expect(p.kills, [ProcessSignal.sigterm, ProcessSignal.sigkill]);
     expect(f.service.canStart, isFalse);
+  });
+
+  test('fgs_stop_has_independent_three_second_budget', () async {
+    await f.service.start();
+    f.native.stopGate = Completer<void>();
+    final stopping = outcome(f.service.stop());
+    await f.native.stopEntered.future;
+    await tick(1200);
+    f.release(f.native.stopGate);
+    expect(await stopping, isNull);
+    expect(f.service.status.value, EngineStatus.stopped);
+    expect(f.service.cleanupError.value, isNull);
+    expect(f.native.active, isFalse);
+    expect(f.service.canStart, isTrue);
   });
 
   test('fgs_timeout_keeps_running_but_blocks_unsafe_replacement', () async {

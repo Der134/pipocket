@@ -3591,3 +3591,16 @@ v1.1.15 之前手机资产停在 **assetVersion 5**（v1.1.9 时代残留），`
   含当前会话的批量删除、流式中途批量操作登记 **UNKNOWN**；手机端未装 v1.4.4。
 - **证据**：`_scratch/batch-select-2026-10-28/`；交付记录 `releases/VERSIONS-v1.4.4.md`。
 
+---
+
+## takeover stabilization（2026-11-20）：R10/R9/R12 本地闭环与设备 UNKNOWN
+
+- **基线/分支**：从 `main@7182ed947b97aba909dd39858d0ac0455b53262f` 创建 `fix/takeover-stabilization`；未提交、未推送。
+- **R10（FACT）**：`_stopInternal` 对 preparations 快照执行剩余预算内的有界等待并复查；当前基线新增用例 RED 为“准备未完成”，修复后 focused 33/33。reviewer 独立 runtime 135/135。
+- **R9（FACT）**：stop/restart/forceReset deadline 移入 lane；marker固定1秒、FGS固定3秒。lane排队与FGS 1200ms 两条当前基线 RED 转绿，focused 35/35；reviewer 使用 PowerShell 7 独立 runtime 137/137。慢/挂起 marker、restart/forceReset 同等排队计时仍 UNKNOWN。
+- **R12（FACT）**：input controller 移交 `_InputDialog` State；当前基线 widget RED 为退场动画访问已 dispose controller，修复后提交结果正确。累计 reviewer runtime 138/138、逻辑58/58（1382断言）、analyze0。
+- **构建（FACT）**：Flutter `.home` 两次失败后，Gradle `:app:assembleDebug` 一次成功。候选 `com.pipocket.pipoc.debug / 1.4.4-debug /253`，141,823,075 B、SHA256 `C41C6BE780E5EF8F0B81D2F45E05947F2777B7AE12F163EA27C9C8B954147B26`；ZIP/ARM64/Android Debug证书通过，镜像 local.properties 逐字节恢复。
+- **安装（FACT）**：第二次 Android CLI 安装成功，同包同哈希 MainActivity 启动，聊天页无红白屏、资产就绪、引擎未运行；正式包未覆盖。
+- **设备门（UNKNOWN）**：Flutter run/attach 未取得目标 isolate，DDS canary 未执行，R10/R9/R12 设备探针零覆盖，不是产品 FAIL；真实PID/FGS/marker、设备APK三方哈希、正式 release 仍未验证。Flutter宿主已退出、UI恢复，未写入probe配置。
+- **证据**：根 `docs/pi-1.5-handoff/lead/takeover-stabilization-2026-11-20/`；issues ISSUE-100/101/102。
+

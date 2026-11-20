@@ -1256,7 +1256,6 @@ fi
     _foregroundResumeCwd = null;
     _sessionCancellationEpoch++;
     if (_stopping != null) return _stopping!;
-    final deadline = scheduler.now().add(const Duration(seconds: 3));
     final support = _attempt?.supportPath ?? _current?.spec.supportPath ?? _supportPath;
     final supportLookup = _resumeSupport;
     final intent = ++_stopIntent;
@@ -1267,7 +1266,10 @@ fi
     _current?.acceptingRpc = false;
     if (_current != null) _clearRunState(_current!);
     status.value = EngineStatus.stopping;
-    final result = _enqueue(() => _stopInternal(intent, support, deadline, supportLookup: supportLookup));
+    final result = _enqueue(() {
+      final deadline = scheduler.now().add(const Duration(seconds: 3));
+      return _stopInternal(intent, support, deadline, supportLookup: supportLookup);
+    });
     _stopping = result;
     result.then<void>((_) { if (identical(_stopping, result)) { _stopping = null; availabilityVersion.value++; } },
       onError: (Object _, StackTrace _) { if (identical(_stopping, result)) { _stopping = null; availabilityVersion.value++; } });
@@ -1284,7 +1286,6 @@ fi
     if (status.value == EngineStatus.stopping) {
       throw const RpcException('清理未完成，请等待或显式强制复位');
     }
-    final deadline = scheduler.now().add(const Duration(seconds: 3));
     final support = _attempt?.supportPath ?? _current?.spec.supportPath ?? _supportPath;
     final supportLookup = _resumeSupport;
     final intent = ++_stopIntent;
@@ -1295,6 +1296,7 @@ fi
     if (_current != null) _clearRunState(_current!);
     status.value = EngineStatus.stopping;
     return _enqueue(() async {
+      final deadline = scheduler.now().add(const Duration(seconds: 3));
       await _stopInternal(intent, support, deadline, supportLookup: supportLookup);
       if (saving != null) await _bounded(saving, const Duration(seconds: 1));
       await _startInternal(intent,
@@ -1309,7 +1311,6 @@ fi
     if (status.value != EngineStatus.stopping || cleanupError.value == null) {
       return Future.error(const RpcException('仅清理超时后可强制复位'));
     }
-    final deadline = scheduler.now().add(const Duration(seconds: 3));
     final intent = ++_stopIntent;
     if (_current != null) _clearRunState(_current!);
     _attempt?.cancel(); _restartTimer?.cancel(); _userStopped = true;
@@ -1317,6 +1318,7 @@ fi
     final supportLookup = _resumeSupport;
     cleanupError.value = null;
     final result = _enqueue(() async {
+      final deadline = scheduler.now().add(const Duration(seconds: 3));
       for (final g in [?_current, ..._orphans]) {
         if (g.cleanupRunning) {
           await _bounded(g.cleanupFuture!.then<void>((_) {},
@@ -1366,16 +1368,23 @@ fi
       }
       if (support != null) {
         final markerPath = support;
-        await _bounded(_effect(() => marker.set(markerPath, false), markerOnly: true), _minBudget(deadline));
+        await _bounded(_effect(() => marker.set(markerPath, false), markerOnly: true), const Duration(seconds: 1));
         markerError.value = null;
       }
       try {
-        await _bounded(_effect(() => platform.stopForeground()), _minBudget(deadline));
+        await _bounded(_effect(() => platform.stopForeground()), const Duration(seconds: 3));
       } catch (e) {
         throw RpcException('UNKNOWN：保活停止尚未确认，原 FGS 调用可能仍在执行；请等待后复位或重启 App。$e');
       }
       if (_preparations.isNotEmpty) {
-        throw const RpcException('准备未完成：底层准备操作仍在执行；可显式复位重查，仍挂起时需重启 App');
+        try {
+          await _bounded(Future.wait(_preparations.toList()), _remaining(deadline));
+        } on RpcException {
+          // Recheck below so a timeout keeps the preparation-specific failure.
+        }
+        if (_preparations.isNotEmpty) {
+          throw const RpcException('准备未完成：底层准备操作仍在执行；可显式复位重查，仍挂起时需重启 App');
+        }
       }
       if (intent != _stopIntent) throw const RpcException('停止操作已过期');
       if (g != null && _owns(g)) {

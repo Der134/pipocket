@@ -116,25 +116,17 @@ class _ExtensionUiHostState extends State<ExtensionUiHost> {
   Future<void> _input(InputRequest r, {bool multiline = false, String? prefill}) async {
     final nav = _nav;
     if (nav == null) return;
-    final ctrl = TextEditingController(text: prefill ?? '');
     final value = await showDialog<String>(
       context: nav.context,
-      builder: (bc) => AlertDialog(
-        title: r.title == null ? null : Text(r.title!, style: const TextStyle(fontSize: 15.5)),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLines: multiline ? 8 : 1,
-          minLines: multiline ? 4 : 1,
-          decoration: InputDecoration(hintText: r.placeholder),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(bc), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(bc, ctrl.text), child: const Text('发送')),
-        ],
+      builder: (bc) => _InputDialog(
+        title: r.title,
+        placeholder: r.placeholder,
+        multiline: multiline,
+        initialText: prefill ?? '',
+        onCancel: () => Navigator.pop(bc),
+        onSend: (text) => Navigator.pop(bc, text),
       ),
     );
-    ctrl.dispose();
     await EngineService.instance.replyExtensionUi(
         r.id, value == null ? r.cancelPayload : {'value': value});
   }
@@ -156,4 +148,52 @@ class _ExtensionUiHostState extends State<ExtensionUiHost> {
       duration: const Duration(seconds: 3),
     ));
   }
+}
+
+/// controller 与弹窗路由同寿命，避免退场动画期间访问已释放的 controller。
+class _InputDialog extends StatefulWidget {
+  const _InputDialog({
+    required this.title,
+    required this.placeholder,
+    required this.multiline,
+    required this.initialText,
+    required this.onCancel,
+    required this.onSend,
+  });
+
+  final String? title;
+  final String? placeholder;
+  final bool multiline;
+  final String initialText;
+  final VoidCallback onCancel;
+  final ValueChanged<String> onSend;
+
+  @override
+  State<_InputDialog> createState() => _InputDialogState();
+}
+
+class _InputDialogState extends State<_InputDialog> {
+  late final TextEditingController _ctrl = TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: widget.title == null ? null : Text(widget.title!, style: const TextStyle(fontSize: 15.5)),
+        content: TextField(
+          controller: _ctrl,
+          autofocus: true,
+          maxLines: widget.multiline ? 8 : 1,
+          minLines: widget.multiline ? 4 : 1,
+          decoration: InputDecoration(hintText: widget.placeholder),
+        ),
+        actions: [
+          TextButton(onPressed: widget.onCancel, child: const Text('取消')),
+          FilledButton(onPressed: () => widget.onSend(_ctrl.text), child: const Text('发送')),
+        ],
+      );
 }
